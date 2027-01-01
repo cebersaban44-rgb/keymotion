@@ -447,7 +447,6 @@ pub fn check(mut backup: Backup, in_library: &dyn Fn(&str) -> bool) -> Result<(P
     }
     if let Some(t) = backup.trials.as_mut() {
         t.keep_known();
-        t.keyboards.retain(|key, _| !crate::trial::tried_by_its_owner(key));
     }
     if let Some(t) = backup.trials.as_ref().filter(|t| t.keyboards.values().any(|k| !k.unlocked.is_empty())) {
         add(BackupSection::Trials, t.keyboards.values().filter(|k| !k.unlocked.is_empty()).count());

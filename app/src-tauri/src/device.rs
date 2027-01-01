@@ -689,11 +689,11 @@ impl Request {
             | Self::WriteKeyboardSettings { .. }
             | Self::WriteHeldSettings { .. }
             | Self::TrySettings { .. }
-            | Self::PutSettingsBack { .. }
             | Self::GuideStep { .. }
             | Self::GuideStop { .. }
             | Self::GuideLights { .. }
             | Self::PutBack(_)
+            | Self::PutSettingsBack { .. }
             | Self::ReadIdentity { .. }
             | Self::AskUnsupported { .. } => true,
             Self::Refresh
@@ -4390,7 +4390,7 @@ impl Actor {
         if let Some(by) = self.paused(kind, step) {
             return Err(WriteBlock::Paused(by).to_string());
         }
-        if let Some(block) = write_block(self.wired, None, self.programs) {
+        if let Some(block) = write_block(self.wired, None, || self.program_at_usb()) {
             return Err(block.to_string());
         }
         let open = |step| self.trying.as_ref().is_some_and(|(k, s)| k == key && *s == step) || !self.step_locked(step);
