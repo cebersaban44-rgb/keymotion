@@ -9,6 +9,7 @@ export const DENY = [
   // Flash writes and the keyboard's clock.
   "apply_effect",
   "apply_per_key",
+  "remove_key_colors",
   "lighting_save",
   "apply_keymap",
   "apply_macros",

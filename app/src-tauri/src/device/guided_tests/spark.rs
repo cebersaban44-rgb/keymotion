@@ -118,6 +118,17 @@ fn the_guide_goes_through_its_steps_and_the_pages_open() {
         assert!(!matches!(rx.try_recv(), Ok(Ok(GuideAnswer { state: GuideState::Done, .. }))));
         assert_eq!(writes(&sim), sent);
     }
+    // "Worked" counts only when what the step changed is back.
+    for (put, back, way) in [
+        (GuideAction::MacroPut, GuideAction::MacroBack, UnlockStep::Macros),
+        (GuideAction::LightOther, GuideAction::LightBack, UnlockStep::Effect),
+    ] {
+        step(&mut a, put);
+        let key = a.trial_key().unwrap();
+        let e = a.trial_answer(&key, way, StepAnswer::Worked).unwrap_err();
+        assert!(e.starts_with("what this step changed is not back yet"), "{e}");
+        step(&mut a, back);
+    }
     assert_eq!(stop(&mut a).state, GuideState::Done);
     assert_eq!(held(&sim), before);
 
@@ -291,7 +302,30 @@ fn a_real_one_is_asked_nothing_yet() {
             a.send_mirror();
             look(&mut a);
         }
+        // The pages, and a profile, which writes the same ways.
         assert_eq!(save(&mut a, 65).unwrap_err(), no, "{name}");
+        for by in [FeatureId::LightingPerKey, FeatureId::Profiles] {
+            let r = call(&mut a, |reply| Request::ApplyEffect(effect(65), by, reply));
+            assert_eq!(r.unwrap_err(), no, "{name}: effect, {by:?}");
+            let colors = vec![(0, [0, 200, 0])];
+            let r = call(&mut a, |reply| Request::ApplyPerKey { colors, brightness: 5, by, reply });
+            assert_eq!(r.unwrap_err(), no, "{name}: colours, {by:?}");
+            let (layer, entries) = (Layer::Base, vec![(43, KeyAction::key(0x48))]);
+            let r =
+                call(&mut a, |reply| Request::ApplyKeymap { layer, entries, base: None, check_keys: true, by, reply });
+            assert_eq!(r.unwrap_err(), no, "{name}: keys, {by:?}");
+            let slots = Vec::new();
+            let r = call(&mut a, |reply| Request::ApplyMacros { slots, base: None, check_keys: true, by, reply });
+            assert_eq!(r.unwrap_err(), no, "{name}: macros, {by:?}");
+        }
+        assert_eq!(call(&mut a, Request::RemoveKeyColors).unwrap_err(), no, "{name}: colours off");
+        // The backup of the first connection is this keyboard's.
+        let file = list_keyboard_backups(&backups::dir(&dir.0), None)[0].file.clone();
+        let r = call(&mut a, |reply| Request::RestoreKeyboard { file, color: None, reply });
+        assert_eq!(r.unwrap_err(), no, "{name}: restore");
+        let key = a.trial_key().unwrap();
+        call(&mut a, |reply| Request::GuideStop { key, reply }).unwrap();
+        call(&mut a, Request::PutBack).unwrap();
         assert_eq!((asked(&sim), opened.load(Ordering::SeqCst)), (sent, 0), "{name}");
     }
 }
