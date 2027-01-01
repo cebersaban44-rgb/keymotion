@@ -358,7 +358,7 @@ So on a keyboard known only from its maker's list, the Fn layer counts as missin
 
 The gate also accepts the USB device's own vendor id in bytes 4–5, since many brands don't use SONiX's `0C45`, and the effect modes 22–33 and 254, which the web driver offers on some keyboards. Keymotion doesn't offer those effects, but puts one back from a backup.
 
-The battery level is shown only for a keyboard known to be wireless, either from its own model file or from its codes: the maker's web driver names each 2.4 GHz receiver after the maker and model codes of its keyboard, and `kb-devices/receivers.json` lists those pairs.
+The battery level is shown only for a keyboard known to be wireless, as one with just a cable fills that byte too. What is on record of the keyboard itself comes first: its own model file, or `cable_only` in `kb-devices/receivers.json`, the listed keyboards whose makers know them only on a cable. Where nothing is on record, its codes decide: the makers' web drivers name each 2.4 GHz receiver after the maker and model codes of its keyboard, and `receivers` in the same file lists those pairs. Codes alone are not enough: the Epomaker HE80 has only a cable and gives the codes of a LANGTU receiver (358, 4100). The work mode must also be 0, the cable: every wireless keyboard read on its cable says so, and the HE80 says 15. A level of 0 is shown as none: an owner's AK980 V2 PRO (firmware 1.33) says 0 on the cable, where a keyboard that answers can't be empty.
 
 The device information, as Keymotion reads it:
 
