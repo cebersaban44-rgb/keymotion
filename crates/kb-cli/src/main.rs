@@ -16,8 +16,11 @@
 //! model file has not listed: measuring a new firmware is what it is for,
 //! and `--yes` is the confirmation for flash writes.
 
+mod live_pace;
 mod motion;
 mod png;
+mod raw_keys;
+mod typing;
 
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
@@ -262,6 +265,19 @@ enum Cmd {
         #[arg(long)]
         yes: bool,
     },
+    /// How many live frames a second arrive with three ways of counting the
+    /// pause between two (pull request 463), 20 s each, or with `--typing`
+    /// whether typing suffers from them, 60 s each. Without --yes it says what
+    /// it would do and sends nothing. Saves nothing on the keyboard.
+    LivePace {
+        /// Count what arrives while somebody types a given sentence.
+        #[arg(long)]
+        typing: bool,
+        #[arg(long)]
+        seconds: Option<u64>,
+        #[arg(long)]
+        yes: bool,
+    },
     /// Store the settings page (`04 17`, captured from AJAZZ's driver):
     /// sleep time, key response level and the Windows key / Alt+F4 /
     /// Alt+Tab locks. The whole page is written every time; unspecified
@@ -437,6 +453,7 @@ fn main() -> Result<()> {
             anyhow::ensure!(yes, "Bu komut klavyenin flash belleğine yazar. Onaylamak için --yes ekleyin.");
             live_then_macro(&spec, seconds, gap_ms, &prep)
         }
+        Cmd::LivePace { typing, seconds, yes } => live_pace::run(live_pace::Plan { typing, seconds, yes }),
         Cmd::Settings { sleep, response, lock_win, lock_alt_f4, lock_alt_tab, yes } => {
             use kb_protocol::sonix::settings::{KeyboardSettings, Sleep};
             anyhow::ensure!(yes, "Bu komut klavyenin flash belleğine yazar. Onaylamak için --yes ekleyin.");

@@ -2065,6 +2065,7 @@ dependencies = [
  "kb-transport",
  "kb-winsys",
  "tracing-subscriber",
+ "windows",
 ]
 
 [[package]]
