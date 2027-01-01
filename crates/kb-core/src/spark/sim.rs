@@ -8,12 +8,13 @@
 //! positions, codes and effect counts are made up.
 //!
 //! It checks the driver from the keyboard's side, without asking the guard:
-//! a command that isn't a question, a question before the introduction, one
-//! its protocol doesn't know, or anything after it said it is a mouse or in
-//! its bootloader makes it panic, failing the test. The magnetic settings
-//! sit in their own memory, which nothing here can change.
+//! a command that isn't a question, one with anything but zeros behind it, a
+//! question before the introduction, one its protocol doesn't know, one about
+//! an area or a macro it doesn't have, or anything after it said it is a
+//! mouse or in its bootloader makes it panic, failing the test. The magnetic
+//! settings sit in their own memory, which nothing here can change.
 
-use super::{Result, SparkError, SparkPort, VID};
+use super::{Result, Spark, SparkError, SparkPort, VID};
 use kb_protocol::spark::{frame, CELLS, COLS, LAYERS, ROWS};
 use kb_transport::hid::{Bus, HidInterface};
 use kb_transport::TransportError;
@@ -316,8 +317,11 @@ pub struct Faults {
     /// A write of the lights also changes this key's magnetic settings: what
     /// must never happen, and what the app must notice.
     pub touched: Option<usize>,
-    /// The user switches to this profile right before this request.
+    /// The user switches to this profile right before this request, and the
+    /// keyboard says so.
     pub switched: Option<(usize, u8)>,
+    /// The same, and nothing says so.
+    pub switched_silently: Option<(usize, u8)>,
 }
 
 /// Everything the simulated keyboard holds and saw.
@@ -338,6 +342,8 @@ pub struct SimState {
     /// The factory's codes by system, layer and cell.
     pub factory: [Vec<u16>; 2],
     pub double_lamps: u8,
+    /// Macros it says it has.
+    pub macro_slots: u8,
     /// 0, 1 or 2 for 1, 3 or 5.
     pub space_lamps: u8,
     pub light_sleep: u16,
@@ -416,6 +422,7 @@ impl SimState {
             places,
             factory: [layers.clone(), layers.clone()],
             double_lamps: 0,
+            macro_slots: 16,
             space_lamps: 1,
             light_sleep: 5,
             faults: Faults::default(),
@@ -476,6 +483,9 @@ impl SimState {
         if let Some((_, to)) = self.faults.switched.filter(|&(at, _)| at == n) {
             self.switch_profile(to);
         }
+        if let Some((_, to)) = self.faults.switched_silently.filter(|&(at, _)| at == n) {
+            self.active = to;
+        }
         let Some(reply) = self.store(&wire[1..]).or_else(|| Some(self.answer(&wire[1..]))).filter(|r| !r.is_empty())
         else {
             return Ok(wire.len());
@@ -535,6 +545,14 @@ impl SimState {
 
     fn answer(&mut self, req: &[u8]) -> Vec<u8> {
         let (group, command) = (req[0], req[1]);
+        // How long each question is; `02 03 03 i` names a profile.
+        let len = match (group, command, req[2]) {
+            (1, ..) => 2,
+            (2, 3, 3) => 4,
+            (2, ..) | (3, 5, _) | (7, 1, _) => 3,
+            _ => 4,
+        };
+        assert!(req[len..].iter().all(|&b| b == 0), "more than a question: {req:02X?}");
         if group != 1 {
             assert!(self.asked([1, 1]) && self.asked([1, 2]), "asked before it said what it is: {:02X?}", &req[..5]);
         }
@@ -583,12 +601,18 @@ impl SimState {
                 }
                 report(&[&r])
             }
-            [2, 10, 0, _] => report(&[&[2, 10, 0, self.double_lamps]]),
+            [2, 10, 0, _] => {
+                assert!(self.protocol >= [1, 0, 1, 0], "02 0A on an old protocol");
+                report(&[&[2, 10, 0, self.double_lamps]])
+            }
             [2, 11, 0, _] => report(&[&[2, 11, 0, self.space_lamps]]),
-            [2, 13, 1, _] => report(&[&[2, 13, 1], &self.light_sleep.to_le_bytes()]),
+            [2, 13, 1, _] => {
+                assert!(self.protocol >= [1, 0, 4, 0], "02 0D on an old protocol");
+                report(&[&[2, 13, 1], &self.light_sleep.to_le_bytes()])
+            }
             [2, 14, 0, _] => {
                 assert!(self.protocol >= [1, 1, 4, 0], "02 0E on an old protocol");
-                report(&[&[2, 14, 0, 16, 0xC0, 3]])
+                report(&[&[2, 14, 0, self.macro_slots, 0xC0, 3]])
             }
             [3, 1, l, row] if l < LAYERS && row < ROWS => {
                 report(&[&[3, 1, l, row], &layer(&p.keys[usize::from(self.system)], l, row)])
@@ -612,13 +636,12 @@ impl SimState {
             [5, 3, a, part] if usize::from(a) < p.areas.len() => {
                 let area = &p.areas[usize::from(a)];
                 let from = 15 * usize::from(part);
+                assert!(from < area.painted.len(), "lamps past the end of area {a}: part {part}");
                 let lamps: Vec<u8> = (from..from + 15).flat_map(|i| Self::lamp(area, i)).collect();
                 report(&[&[5, 3, a, part], &lamps])
             }
-            [7, 1, slot, _] if usize::from(slot) < p.macros.len() => {
-                report(&[&[7, 1, slot], &p.macros[usize::from(slot)].head])
-            }
-            [7, 3, slot, part] if usize::from(slot) < p.macros.len() => {
+            [7, 1, slot, _] if slot < self.macro_slots => report(&[&[7, 1, slot], &p.macros[usize::from(slot)].head]),
+            [7, 3, slot, part] if slot < self.macro_slots => {
                 let steps: Vec<u8> = p.macros[usize::from(slot)]
                     .steps
                     .iter()
@@ -629,9 +652,7 @@ impl SimState {
                     .collect();
                 report(&[&[7, 3, slot, part], &steps])
             }
-            // An area it doesn't have.
-            [5, 1 | 3, ..] => report(&[&[group, command, 0xFF]]),
-            other => panic!("the keyboard received something that is not a question: {other:02X?}"),
+            other => panic!("the keyboard received something that is not a question about it: {other:02X?}"),
         }
     }
 }
@@ -663,15 +684,14 @@ impl Sim {
         self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
-    /// The command collection.
-    pub fn port(&self) -> SimPort {
-        SimPort(self.clone())
+    /// [`super::open`] for this one.
+    pub fn open(&self) -> Result<Spark> {
+        super::introduce(Box::new(SimPort(self.clone())))
     }
 }
 
 /// The command collection of a simulated keyboard.
-#[derive(Debug)]
-pub struct SimPort(Sim);
+struct SimPort(Sim);
 
 impl SparkPort for SimPort {
     fn write(&mut self, wire: &[u8]) -> Result<usize> {

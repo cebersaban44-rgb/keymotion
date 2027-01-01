@@ -10,9 +10,9 @@
 //! keyboard keeps them apart in its memory is not known from any file.
 
 use super::snapshot::{magnetic_changes, KeyRecord};
-use super::{check, drain, frame, receive, Read, Result, Spark, SparkError, SparkPort, SparkSnapshot};
-use kb_protocol::spark::guard::{guard_write, Room};
-use kb_protocol::spark::light::{Base, Palette};
+use super::{check, drain, frame, receive, Read, Result, Spark, SparkError, SparkSnapshot};
+use kb_protocol::spark::guard::guard_write;
+use kb_protocol::spark::light::{Effect, Palette};
 use kb_protocol::spark::Write;
 use std::time::{Duration, Instant};
 
@@ -23,7 +23,7 @@ const LOOKS: usize = 4;
 /// The effect of an area and the colours it chooses from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Light {
-    pub base: Base,
+    pub effect: Effect,
     pub palette: Palette,
 }
 
@@ -34,18 +34,18 @@ fn rest(time: Duration) {
     }
 }
 
-impl<P: SparkPort> Spark<P> {
+impl Spark {
     /// The one way a write goes out: guarded, once. The reply is waited for
     /// so that it isn't taken for anything else later; that none comes is no
     /// proof that nothing was written, so the caller reads back either way.
     ///
     /// `profile_changes` is the count the caller started from: a profile
     /// switched since then means that the write would go to another one than
-    /// was read ([`SparkError::Changed`]).
-    fn write_once(&mut self, room: &Room, write: &Write, profile_changes: u32) -> Result<()> {
+    /// was read ([`SparkError::Changed`]). `told`: see [`guard_write`].
+    fn write_once(&mut self, write: &Write, told: Option<Effect>, profile_changes: u32) -> Result<()> {
         let wire = write.wire()?;
-        guard_write(self.known, room, &wire)?;
-        drain(&mut self.port, &mut self.line)?;
+        guard_write(self.known, &wire, told)?;
+        drain(&mut *self.port, &mut self.line)?;
         if self.line.watch.profile_changes != profile_changes {
             return Err(SparkError::Changed);
         }
@@ -55,7 +55,7 @@ impl<P: SparkPort> Spark<P> {
         }
         let head = &wire[1..1 + write.head_len()];
         let until = Instant::now() + self.port.wait();
-        while let Some(r) = receive(&mut self.port, until.saturating_duration_since(Instant::now()))? {
+        while let Some(r) = receive(&mut *self.port, until.saturating_duration_since(Instant::now()))? {
             if frame::echoes(head, &r) {
                 return Ok(());
             }
@@ -74,7 +74,7 @@ impl<P: SparkPort> Spark<P> {
     /// The effect and colours of `area`, as they are now.
     pub fn light(&mut self, area: u8) -> Result<Light> {
         Ok(Light {
-            base: Base::parse(&self.ask(Read::Effect { area })?)?,
+            effect: Effect::as_read(&self.ask(Read::Effect { area })?)?,
             palette: Palette::parse(&self.ask(Read::Palette { area })?)?,
         })
     }
@@ -96,10 +96,15 @@ impl<P: SparkPort> Spark<P> {
         Err(SparkError::Readback(what))
     }
 
-    /// Make `area` show `light`. Returns whether anything had to be written.
-    /// `room` is what this keyboard has ([`SparkSnapshot::room`]).
-    /// **Writes the keyboard's memory.**
-    pub fn set_light(&mut self, room: &Room, area: u8, light: &Light) -> Result<bool> {
+    /// Make `area` show `light`, which somebody chose. Returns whether
+    /// anything had to be written. **Writes the keyboard's memory.**
+    pub fn set_light(&mut self, area: u8, light: &Light) -> Result<bool> {
+        self.change_light(area, light, None)
+    }
+
+    /// `told`: the effect the keyboard itself reported once, to go back
+    /// whatever its values.
+    fn change_light(&mut self, area: u8, light: &Light, told: Option<Effect>) -> Result<bool> {
         let profile_changes = self.watch().profile_changes;
         let now = self.light(area)?;
         if now == *light {
@@ -107,17 +112,17 @@ impl<P: SparkPort> Spark<P> {
         }
         // Both are checked before either goes out.
         let palette = Write::Palette { area, palette: light.palette };
-        let effect = Write::Effect { area, base: light.base };
+        let effect = Write::Effect { area, effect: light.effect };
         for w in [&palette, &effect] {
-            guard_write(self.known, room, &w.wire()?)?;
+            guard_write(self.known, &w.wire()?, told)?;
         }
         if now.palette != light.palette {
-            self.write_once(room, &palette, profile_changes)?;
+            self.write_once(&palette, told, profile_changes)?;
             self.look_for("colours", &light.palette, |kb| Ok(Palette::parse(&kb.ask(Read::Palette { area })?)?))?;
         }
-        if now.base != light.base {
-            self.write_once(room, &effect, profile_changes)?;
-            self.look_for("effect", &light.base, |kb| Ok(Base::parse(&kb.ask(Read::Effect { area })?)?))?;
+        if now.effect != light.effect {
+            self.write_once(&effect, told, profile_changes)?;
+            self.look_for("effect", &light.effect, |kb| Ok(Effect::as_read(&kb.ask(Read::Effect { area })?)?))?;
         }
         if self.watch().profile_changes != profile_changes {
             return Err(SparkError::Changed);
@@ -137,8 +142,8 @@ impl<P: SparkPort> Spark<P> {
         self.belongs(backup)?;
         let mut written = Vec::new();
         for a in &backup.areas {
-            let (Some(base), Some(palette)) = (a.base(), a.palette()) else { continue };
-            if self.set_light(&backup.room(), a.index, &Light { base, palette })? {
+            let (Some(effect), Some(palette)) = (a.effect(), a.palette()) else { continue };
+            if self.change_light(a.index, &Light { effect, palette }, Some(effect))? {
                 written.push(a.index);
             }
         }

@@ -10,19 +10,29 @@
 //! Before the keyboard has said that it is one, only the three questions
 //! that ask it pass ([`Known`]): the platform makes mice too, and a
 //! keyboard in its bootloader answers the first of them. Afterwards a
-//! question passes only if the keyboard's protocol is new enough for it.
+//! question passes only if the keyboard's protocol is new enough for it, and
+//! one about a light area, a profile or a macro only if the keyboard said
+//! that it has that one.
 //!
 //! Writes have a door of their own, [`guard_write`]: two commands of
-//! [`Write`] pass it, whole packets again, and only with values this very
-//! keyboard said it has ([`Room`]).
+//! [`Write`] pass it, whole packets again, and only for an area and an effect
+//! this very keyboard said it has.
 
-use super::global::Area;
+use super::global::{self, Area, MacroSpace};
 use super::info::{DeviceInfo, Kind, Version};
-use super::{frame, Read, Write};
+use super::light::Effect;
+use super::request::AREAS;
+use super::{frame, CodecError, Read, Write};
 
 /// What the keyboard has said about itself so far.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct Known(Option<Version>);
+pub struct Known {
+    protocol: Option<Version>,
+    profiles: u8,
+    areas: [Option<Area>; AREAS as usize],
+    double_lamps: bool,
+    macros: u8,
+}
 
 /// Why nothing more is asked.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
@@ -35,7 +45,8 @@ pub enum Stop {
 
 impl Known {
     /// Nothing yet.
-    pub const NOTHING: Self = Self(None);
+    pub const NOTHING: Self =
+        Self { protocol: None, profiles: 0, areas: [None; AREAS as usize], double_lamps: false, macros: 0 };
 
     /// A running keyboard with this protocol; for anything else, why not.
     pub fn keyboard(protocol: Version, info: &DeviceInfo) -> Result<Self, Stop> {
@@ -44,22 +55,63 @@ impl Known {
         } else if info.kind != Kind::Keyboard {
             Err(Stop::NotAKeyboard(info.kind))
         } else {
-            Ok(Self(Some(protocol)))
+            // One too old to be asked about its macros has 16.
+            let old = Read::MacroSpace.since().is_some_and(|since| protocol < since);
+            let macros = if old { MacroSpace::UNASKED.slots } else { 0 };
+            Ok(Self { protocol: Some(protocol), macros, ..Self::NOTHING })
         }
+    }
+
+    /// Remember what `reply` to `read` says the keyboard has, where a later
+    /// question depends on it. An error for a list that makes no sense.
+    pub fn hears(&mut self, read: Read, reply: &[u8]) -> Result<(), CodecError> {
+        match read {
+            Read::ProfileCount => self.profiles = global::profile_count(reply)?,
+            Read::MacroSpace => self.macros = MacroSpace::parse(reply)?.slots,
+            Read::DoubleLamps => self.double_lamps = global::double_lamps(reply)?,
+            Read::Areas => {
+                self.areas = Self::NOTHING.areas;
+                for a in global::areas(reply)? {
+                    *self.areas.get_mut(usize::from(a.index)).ok_or(CodecError::Malformed("light areas"))? = Some(a);
+                }
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    /// The light area `index`, if the keyboard named it.
+    pub fn area(&self, index: u8) -> Option<Area> {
+        self.areas.get(usize::from(index)).copied().flatten()
     }
 
     /// The protocol of the keyboard, once it is known to be one.
     pub fn protocol(self) -> Option<Version> {
-        self.0
+        self.protocol
     }
 
     /// Whether `read` may be asked now.
     pub fn allows(self, read: Read) -> Result<(), Blocked> {
-        match (self.0, read.since()) {
-            _ if read.introduces() => Ok(()),
-            (None, _) => Err(Blocked::TooEarly),
-            (Some(has), Some(needs)) if has < needs => Err(Blocked::TooOld { has, needs }),
-            _ => Ok(()),
+        if read.introduces() {
+            return Ok(());
+        }
+        let has = self.protocol.ok_or(Blocked::TooEarly)?;
+        if let Some(needs) = read.since().filter(|&needs| has < needs) {
+            return Err(Blocked::TooOld { has, needs });
+        }
+        let (named, what) = match read {
+            Read::ProfileName(i) => (i < self.profiles, "profile"),
+            Read::Effect { area } | Read::Palette { area } | Read::Correction { area } => {
+                (self.area(area).is_some(), "light area")
+            }
+            Read::Lamps { area, part } => (self.area(area).is_some_and(|a| part < a.parts()), "lamp"),
+            Read::MacroHead { slot } | Read::MacroSteps { slot, .. } => (slot < self.macros, "macro"),
+            _ => return Ok(()),
+        };
+        if named {
+            Ok(())
+        } else {
+            Err(Blocked::NotNamed(what))
         }
     }
 }
@@ -78,15 +130,8 @@ pub enum Blocked {
     TooEarly,
     #[error("needs protocol {needs}; the keyboard has {has}")]
     TooOld { has: Version, needs: Version },
-    #[error("this keyboard has no such {0}")]
-    NoRoom(&'static str),
-}
-
-/// What the keyboard said it has, as far as a write depends on it.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub struct Room {
-    pub areas: Vec<Area>,
-    pub double_lamps: bool,
+    #[error("the keyboard has not said that it has such a {0}")]
+    NotNamed(&'static str),
 }
 
 /// Why a command is never sent, whatever comes after it. The lights'
@@ -137,38 +182,59 @@ fn packet(wire: &[u8]) -> Result<(u8, u8), Blocked> {
 }
 
 /// Check one packet exactly as it will be written (report ID included), and
-/// say which question it is.
-pub fn guard(known: Known, wire: &[u8]) -> Result<Read, Blocked> {
+/// say which question it is. This is what can be said without knowing the
+/// keyboard: the channel asks it of every packet once more, whoever sends it.
+pub fn listed(wire: &[u8]) -> Result<Read, Blocked> {
     let (group, command) = packet(wire)?;
-    let read = Read::parse(&wire[1..]).ok_or(Blocked::NotListed { group, command })?;
+    Read::parse(&wire[1..]).ok_or(Blocked::NotListed { group, command })
+}
+
+/// [`listed`] for a packet that changes something: which of the two writes
+/// it is that may be sent.
+pub fn listed_write(wire: &[u8]) -> Result<Write, Blocked> {
+    let (group, command) = packet(wire)?;
+    Write::parse(&wire[1..]).ok_or(Blocked::NotListed { group, command })
+}
+
+/// [`listed`], and a question this keyboard can be asked.
+pub fn guard(known: Known, wire: &[u8]) -> Result<Read, Blocked> {
+    let read = listed(wire)?;
     known.allows(read)?;
     Ok(read)
 }
 
 /// Check one packet that changes something, exactly as it will be written,
-/// and say what it is. The effect (`05 02 area 00`) and its colours (`05 02
-/// area 01`) pass, in an area and with an effect the keyboard has.
-pub fn guard_write(known: Known, room: &Room, wire: &[u8]) -> Result<Write, Blocked> {
-    let (group, command) = packet(wire)?;
-    let write = Write::parse(&wire[1..]).ok_or(Blocked::NotListed { group, command })?;
+/// and say what it is: the effect (`05 02 area 00`) or its colours (`05 02
+/// area 01`), in an area the keyboard has.
+///
+/// The effect must be one it has, with values that can be chosen; or it is
+/// `told`, byte for byte: what this keyboard itself reported before the app
+/// changed it goes back whatever its values are.
+pub fn guard_write(known: Known, wire: &[u8], told: Option<Effect>) -> Result<Write, Blocked> {
+    let write = listed_write(wire)?;
     if known.protocol().is_none() {
         return Err(Blocked::TooEarly);
     }
-    let the = |index: u8| room.areas.iter().find(|a| a.index == index).ok_or(Blocked::NoRoom("light area"));
+    let the = |index: u8| known.area(index).ok_or(Blocked::NotNamed("light area"));
     match &write {
-        Write::Effect { area, base } => {
+        Write::Effect { area, effect } => {
+            let base = effect.base();
             if base.effect >= the(*area)?.effects {
-                return Err(Blocked::NoRoom("effect"));
+                return Err(Blocked::NotNamed("effect"));
             }
-            // Only the keys have two lamps, and only then is "on" more than 1.
-            if base.on > 1 && !(room.double_lamps && *area == 0) {
-                return Err(Blocked::NoRoom("second lamp"));
+            if told != Some(*effect) {
+                Effect::chosen(base).map_err(|_| Blocked::NotListed { group: wire[1], command: wire[2] })?;
+                // Only the keys have two lamps, and only then is "on" more
+                // than 1.
+                if base.on > 1 && !(known.double_lamps && *area == 0) {
+                    return Err(Blocked::NotNamed("second lamp"));
+                }
             }
         }
         Write::Palette { area, .. } => {
             the(*area)?;
         }
-        _ => return Err(Blocked::NotListed { group, command }),
+        _ => return Err(Blocked::NotListed { group: wire[1], command: wire[2] }),
     }
     Ok(write)
 }
@@ -176,13 +242,30 @@ pub fn guard_write(known: Known, room: &Room, wire: &[u8]) -> Result<Write, Bloc
 #[cfg(test)]
 mod tests {
     use super::super::keymap::Code;
-    use super::super::light::{Base, Lamp, Palette, LAMPS_PER_PART};
+    use super::super::light::{Base, Effect, Lamp, Palette, LAMPS_PER_PART};
     use super::super::macros::{MacroHead, MacroStep};
     use super::super::Write;
     use super::*;
     use std::collections::HashSet;
 
-    const NEW: Known = Known(Some(Version([1, 3, 0, 0])));
+    /// A strip with as many lamps as a question can name.
+    const fn strip(index: u8) -> Option<Area> {
+        Some(Area { index, effects: 20, rows: 1, cols: 240 })
+    }
+
+    /// A new keyboard that said it has everything there can be.
+    const NEW: Known = Known {
+        protocol: Some(Version([1, 3, 0, 0])),
+        profiles: 10,
+        areas: [strip(0), strip(1), strip(2), strip(3), strip(4), strip(5)],
+        double_lamps: false,
+        macros: 16,
+    };
+
+    /// One of this protocol that has said nothing else.
+    fn of(protocol: [u8; 4]) -> Known {
+        Known::keyboard(Version(protocol), &info(Kind::Keyboard, false)).unwrap()
+    }
 
     fn wire(bytes: &[u8]) -> [u8; frame::WIRE_LEN] {
         frame::wire(bytes)
@@ -340,7 +423,8 @@ mod tests {
             assert_eq!(guard(Known::NOTHING, &r.wire()).is_ok(), early, "{r:?}");
         }
         let v = Version([1, 3, 0, 0]);
-        assert_eq!(Known::keyboard(v, &info(Kind::Keyboard, false)), Ok(NEW));
+        let just = Known { protocol: Some(v), ..Known::NOTHING };
+        assert_eq!(Known::keyboard(v, &info(Kind::Keyboard, false)), Ok(just));
         assert_eq!(Known::keyboard(v, &info(Kind::Mouse, false)), Err(Stop::NotAKeyboard(Kind::Mouse)));
         assert_eq!(Known::keyboard(v, &info(Kind::Other(0), false)), Err(Stop::NotAKeyboard(Kind::Other(0))));
         assert_eq!(Known::keyboard(v, &info(Kind::Keyboard, true)), Err(Stop::Bootloader));
@@ -348,21 +432,62 @@ mod tests {
 
     #[test]
     fn an_older_keyboard_is_not_asked_what_it_does_not_know() {
-        let old = Known(Some(Version([1, 0, 5, 9])));
+        let old = of([1, 0, 5, 9]);
         let factory = Read::FactoryKeys { system: super::super::System::Windows, layer: 0, row: 0 };
         assert!(matches!(guard(old, &factory.wire()), Err(Blocked::TooOld { .. })));
-        assert!(guard(Known(Some(Version([1, 0, 6, 0]))), &factory.wire()).is_ok());
-        assert!(guard(Known(Some(Version([1, 1, 3, 9]))), &Read::MacroSpace.wire()).is_err());
-        assert!(guard(Known(Some(Version([1, 1, 4, 0]))), &Read::MacroSpace.wire()).is_ok());
         assert!(guard(old, &Read::Keys { layer: 0, row: 0 }.wire()).is_ok());
+        for (read, last_without, first_with) in [
+            (factory, [1, 0, 5, 255], [1, 0, 6, 0]),
+            (Read::MacroSpace, [1, 1, 3, 255], [1, 1, 4, 0]),
+            (Read::LightSleep, [1, 0, 3, 255], [1, 0, 4, 0]),
+            (Read::DoubleLamps, [1, 0, 0, 255], [1, 0, 1, 0]),
+        ] {
+            let refusal = guard(of(last_without), &read.wire());
+            assert!(matches!(refusal, Err(Blocked::TooOld { .. })), "{read:?}");
+            assert_eq!(guard(of(first_with), &read.wire()), Ok(read));
+        }
     }
 
-    fn room() -> Room {
-        let area = |index, effects| Area { index, effects, rows: 6, cols: 21 };
-        Room { areas: vec![area(0, 20), area(1, 5)], double_lamps: false }
-    }
+    #[test]
+    fn only_what_the_keyboard_said_it_has_is_asked_about() {
+        let reply = |bytes: &[u8]| frame::wire(bytes)[1..].to_vec();
+        let mut k = of([1, 3, 0, 0]);
+        let asked = |k: Known| -> HashSet<Read> { Read::all().into_iter().filter(|&r| k.allows(r).is_ok()).collect() };
+        let about = |r: &Read| {
+            let b = r.bytes();
+            b[..2] == [5, 1] || b[..2] == [5, 3] || b[0] == 7 || b.starts_with(&[2, 3, 3])
+        };
+        assert!(!asked(k).iter().any(about), "it has named nothing yet");
+        assert_eq!(k.allows(Read::Effect { area: 0 }), Err(Blocked::NotNamed("light area")));
 
-    const BASE: Base = Base { on: 1, effect: 1, brightness: 50, speed: 50, direction: 0, colour: 0 };
+        // Four profiles, the keys and a strip of 38 lamps, three macros.
+        k.hears(Read::ProfileCount, &reply(&[2, 3, 0, 4])).unwrap();
+        k.hears(Read::Areas, &reply(&[2, 8, 0, 2, 0, 20, 6, 15, 3, 5, 1, 38])).unwrap();
+        k.hears(Read::MacroSpace, &reply(&[2, 14, 0, 3, 0xC0, 3])).unwrap();
+        let named = asked(k);
+        for (read, ok) in [
+            (Read::ProfileName(3), true),
+            (Read::ProfileName(4), false),
+            (Read::Effect { area: 3 }, true),
+            (Read::Palette { area: 1 }, false),
+            (Read::Lamps { area: 0, part: 8 }, true),
+            (Read::Lamps { area: 3, part: 2 }, true),
+            (Read::Lamps { area: 3, part: 3 }, false),
+            (Read::MacroHead { slot: 2 }, true),
+            (Read::MacroSteps { slot: 3, part: 0 }, false),
+        ] {
+            assert_eq!(named.contains(&read), ok, "{read:?}");
+            assert_eq!(guard(k, &read.wire()).is_ok(), ok, "{read:?}");
+        }
+        // Another list takes the place of the first; one that makes no sense
+        // leaves none.
+        k.hears(Read::Areas, &reply(&[2, 8, 0, 1, 1, 5, 1, 38])).unwrap();
+        assert!(k.area(0).is_none() && k.area(1).is_some() && k.area(200).is_none());
+        assert!(k.hears(Read::Areas, &reply(&[2, 8, 0, 2, 0, 5, 1, 1, 0, 5, 1, 1])).is_err());
+        assert!(k.area(1).is_none());
+        // An old one can't be asked how many macros it has: 16.
+        assert!(of([1, 1, 3, 0]).allows(Read::MacroHead { slot: 15 }).is_ok());
+    }
 
     #[test]
     fn of_all_256_by_256_commands_only_the_lights_are_written() {
@@ -373,57 +498,98 @@ mod tests {
                 for third in 0..=255u8 {
                     for fourth in [0, 1, 2, 0xFF] {
                         (w[3], w[4]) = (third, fourth);
-                        if guard_write(NEW, &room(), &w).is_ok() {
+                        if listed_write(&w).is_ok() {
                             passed.insert((group, command, third, fourth));
+                            assert_eq!(guard_write(KEYS_AND_STRIP, &w, None).is_ok(), third < 2);
                         }
                     }
                 }
             }
         }
         // Zeros behind it are an effect too: number 0, dark and off.
-        assert_eq!(passed, HashSet::from([(5, 2, 0, 0), (5, 2, 1, 0), (5, 2, 0, 1), (5, 2, 1, 1)]));
+        let lights: HashSet<_> = (0..AREAS).flat_map(|a| [(5, 2, a, 0), (5, 2, a, 1)]).collect();
+        assert_eq!(passed, lights);
         // And no question is a write, nor a write a question.
         for r in Read::all() {
-            assert!(guard_write(NEW, &room(), &r.wire()).is_err(), "{r:?}");
+            assert!(listed_write(&r.wire()).is_err(), "{r:?}");
         }
-        assert!(guard(NEW, &Write::Effect { area: 0, base: BASE }.wire().unwrap()).is_err());
+        assert!(listed(&effect(0, BASE)).is_err());
+    }
+
+    /// The keys, of 20 effects, and a strip of 5.
+    const KEYS_AND_STRIP: Known = Known {
+        areas: [
+            Some(Area { index: 0, effects: 20, rows: 6, cols: 21 }),
+            Some(Area { index: 1, effects: 5, rows: 1, cols: 38 }),
+            None,
+            None,
+            None,
+            None,
+        ],
+        ..NEW
+    };
+
+    const BASE: Base = Base { on: 1, effect: 1, brightness: 50, speed: 50, direction: 0, colour: 0 };
+
+    /// A write of these values, whether or not anybody could choose them.
+    fn effect(area: u8, b: Base) -> [u8; frame::WIRE_LEN] {
+        wire(&[5, 2, area, 0, b.on, b.effect, b.brightness, b.speed, b.direction, b.colour])
     }
 
     #[test]
     fn an_effect_is_one_this_keyboard_has() {
-        let try_it = |room: &Room, area, base| guard_write(NEW, room, &Write::Effect { area, base }.wire().unwrap());
+        let try_it = |known, area, base| guard_write(known, &effect(area, base), None);
         for (area, effect, ok) in
             [(0, 0, true), (0, 19, true), (0, 20, false), (1, 4, true), (1, 5, false), (2, 0, false)]
         {
-            assert_eq!(try_it(&room(), area, Base { effect, ..BASE }).is_ok(), ok, "area {area}, effect {effect}");
+            let base = Base { effect, ..BASE };
+            assert_eq!(try_it(KEYS_AND_STRIP, area, base).is_ok(), ok, "area {area}, effect {effect}");
         }
         // Two lamps to a key: only where there are, and only under keys.
-        let two = Room { double_lamps: true, ..room() };
+        let two = Known { double_lamps: true, ..KEYS_AND_STRIP };
         for on in [2, 3] {
-            assert_eq!(try_it(&room(), 0, Base { on, ..BASE }), Err(Blocked::NoRoom("second lamp")));
-            assert_eq!(try_it(&two, 1, Base { on, ..BASE }), Err(Blocked::NoRoom("second lamp")));
-            assert!(try_it(&two, 0, Base { on, ..BASE }).is_ok());
+            let base = Base { on, ..BASE };
+            assert_eq!(try_it(KEYS_AND_STRIP, 0, base), Err(Blocked::NotNamed("second lamp")));
+            assert_eq!(try_it(two, 1, base), Err(Blocked::NotNamed("second lamp")));
+            assert!(try_it(two, 0, base).is_ok());
         }
-        // Values out of range, as raw bytes: no encoder would make them.
+        // Values out of range, and a byte behind them.
         for (at, value) in [(5, 4), (7, 101), (8, 101), (9, 2), (10, 8), (11, 1), (64, 1)] {
-            let mut w = Write::Effect { area: 0, base: BASE }.wire().unwrap();
+            let mut w = effect(0, BASE);
             w[at] = value;
-            assert!(guard_write(NEW, &two, &w).is_err(), "byte {at}");
+            assert!(guard_write(two, &w, None).is_err(), "byte {at}");
         }
-        let w = Write::Effect { area: 0, base: BASE }.wire().unwrap();
-        assert_eq!(guard_write(Known::NOTHING, &room(), &w), Err(Blocked::TooEarly));
-        assert_eq!(guard_write(NEW, &Room::default(), &w), Err(Blocked::NoRoom("light area")));
-        assert_eq!(guard_write(NEW, &room(), &w[1..]), Err(Blocked::Length(64)));
+        assert_eq!(try_it(Known::NOTHING, 0, BASE), Err(Blocked::TooEarly));
+        assert_eq!(try_it(of([1, 3, 0, 0]), 0, BASE), Err(Blocked::NotNamed("light area")));
+        assert_eq!(guard_write(two, &effect(0, BASE)[1..], None), Err(Blocked::Length(64)));
+    }
+
+    #[test]
+    fn what_the_keyboard_told_may_go_back_and_nothing_like_it() {
+        // Nobody can choose any of this.
+        let told = Base { on: 7, effect: 19, brightness: 255, speed: 200, direction: 5, colour: 8 };
+        let w = effect(0, told);
+        let told = Effect::as_read(&w[1..]).unwrap();
+        assert!(guard_write(KEYS_AND_STRIP, &w, None).is_err());
+        assert!(guard_write(KEYS_AND_STRIP, &w, Some(told)).is_ok());
+        for at in 5..=10 {
+            let mut other = w;
+            other[at] ^= 1;
+            assert!(guard_write(KEYS_AND_STRIP, &other, Some(told)).is_err(), "byte {at}");
+        }
+        // An effect it says it doesn't have, never.
+        let none = effect(1, told.base());
+        assert_eq!(guard_write(KEYS_AND_STRIP, &none, Some(told)), Err(Blocked::NotNamed("effect")));
     }
 
     #[test]
     fn no_write_passes_as_a_question() {
-        let base = BASE;
+        let effect = Effect::chosen(BASE).unwrap();
         let head = MacroHead { valid: 1, steps: 1, repeat: 1, play: 0 };
         let step = MacroStep { down: true, delay_ms: 10, code: 4 };
         for w in [
-            Write::Effect { area: 0, base },
-            Write::Effect { area: 1, base },
+            Write::Effect { area: 0, effect },
+            Write::Effect { area: 1, effect },
             Write::Palette { area: 0, palette: Palette::default() },
             Write::Lamps { area: 0, part: 0, lamps: [Lamp::default(); LAMPS_PER_PART] },
             Write::Key { layer: 0, row: 1, col: 1, code: Code(4) },
@@ -432,9 +598,11 @@ mod tests {
         ] {
             let packet = w.wire().unwrap();
             assert!(matches!(guard(NEW, &packet), Err(Blocked::NotListed { .. })), "{w:?}");
+            assert!(listed(&packet).is_err(), "nor past the channel");
             // Of the writes, the lights' alone have a door.
             let lights = matches!(w, Write::Effect { .. } | Write::Palette { .. });
-            assert_eq!(guard_write(NEW, &room(), &packet).is_ok(), lights, "{w:?}");
+            assert_eq!(guard_write(KEYS_AND_STRIP, &packet, None).is_ok(), lights, "{w:?}");
+            assert_eq!(listed_write(&packet).is_ok(), lights, "{w:?}");
         }
     }
 }

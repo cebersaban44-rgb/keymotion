@@ -1,9 +1,13 @@
-//! Finding and opening the command collection. Nothing is sent here.
+//! Finding and opening the command collection. Opening sends nothing, and
+//! what is opened stays inside [`super::Spark`].
 
-use super::{Result, SparkError};
+use super::{Result, SparkError, SparkPort};
 use crate::shape::report_shape;
 use kb_protocol::spark::frame;
+use kb_protocol::spark::guard::{listed, listed_write};
 use kb_transport::hid::{Bus, Hid, HidChannel, HidInterface};
+use kb_transport::TransportError;
+use std::time::Duration;
 
 /// The platform's USB vendor.
 pub const VID: u16 = 0x1CA6;
@@ -45,26 +49,51 @@ pub fn could_be(iface: &HidInterface, all: &[HidInterface]) -> bool {
         })
 }
 
+/// The opened command collection of such a keyboard. It writes only whole
+/// packets the guard lists, questions and the lights' two writes, whoever
+/// asks it to.
+pub(super) struct Channel(HidChannel);
+
+impl SparkPort for Channel {
+    fn write(&mut self, wire: &[u8]) -> Result<usize> {
+        if listed(wire).is_err() {
+            listed_write(wire)?;
+        }
+        Ok(self.0.write_output(wire)?)
+    }
+
+    fn read(&mut self, timeout: Duration) -> Result<Option<Vec<u8>>> {
+        let ms = i32::try_from(timeout.as_millis()).unwrap_or(i32::MAX);
+        match self.0.read_input(frame::WIRE_LEN, ms) {
+            Ok(r) => Ok(Some(r)),
+            Err(TransportError::Timeout(_)) => Ok(None),
+            Err(e) => Err(e.into()),
+        }
+    }
+}
+
 /// Open the command collection, after [`could_be`] and a look at its report
 /// descriptor. The channel's output limit is set from that descriptor, so
-/// nothing longer can be written to it.
-pub fn open_channel(hid: &Hid, iface: &HidInterface, all: &[HidInterface]) -> Result<HidChannel> {
+/// nothing longer can be written to it. Every error is
+/// [`SparkError::Channel`]: nothing was sent.
+pub(super) fn open_channel(hid: &Hid, iface: &HidInterface, all: &[HidInterface]) -> Result<Channel> {
     if !could_be(iface, all) {
         return Err(SparkError::Channel(format!(
             "{:04X}:{:04X} usage {:04X}/{:04X} is not such a keyboard's command channel",
             iface.vid, iface.pid, iface.usage_page, iface.usage
         )));
     }
-    let mut ch = hid.open(iface)?;
-    let desc = ch.report_descriptor()?;
+    let closed = |e: TransportError| SparkError::Channel(e.to_string());
+    let mut ch = hid.open(iface).map_err(closed)?;
+    let desc = ch.report_descriptor().map_err(closed)?;
     if !is_command_shape(&desc) {
         return Err(SparkError::Channel(format!("report layout {:?} is not the expected one", report_shape(&desc))));
     }
-    ch.set_output_limit(frame::WIRE_LEN)?;
+    ch.set_output_limit(frame::WIRE_LEN).map_err(closed)?;
     if ch.output_limit() != frame::WIRE_LEN {
         return Err(SparkError::Channel(format!("output limit {} bytes", ch.output_limit())));
     }
-    Ok(ch)
+    Ok(Channel(ch))
 }
 
 #[cfg(test)]

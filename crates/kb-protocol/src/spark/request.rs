@@ -4,7 +4,7 @@
 
 use super::info::Version;
 use super::keymap::Code;
-use super::light::{Base, Lamp, Palette, LAMPS_PER_PART};
+use super::light::{Effect, Lamp, Palette, LAMPS_PER_PART};
 use super::macros::{MacroHead, MacroStep, STEPS_PER_PART};
 use super::{frame, range, CodecError, System, COLS, LAYERS, ROWS};
 
@@ -19,7 +19,7 @@ const STRIP_PARTS: u8 = 16;
 /// Macro slots: a key names one of 16 (`F500`–`F50F`).
 pub(super) const MACROS: u8 = 16;
 /// Parts of a macro, 15 steps each (960 steps in all).
-const MACRO_PARTS: u8 = 64;
+pub(super) const MACRO_PARTS: u8 = 64;
 
 /// A question. None of them changes anything on the keyboard; AJAZZ's own
 /// program asks every one of them in normal use.
@@ -41,11 +41,13 @@ pub enum Read {
     System,
     /// `02 08 00`: the light areas.
     Areas,
-    /// `02 0A 00`: whether a key has an upper and a lower lamp.
+    /// `02 0A 00`: whether a key has an upper and a lower lamp. From
+    /// protocol 1.0.1.0.
     DoubleLamps,
     /// `02 0B 00`: how many lamps the space bar has.
     SpaceLamps,
-    /// `02 0D 01`: after how many minutes the lights go out.
+    /// `02 0D 01`: after how many minutes the lights go out. From protocol
+    /// 1.0.4.0.
     LightSleep,
     /// `02 0E 00`: macro slots and steps. From protocol 1.1.4.0.
     MacroSpace,
@@ -196,6 +198,8 @@ impl Read {
     /// keyboard neither.
     pub fn since(self) -> Option<Version> {
         match self {
+            Self::DoubleLamps => Some(Version([1, 0, 1, 0])),
+            Self::LightSleep => Some(Version([1, 0, 4, 0])),
             Self::FactoryKeys { .. } => Some(Version([1, 0, 6, 0])),
             Self::MacroSpace => Some(Version([1, 1, 4, 0])),
             _ => None,
@@ -256,7 +260,7 @@ impl Read {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Write {
     /// `05 02 area 00 …`: the effect.
-    Effect { area: u8, base: Base },
+    Effect { area: u8, effect: Effect },
     /// `05 02 area 01 …`: the eight colours, always all of them.
     Palette { area: u8, palette: Palette },
     /// `05 04 area part …`: 15 lamps, always all of them.
@@ -274,9 +278,9 @@ impl Write {
     /// error for a value the keyboard can't have.
     pub fn bytes(&self) -> Result<Vec<u8>, CodecError> {
         Ok(match self {
-            Self::Effect { area, base } => {
+            Self::Effect { area, effect } => {
                 check("light area", *area, AREAS)?;
-                [&[0x05, 0x02, *area, 0x00][..], &base.bytes()?].concat()
+                [&[0x05, 0x02, *area, 0x00][..], &effect.bytes()].concat()
             }
             Self::Palette { area, palette } => {
                 check("light area", *area, AREAS)?;
@@ -331,7 +335,7 @@ impl Write {
     /// nothing but zeros after it.
     pub fn parse(report: &[u8]) -> Option<Self> {
         let write = match *report.get(..4)? {
-            [0x05, 0x02, area, 0x00] => Self::Effect { area, base: Base::parse(report).ok()? },
+            [0x05, 0x02, area, 0x00] => Self::Effect { area, effect: Effect::as_read(report).ok()? },
             [0x05, 0x02, area, 0x01] => Self::Palette { area, palette: Palette::parse(report).ok()? },
             _ => return None,
         };
@@ -341,6 +345,7 @@ impl Write {
 
 #[cfg(test)]
 mod tests {
+    use super::super::light::Base;
     use super::super::macros::Play;
     use super::*;
     use std::collections::HashSet;
@@ -417,7 +422,10 @@ mod tests {
     #[test]
     fn writes_are_the_makers_bytes() {
         let base = Base { on: 3, effect: 7, brightness: 80, speed: 40, direction: 1, colour: 2 };
-        assert_eq!(Write::Effect { area: 0, base }.bytes().unwrap(), [5, 2, 0, 0, 3, 7, 80, 40, 1, 2]);
+        assert_eq!(
+            Write::Effect { area: 0, effect: Effect::chosen(base).unwrap() }.bytes().unwrap(),
+            [5, 2, 0, 0, 3, 7, 80, 40, 1, 2]
+        );
 
         let mut palette = Palette::default();
         palette.0[1] = super::super::light::Swatch { rgb: [0x11, 0x22, 0x33], h: 0x44 };
@@ -443,9 +451,10 @@ mod tests {
     #[test]
     fn a_write_is_read_back_from_its_bytes() {
         let base = Base { on: 1, effect: 4, brightness: 80, speed: 0, direction: 1, colour: 7 };
+        let effect = Effect::chosen(base).unwrap();
         let mut palette = Palette::default();
         palette.0[7] = super::super::light::Swatch { rgb: [1, 2, 3], h: 4 };
-        for w in [Write::Effect { area: 0, base }, Write::Palette { area: 1, palette }] {
+        for w in [Write::Effect { area: 0, effect }, Write::Palette { area: 1, palette }] {
             let wire = w.wire().unwrap();
             assert_eq!(Write::parse(&wire[1..]).as_ref(), Some(&w));
             let used = w.bytes().unwrap().len();
@@ -465,7 +474,7 @@ mod tests {
     #[test]
     fn a_write_outside_the_keyboard_has_no_bytes() {
         let base = Base { on: 1, effect: 0, brightness: 50, speed: 50, direction: 0, colour: 0 };
-        assert!(Write::Effect { area: 6, base }.bytes().is_err());
+        assert!(Write::Effect { area: 6, effect: Effect::chosen(base).unwrap() }.bytes().is_err());
         assert!(Write::Key { layer: 0, row: 0, col: 21, code: Code(4) }.bytes().is_err());
         assert!(Write::Lamps { area: 0, part: 9, lamps: [Lamp::default(); 15] }.bytes().is_err());
         assert!(Write::MacroSteps { slot: 0, part: 0, steps: vec![] }.bytes().is_err());

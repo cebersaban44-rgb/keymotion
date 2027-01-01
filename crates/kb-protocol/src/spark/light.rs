@@ -30,21 +30,41 @@ pub struct Base {
     pub colour: u8,
 }
 
-impl Base {
-    pub fn parse(reply: &[u8]) -> Result<Self, CodecError> {
-        let d = data(reply, 4, 6)?;
-        Ok(Self { on: d[0], effect: d[1], brightness: d[2], speed: d[3], direction: d[4], colour: d[5] })
+/// The six bytes of an effect, as a read shows them and a write carries
+/// them. There are two ways to have one: choose it, with every value in the
+/// range AJAZZ's page offers, or read it from a keyboard. What a keyboard
+/// reported goes back to it unchanged, also when a value is one the app
+/// would never offer: otherwise a person's light could be changed and not
+/// put back.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Effect([u8; 6]);
+
+impl Effect {
+    /// An effect somebody chose. Whether this keyboard has as many effects
+    /// is the guard's to say.
+    pub fn chosen(base: Base) -> Result<Self, CodecError> {
+        range("on", base.on.into(), 0, 3)?;
+        range("effect", base.effect.into(), 0, 254)?;
+        range("brightness", base.brightness.into(), 0, MAX_LEVEL.into())?;
+        range("speed", base.speed.into(), 0, MAX_LEVEL.into())?;
+        range("direction", base.direction.into(), 0, 1)?;
+        range("colour", base.colour.into(), 0, SWATCHES as u32 - 1)?;
+        Ok(Self([base.on, base.effect, base.brightness, base.speed, base.direction, base.colour]))
     }
 
-    /// The six bytes a write carries, in the order a read shows them.
-    pub fn bytes(self) -> Result<[u8; 6], CodecError> {
-        range("on", self.on.into(), 0, 3)?;
-        range("effect", self.effect.into(), 0, 254)?;
-        range("brightness", self.brightness.into(), 0, MAX_LEVEL.into())?;
-        range("speed", self.speed.into(), 0, MAX_LEVEL.into())?;
-        range("direction", self.direction.into(), 0, 1)?;
-        range("colour", self.colour.into(), 0, SWATCHES as u32 - 1)?;
-        Ok([self.on, self.effect, self.brightness, self.speed, self.direction, self.colour])
+    /// The effect in the reply to `05 01 area 00`, whatever its values.
+    pub fn as_read(reply: &[u8]) -> Result<Self, CodecError> {
+        let d = data(reply, 4, 6)?;
+        Ok(Self([d[0], d[1], d[2], d[3], d[4], d[5]]))
+    }
+
+    pub fn base(self) -> Base {
+        let [on, effect, brightness, speed, direction, colour] = self.0;
+        Base { on, effect, brightness, speed, direction, colour }
+    }
+
+    pub fn bytes(self) -> [u8; 6] {
+        self.0
     }
 }
 
@@ -52,8 +72,8 @@ impl Base {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Swatch {
     pub rgb: Rgb,
-    /// A fourth byte the maker calls H; its page writes 0 for all eight when
-    /// one colour changes.
+    /// A fourth byte the maker calls H; what it does isn't known. Its page
+    /// doesn't keep what it read and always writes 0 ([`Palette::with`]).
     pub h: u8,
 }
 
@@ -69,6 +89,19 @@ impl Palette {
             *swatch = Swatch { rgb: [b[2], b[1], b[0]], h: b[3] };
         }
         Ok(out)
+    }
+
+    /// This palette with colour `number` changed to `rgb`, as AJAZZ's page
+    /// writes it: the other colours as they are, and 0 for every
+    /// [`Swatch::h`]. Only 1–7 can be chosen for an effect, so colour 0
+    /// isn't changed.
+    pub fn with(mut self, number: u8, rgb: Rgb) -> Result<Self, CodecError> {
+        range("colour", number.into(), 1, SWATCHES as u32 - 1)?;
+        self.0[usize::from(number)].rgb = rgb;
+        for swatch in &mut self.0 {
+            swatch.h = 0;
+        }
+        Ok(self)
     }
 
     pub fn bytes(&self) -> [u8; 4 * SWATCHES] {
@@ -135,9 +168,9 @@ mod tests {
     #[test]
     fn an_effect_reads_as_it_is_written() {
         let base = Base { on: 1, effect: 19, brightness: 100, speed: 0, direction: 1, colour: 7 };
-        let mut bytes = vec![5, 1, 0, 0];
-        bytes.extend(base.bytes().unwrap());
-        assert_eq!(Base::parse(&report(&bytes)), Ok(base));
+        let chosen = Effect::chosen(base).unwrap();
+        let reply = report(&[&[5, 1, 0, 0][..], &chosen.bytes()].concat());
+        assert_eq!((Effect::as_read(&reply), chosen.base()), (Ok(chosen), base));
         for bad in [
             Base { on: 4, ..base },
             Base { effect: 255, ..base },
@@ -146,8 +179,28 @@ mod tests {
             Base { direction: 2, ..base },
             Base { colour: 8, ..base },
         ] {
-            assert!(bad.bytes().is_err(), "{bad:?}");
+            assert!(Effect::chosen(bad).is_err(), "{bad:?}");
         }
+    }
+
+    #[test]
+    fn what_a_keyboard_reported_goes_back_unchanged() {
+        // None of it can be chosen; all of it was the person's light.
+        let told = [9, 200, 255, 101, 2, 8];
+        let read = Effect::as_read(&report(&[&[5, 1, 0, 0][..], &told].concat())).unwrap();
+        assert_eq!(read.bytes(), told);
+        assert!(Effect::chosen(read.base()).is_err());
+        assert!(Effect::as_read(&[5, 1, 0, 0, 1]).is_err(), "a cut reply");
+    }
+
+    #[test]
+    fn a_changed_colour_leaves_the_others_and_no_fourth_byte() {
+        let old = Palette(std::array::from_fn(|i| Swatch { rgb: [i as u8; 3], h: 200 + i as u8 }));
+        let new = old.with(3, [9, 8, 7]).unwrap();
+        for (i, (old, new)) in old.0.iter().zip(&new.0).enumerate() {
+            assert_eq!((new.rgb, new.h), (if i == 3 { [9, 8, 7] } else { old.rgb }, 0));
+        }
+        assert!(old.with(0, [1; 3]).is_err() && old.with(8, [1; 3]).is_err());
     }
 
     #[test]

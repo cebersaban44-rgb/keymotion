@@ -57,7 +57,8 @@ pub fn areas(reply: &[u8]) -> Result<Vec<Area>, CodecError> {
         .chunks_exact(4)
         .map(|a| Area { index: a[0], effects: a[1], rows: a[2], cols: a[3] })
         .collect();
-    if list.iter().any(|a| a.index >= super::request::AREAS) {
+    let twice = |(i, a): (usize, &Area)| list[..i].iter().any(|b| b.index == a.index);
+    if list.iter().any(|a| a.index >= super::request::AREAS) || list.iter().enumerate().any(twice) {
         return Err(CodecError::Malformed("light areas"));
     }
     Ok(list)
@@ -143,5 +144,6 @@ mod tests {
         assert_eq!(areas(&report(&[2, 8, 0, 0])), Ok(vec![]));
         assert!(areas(&report(&[2, 8, 0, 200])).is_err());
         assert!(areas(&report(&[2, 8, 0, 1, 9, 1, 1, 1])).is_err());
+        assert!(areas(&report(&[2, 8, 0, 2, 0, 20, 6, 15, 0, 5, 1, 38])).is_err(), "one area twice");
     }
 }
