@@ -177,6 +177,9 @@ export interface GuideProgress {
   how: Partial<Record<GuideStep, FailedHow>>;
   /** The save checks Keymotion saw hold while the guide was open. */
   checked: Partial<Record<GuideStep, true>>;
+  /** Steps something was saved on (live lights: shown) while they were open
+   *  (`TrialInfo.done`): the results say so. */
+  done: Partial<Record<GuideStep, true>>;
   /** A key assigned in the guide was pressed and sent what it was given:
    *  Keymotion saw it arrive (`keyCame`). Absent: not seen. */
   pressed?: true;
@@ -195,7 +198,7 @@ export interface GuideProgress {
 }
 
 export function emptyProgress(): GuideProgress {
-  return { keyboard: null, results: {}, notes: {}, how: {}, checked: {}, at: INTRO, opened: false, later: 0, never: false, shared: false };
+  return { keyboard: null, results: {}, notes: {}, how: {}, checked: {}, done: {}, at: INTRO, opened: false, later: 0, never: false, shared: false };
 }
 
 /** `p` for the "AA" keyboard on the cable now (`kb`): the same progress
@@ -242,6 +245,9 @@ export function parseProgress(raw: unknown): GuideProgress {
   }
   for (const [k, v] of entries(r.checked)) {
     if (isStep(k) && v === true && GUIDE_CHECK[k]) p.checked[k] = true;
+  }
+  for (const [k, v] of entries(r.done)) {
+    if (isStep(k) && v === true && unlocks(k)) p.done[k] = true;
   }
   if (typeof r.at === "number" && Number.isInteger(r.at)) p.at = Math.min(Math.max(r.at, INTRO), SUMMARY);
   if (r.pressed === true) p.pressed = true;
@@ -458,6 +464,22 @@ export function guideState(p: GuideProgress): GuideState {
   const n = answered(p);
   if (n === stepsOf(p).length) return p.shared ? "shared" : "done";
   return n === 0 ? "new" : "partial";
+}
+
+/** Whether "Worked" can be chosen on `step`: after something was saved on it
+ *  (live lights: shown) since it was opened, `done` being the step that is
+ *  true of. An answer already there can stay. The backend refuses it before
+ *  (device.rs `may_have_worked`): answers open the same way of writing on
+ *  other owners' keyboards, and one without a save says nothing. "Didn't
+ *  work" and "Skip" need none. Steps that open no way of writing ask for
+ *  nothing. The rule is the same in every family's guide. */
+export function mayHaveWorked(step: GuideStep, done: string | null | undefined, result: GuideResult | null): boolean {
+  return !unlocks(step) || done === step || result === "worked";
+}
+
+/** `p` once something was saved on `step`; the same `p` when it says so. */
+export function withDone(p: GuideProgress, step: GuideStep): GuideProgress {
+  return p.done[step] ? p : { ...p, done: { ...p.done, [step]: true } };
 }
 
 /** `p` with `step` answered (what happened, for "didn't work"). */
@@ -737,6 +759,10 @@ export function sharedText(i: ShareInput): string {
     const result = i.progress.results[step];
     const how = result === "failed" ? i.progress.how[step] : undefined;
     let line = `${n + 1}. ${family && step === "prepare" ? "Other programs closed" : STEP_NAME[step]}: ${result ? RESULT_TEXT[result] : "not answered"}${how ? ` (${HOW_TEXT[how]})` : ""}.`;
+    if (unlocks(step) && (result === "worked" || result === "failed")) {
+      const [yes, no] = step === "live" ? ["Lights were shown on this step.", "No lights seen on this step."] : ["Saved on this step.", "No save seen on this step."];
+      line += ` ${i.progress.done[step] ? yes : no}`;
+    }
     const check = GUIDE_CHECK[step];
     if (check && i.checks[step] && !(family && check === "backup")) line += ` Checked by Keymotion: ${CHECK_TEXT[check]}.`;
     if (step === "keymap" && i.progress.pressed) line += " Seen by Keymotion: the key sent what was saved on it.";

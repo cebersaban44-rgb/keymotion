@@ -459,6 +459,21 @@ export const SCENARIOS = [
       await tap("[data-guide-backup]");
       await h.until(`!!document.querySelector("[data-guide-backup-file]")`, "the backup file saved");
       await tap("[data-guide-next]");
+      // Straight to the step the card opened the guide for; the first one is
+      // some way back. There "Worked" is about a save: until there is one,
+      // the step says what to do.
+      await settles(h, panel, "settings", "the step asked for");
+      for (let i = 0; i < 9 && (await h.page(`return ${panel};`)) !== "effect"; i++) {
+        const at = await h.page(`return ${panel};`);
+        await tap("[data-guide-back]");
+        await h.until(`(${panel}) !== ${JSON.stringify(at)}`, `the step before ${at}`);
+      }
+      const worked = `document.querySelector('[data-guide-result="worked"]')?.disabled ?? null`;
+      h.check(await h.page(`return ${worked} && !!document.querySelector('[data-guide-first="effect"]') && !document.querySelector('[data-guide-result="failed"]').disabled;`), "nothing saved: \"Worked\" is off, and the step says what to do first");
+      const early = await h.invoke("trial_answer", { key: kb.trial.key, step: "effect", answer: { result: "worked" } }).then(() => "taken", String);
+      h.check(/nothing was saved on this step yet: effect/.test(early), `the backend says the same (${early.slice(0, 80)})`);
+      await h.invoke("apply_effect", { request: { mode: 1, color: "#ff0000", rainbow: false, brightness: 3, speed: 3, direction: 0 } });
+      await settles(h, worked, false, "a save: \"Worked\" can be chosen");
       // To its last step, past the others.
       for (let i = 0; i < 9 && (await h.page(`return ${panel};`)) !== "settings"; i++) {
         const at = await h.page(`return ${panel};`);

@@ -528,6 +528,9 @@ pub struct TrialInfo {
     pub failed: Vec<kb_features::UnlockStep>,
     /// The step the guide shows now, open for the session.
     pub trying: Option<kb_features::UnlockStep>,
+    /// The step the guide shows, once something was saved on it (live
+    /// lights: shown) since it was opened: "Worked" can be about it.
+    pub done: Option<kb_features::UnlockStep>,
     /// The guide has tried its own settings, or is at it.
     pub settings: Option<SettingsTry>,
 }

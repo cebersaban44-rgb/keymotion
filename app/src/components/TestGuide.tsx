@@ -82,6 +82,7 @@ import {
   guideOffered,
   guideState,
   isFamily,
+  mayHaveWorked,
   guideKey,
   nextAt,
   restoreAfter,
@@ -104,7 +105,6 @@ import { codeFromHid, hidFromCode } from "../lib/hidCodes";
 import { inlineError, type InlineError } from "../lib/errors";
 import { getDiagnostics, getKeyboardSettings } from "../lib/ipc";
 import { useKeymap } from "../lib/keymap";
-import { useLighting } from "../lib/lighting";
 import { useReport } from "../lib/report";
 import { noteFeatureOff } from "../lib/usage";
 import { useActiveKeyboard, useApp } from "../lib/store";
@@ -160,6 +160,20 @@ const UNLOCK_NAME: Record<UnlockingStep, MessageKey> = {
   restore: "guide.u.restore",
   settings: "guide.u.settings",
   moreEffects: "guide.u.moreEffects",
+};
+
+/** What to do on a step before "Worked" can be chosen (`mayHaveWorked`). */
+const FIRST: Record<UnlockingStep, MessageKey> = {
+  effect: "guide.first.effect",
+  live: "guide.first.live",
+  perKey: "guide.first.perKey",
+  keymap: "guide.first.keymap",
+  macros: "guide.first.macros",
+  screen: "guide.first.screen",
+  clock: "guide.first.clock",
+  restore: "guide.first.restore",
+  settings: "guide.first.settings",
+  moreEffects: "guide.first.moreEffects",
 };
 
 const RESULTS: GuideResult[] = ["worked", "failed", "skipped"];
@@ -726,9 +740,9 @@ function StepView({ step, at }: { step: GuideStep; at: number }) {
   const last = after(progress, at) === SUMMARY;
   const prepare = step === "prepare";
   const own = step === "settings";
-  // The extra effects of its maker's program, and whether one is on it.
+  // The extra effects of its maker's program.
   const more = kb?.moreEffects ?? [];
-  const moreSaved = useLighting((s) => !!s.appliedEffect && more.includes(s.appliedEffect.mode)) || result !== null;
+  const ready = mayHaveWorked(step, useGuide((s) => s.done), result);
   // Nothing can have worked before it was tried.
   const tried = useGuide(settingsTryOf) !== null || result !== null;
   const backups = !!kb?.facts.backups;
@@ -834,7 +848,8 @@ function StepView({ step, at }: { step: GuideStep; at: number }) {
                   type="button"
                   role="radio"
                   aria-checked={result === r}
-                  disabled={(own && !tried && r !== "skipped") || (step === "moreEffects" && r === "worked" && !moreSaved)}
+                  disabled={(own && !tried && r !== "skipped") || (r === "worked" && !ready)}
+                  aria-describedby={r === "worked" && !ready ? "guide-first" : undefined}
                   onClick={() => {
                     answerStep(step, r, r === "failed" ? how : undefined);
                     setError(null);
@@ -845,6 +860,11 @@ function StepView({ step, at }: { step: GuideStep; at: number }) {
                 </button>
               ))}
             </div>
+            {!ready && unlocks(step) && (
+              <p id="guide-first" className="mt-1.5 text-[12.5px] text-ink-2" data-guide-first={step}>
+                {t(FIRST[step])}
+              </p>
+            )}
             {result === "failed" && (
               <div className="mt-3" data-guide-how-group>
                 <p id="guide-how" className="mb-1.5 text-[13px] text-ink-2">

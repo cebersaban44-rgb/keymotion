@@ -30,7 +30,6 @@ import {
   stepsFor,
   stepsOf,
   emptyBook,
-  OWN_STEPS,
   after,
   guideFollows,
   guideOffered,
@@ -46,6 +45,7 @@ import {
   withCardBack,
   withCurrent,
   withNote,
+  withDone,
   withResult,
   GUIDE_STEPS,
   type CheckFacts,
@@ -114,6 +114,9 @@ interface GuideStore {
   /** The step a page opened the guide for: after the backup it comes first,
    *  before those the user didn't ask about. */
   goal: UnlockStep | null;
+  /** The step shown, once something was saved on it since it was opened. Kept
+   *  while the cable is out (the macro step asks for that). */
+  done: GuideStep | null;
 }
 
 export const useGuide = create<GuideStore>(() => ({
@@ -127,6 +130,7 @@ export const useGuide = create<GuideStore>(() => ({
   backupFile: null,
   settingsTry: null,
   goal: null,
+  done: null,
 }));
 
 /** Keep and show `book` (and `more` of the store with it). */
@@ -421,7 +425,6 @@ export function useGuideFollow() {
   const open = useGuide((s) => s.open);
   const since = useGuide((s) => s.openedAtMs);
   const trialKeyNow = on?.trial?.key ?? null;
-  const isUntested = untested(on);
   useEffect(() => {
     if (on && trialKeyNow) bringInBeta(on);
     // Once per keyboard and firmware.
@@ -429,13 +432,20 @@ export function useGuideFollow() {
   }, [trialKeyNow]);
   const at = useGuide((s) => s.progress.at);
   const shownStep = open ? GUIDE_STEPS[at] : undefined;
-  const locked = isUntested || (!!shownStep && OWN_STEPS.includes(shownStep));
-  const trying = locked && trialKeyNow && shownStep && unlocks(shownStep) ? shownStep : null;
-  const waits = isUntested || more || (on?.features.includes("options") ?? false);
+  // Told for every keyboard: what is saved from now on is what "Worked" can
+  // be about, whether the step was locked or not.
+  const trying = trialKeyNow && shownStep && unlocks(shownStep) ? shownStep : null;
   useEffect(() => {
-    if (!trialKeyNow || !waits) return;
+    if (!trialKeyNow) return;
     trialTry(trialKeyNow, trying as UnlockStep | null).catch((e) => console.error("guide step not opened", e));
-  }, [trialKeyNow, waits, trying]);
+  }, [trialKeyNow, trying]);
+  const doneNow = on?.trial?.done ?? null;
+  useEffect(() => {
+    if (useGuide.getState().done !== shownStep) useGuide.setState({ done: null });
+    if (!shownStep || doneNow !== shownStep) return;
+    useGuide.setState({ done: shownStep });
+    update((p) => withDone(p, shownStep));
+  }, [shownStep, doneNow]);
   const facts = checkFacts(kb);
   const key = JSON.stringify(facts?.readBack ?? null);
   useEffect(() => {
