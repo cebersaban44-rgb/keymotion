@@ -352,14 +352,27 @@ impl<C: FeaturePort> Driver<C> {
         }
     }
 
+    /// Packets that change what the keyboard holds, sent so far: a save that
+    /// failed without one left it as it was.
+    pub fn pages_sent(&self) -> u64 {
+        match self {
+            Self::Ff13(d) => d.pages_sent(),
+            Self::Aa(d) => d.pages_sent(),
+            Self::St(d) => d.pages_sent(),
+        }
+    }
+
     /// One live frame (LED colours, calibrated and dimmed): RAM only, gone
     /// once the stream stops. "AA": held back while the keyboard ignores
     /// writes (just switched on or reset; the UI says so).
-    pub fn live_frame(&mut self, frame: Vec<(u8, Rgb)>) -> Result<()> {
+    pub fn live_frame(&mut self, frame: Vec<(u8, Rgb)>) -> Result<bool> {
         match self {
-            Self::Ff13(d) => Ok(d.realtime_frame(frame)?),
+            Self::Ff13(d) => {
+                d.realtime_frame(frame)?;
+                Ok(true)
+            }
             Self::Aa(d) => d.live_frame(frame),
-            Self::St(d) => d.live_frame(frame),
+            Self::St(d) => d.live_frame(frame).map(|()| true),
         }
     }
 
@@ -514,6 +527,8 @@ pub struct OpenTarget<'a> {
     pub model: &'a Model,
     /// Its record id (`DetectedKeyboard::record_id`).
     pub record_id: String,
+    /// The firmware version its USB descriptor gives.
+    pub firmware: Option<u16>,
     /// The app's data folder ("AA": backups and the live note).
     pub data_dir: Option<PathBuf>,
     /// The effect the app last stored, in the "AA" keyboard's values (its
@@ -731,9 +746,12 @@ impl Ports {
 
 /// Whether an earlier connection left something on this keyboard that has to
 /// be put back, as far as its family notes that down in the data folder.
-pub fn left_behind(protocol: Protocol, data_dir: &std::path::Path, record_id: &str) -> bool {
+pub fn left_behind(protocol: Protocol, data_dir: &std::path::Path, record_id: &str, firmware: Option<u16>) -> bool {
+    use crate::shinetek;
     match protocol {
-        Protocol::ShinetekFf02 | Protocol::ShinetekFf01 => crate::shinetek::left_behind(data_dir, record_id),
+        Protocol::ShinetekFf02 | Protocol::ShinetekFf01 => {
+            shinetek::left_behind(data_dir, &shinetek::notes_id(record_id, firmware))
+        }
         Protocol::SonixFf13 | Protocol::AjazzAa | Protocol::SparkLink => false,
     }
 }
@@ -743,15 +761,15 @@ fn open_shinetek(
     target: &OpenTarget<'_>,
     open: impl FnOnce(kb_core::shinetek::Journal) -> kb_core::shinetek::Result<kb_core::shinetek::Keyboard>,
 ) -> std::result::Result<Driver, String> {
-    let (dir, record) = (target.data_dir.as_deref(), target.record_id.as_str());
-    let kb = open(crate::shinetek::journal(dir, record)).map_err(|e| match e {
+    let (dir, id) = (target.data_dir.as_deref(), crate::shinetek::notes_id(&target.record_id, target.firmware));
+    let kb = open(crate::shinetek::journal(dir, &id)).map_err(|e| match e {
         StError::Channel(why) => {
             tracing::warn!("{why}; channel not used");
             UNEXPECTED_LAYOUT.to_string()
         }
         e => e.to_string(),
     })?;
-    Ok(Driver::St(Box::new(StDriver::new(kb, target.protocol, record, dir))))
+    Ok(Driver::St(Box::new(StDriver::new(kb, target.protocol, &id, dir))))
 }
 
 /// The "AA" driver on `port`, after its first full read.
@@ -1061,7 +1079,7 @@ mod tests {
         assert_eq!(a, b, "clock");
 
         let frame = vec![(1, [255, 0, 0]), (2, [0, 0, 255])];
-        let (a, b) = both(|d| d.live_frame(frame.clone()), |s| s.realtime_frame(frame.clone()));
+        let (a, b) = both(|d| d.live_frame(frame.clone()).map(|_| ()), |s| s.realtime_frame(frame.clone()));
         assert_eq!(a, b, "live frame");
     }
 
@@ -1296,6 +1314,7 @@ mod tests {
             protocol: Protocol::AjazzAa,
             model: Sim::model(),
             record_id: "ajazz-ak980-pro.aa".into(),
+            firmware: None,
             data_dir: None,
             app_effect: None,
         };

@@ -170,12 +170,25 @@ fn painted_keys_come_back_after_a_stream() {
         assert_eq!((painted[15], painted[16]), ([level(200), level(100), 0], [level(255); 3]));
         d.live_frame(vec![(15, [1; 3])]).unwrap();
         assert!(sim.state().live);
+        // The stream ends with the light behind them; they follow when the
+        // actor lets them, and the light isn't written a second time.
         d.close_live().unwrap();
-        assert!(shows_painted(&sim, &painted));
-        // The app went down in between: the next connection paints them.
+        assert!(untouched(&sim) && left_behind(&dir.0, RECORD));
+        let effects = sim.state().sent(cmd::EFFECT);
+        assert!(d.next_due().is_some());
+        d.run_due().unwrap();
+        assert!(shows_painted(&sim, &painted) && d.next_due().is_none());
+        let shown_by_effect = usize::from(board == Board::Ak820Max);
+        assert_eq!(sim.state().sent(cmd::EFFECT) - effects, shown_by_effect);
+        // The app went down in between: the next connection paints them, and
+        // nothing goes live before.
         d.live_frame(vec![(15, [1; 3])]).unwrap();
         std::mem::forget(d);
         let mut d = connect(&sim, &dir);
+        let sent = sim.state().packets.len();
+        d.live_starting();
+        assert!(matches!(d.live_frame(vec![]), Err(Error::Waits(_))));
+        assert_eq!(sim.state().packets.len(), sent);
         d.run_due().unwrap();
         assert!(shows_painted(&sim, &painted));
         assert!(d.next_due().is_none() && !left_behind(&dir.0, RECORD));
@@ -184,6 +197,169 @@ fn painted_keys_come_back_after_a_stream() {
         d.live_frame(vec![]).unwrap();
         d.close_live().unwrap();
         assert!(untouched(&sim));
+    }
+}
+
+/// The cable goes at every single packet of a save of painted keys: the next
+/// connection finishes it, or nothing of it had gone out.
+#[test]
+fn painted_keys_that_were_cut_off_are_painted_again() {
+    for make in [Sim::ak820_max, Sim::ak108_v2] {
+        let (mut again, mut kept) = (0, 0);
+        for packet in 1.. {
+            let (sim, dir) = (make(), TempDir::new("st-cut"));
+            let mut d = known(&sim, &dir);
+            d.apply_per_key(vec![(15, [200, 0, 0])], 5).unwrap();
+            let old = sim.state().paint;
+            let next = sim.state().packets.len() + packet;
+            sim.state().faults.fail_write = Some(next);
+            let Err(e) = d.apply_per_key(vec![(16, [0, 200, 0]), (17, [0, 0, 200])], 5) else { break };
+            assert!(e.is_transport(), "packet {packet}: {e}");
+            drop(d);
+            sim.state().faults = Faults::default();
+            let begun = left_behind(&dir.0, RECORD);
+            let mut d = connect(&sim, &dir);
+            assert_eq!(d.next_due().is_some(), begun, "packet {packet}");
+            if begun {
+                d.run_due().unwrap();
+                let now = sim.state().paint;
+                let full = scale_to_level(200, 5);
+                assert_eq!((now[15], now[16], now[17]), ([0; 3], [0, full, 0], [0, 0, full]), "packet {packet}");
+                assert!(shows_painted(&sim, &now));
+                again += 1;
+            } else {
+                assert!(shows_painted(&sim, &old), "packet {packet}");
+                kept += 1;
+            }
+            assert!(d.next_due().is_none() && !left_behind(&dir.0, RECORD));
+            // They are what comes back from now on, and so is the light.
+            let now = sim.state().paint;
+            d.live_starting();
+            d.live_frame(vec![]).unwrap();
+            d.close_live().unwrap();
+            assert!(untouched(&sim));
+            d.run_due().unwrap();
+            assert!(shows_painted(&sim, &now), "packet {packet}");
+        }
+        // Everything after the question, and the question.
+        assert!(again > 1 && kept <= 1, "{again} {kept}");
+    }
+}
+
+/// The guide's Esc is cut off: the owner's painted keys come back, not it.
+#[test]
+fn a_cut_off_esc_gives_way_to_what_was_painted_before() {
+    for make in [Sim::ak820_max, Sim::ak108_v2] {
+        for packet in 1.. {
+            let (sim, dir) = (make(), TempDir::new("st-esc"));
+            let mut d = known(&sim, &dir);
+            d.apply_per_key(vec![(15, [200, 0, 0])], 5).unwrap();
+            let theirs = sim.state().paint;
+            let next = sim.state().packets.len() + packet;
+            sim.state().faults.fail_write = Some(next);
+            let painted = d.paint_esc();
+            drop(d);
+            sim.state().faults = Faults::default();
+            let mut d = connect(&sim, &dir);
+            if d.next_due().is_some() {
+                d.run_due().unwrap();
+            }
+            assert!(shows_painted(&sim, &theirs) && !left_behind(&dir.0, RECORD), "packet {packet}");
+            if painted.is_ok() {
+                break;
+            }
+        }
+    }
+}
+
+#[test]
+fn what_is_refused_forgets_nothing() {
+    for sim in with_colors() {
+        let dir = TempDir::new("st-refused");
+        let mut d = known(&sim, &dir);
+        d.apply_per_key(vec![(15, [200, 0, 0])], 5).unwrap();
+        let theirs = sim.state().paint;
+        let sent = sim.state().packets.len();
+        // An LED it doesn't have, next to one it has.
+        assert!(d.apply_per_key(vec![(16, [1; 3]), (200, [1; 3])], 5).is_err());
+        // The guide's own way back, without a key of the guide's.
+        assert!(matches!(d.key_back(), Err(Error::NotNow)));
+        assert_eq!(sim.state().packets.len(), sent);
+        // It doesn't answer: nothing went out, and nothing is painted later.
+        sim.wait(Duration::from_secs(1));
+        sim.state().faults.silent = true;
+        assert!(d.apply_per_key(vec![(16, [1; 3])], 5).is_err());
+        sim.state().faults.silent = false;
+        assert!(d.next_due().is_none() && !left_behind(&dir.0, RECORD));
+        d.live_frame(vec![]).unwrap();
+        d.close_live().unwrap();
+        d.run_due().unwrap();
+        assert!(shows_painted(&sim, &theirs));
+        // Its owner says it shows an effect: then no painted keys do.
+        let board = sim.state().board;
+        d.pick(&request_of(board, old_light(board))).unwrap();
+        sim.state().painted = false;
+        d.dimmer().unwrap();
+        d.back().unwrap();
+        assert!(untouched(&sim) && d.next_due().is_none());
+    }
+}
+
+/// What the guide shows, said back in other words or in none that are known:
+/// the light from before is not forgotten over that.
+#[test]
+fn what_the_keyboard_says_of_a_tried_light_changes_nothing() {
+    let steady = [6, BLUE, 1, 2, 0];
+    for said in [steady, [0x17, 4, 3, 0, 7], [0x40, 0, 0, 0, 0], [0xFF; 5]] {
+        let (sim, dir) = (Sim::ak820_max(), TempDir::new("st-echo"));
+        let mut d = known(&sim, &dir);
+        d.steady().unwrap();
+        sim.state().report_light(said);
+        d.ask().unwrap();
+        assert!(d.next_due().is_some(), "{said:02X?}");
+        d.back().unwrap();
+        assert!(untouched(&sim), "{said:02X?}");
+    }
+    // Another effect is its owner's choice, in the middle of a step too.
+    let (sim, dir) = (Sim::ak820_max(), TempDir::new("st-theirs-too"));
+    let mut d = known(&sim, &dir);
+    d.steady().unwrap();
+    let theirs = Light { effect: 9, ..Light::FACTORY };
+    sim.state().press_light_keys(theirs);
+    d.ask().unwrap();
+    assert!(d.next_due().is_none());
+    d.back().unwrap();
+    assert_eq!(sim.state().light, theirs);
+    // And painted keys it says are shown are the ones painted here.
+    d.apply_per_key(vec![(15, [200, 0, 0])], 5).unwrap();
+    let painted = sim.state().paint;
+    sim.state().report_light([0x17, 4, 3, 0, 7]);
+    d.ask().unwrap();
+    d.live_frame(vec![]).unwrap();
+    d.close_live().unwrap();
+    d.run_due().unwrap();
+    assert!(shows_painted(&sim, &painted));
+}
+
+/// Two keyboards of a model with different firmware don't get each other's
+/// light.
+#[test]
+fn the_notes_are_one_firmwares() {
+    let (sim, dir) = (Sim::ak820_max(), TempDir::new("st-firmware"));
+    let id = |firmware| notes_id("ajazz-ak820-max.st", firmware);
+    assert_eq!(id(Some(0x0137)), "ajazz-ak820-max.st@0137");
+    let open = |id: &str| {
+        let kb = sim.open_with(journal(Some(&dir.0), id));
+        StDriver::new(kb, Protocol::ShinetekFf02, id, Some(&dir.0))
+    };
+    let mut d = open(&id(Some(0x0137)));
+    d.pick(&request_of(Board::Ak820Max, old_light(Board::Ak820Max))).unwrap();
+    d.steady().unwrap();
+    std::mem::forget(d);
+    assert!(left_behind(&dir.0, &id(Some(0x0137))));
+    for other in [id(Some(0x0138)), id(None)] {
+        assert!(!left_behind(&dir.0, &other));
+        assert!(open(&other).light().is_none());
     }
 }
 
@@ -209,6 +385,37 @@ fn a_light_chosen_on_the_keyboard_is_left_alone() {
     d.live_frame(vec![]).unwrap();
     d.close_live().unwrap();
     assert_eq!(shows(&sim), (false, false, theirs));
+}
+
+/// The same with keys painted over the old light: they don't come back over
+/// the new one, be it the same effect in another colour or one nobody knows.
+#[test]
+fn a_light_chosen_during_a_stream_stays_over_painted_keys() {
+    let same = Light { color: 5, ..old_light(Board::Ak820Max) };
+    for known_light in [true, false] {
+        let (sim, dir) = (Sim::ak820_max(), TempDir::new("st-theirs-painted"));
+        let mut d = known(&sim, &dir);
+        d.apply_per_key(vec![(15, [200, 0, 0])], 5).unwrap();
+        // The second stream begins before they were painted again.
+        for _ in 0..2 {
+            d.close_live().unwrap();
+            d.live_starting();
+            d.live_frame(vec![]).unwrap();
+        }
+        if known_light {
+            sim.state().press_light_keys(same);
+        } else {
+            sim.state().live = false;
+            sim.state().report_light([9, 0, 0, 0, 0]);
+        }
+        let e = std::iter::repeat_with(|| d.live_frame(vec![])).take(100).find_map(Result::err).expect("it is heard");
+        assert!(matches!(e, Error::St(StError::LiveEnded)), "{e}");
+        let sent = sim.state().packets.len();
+        d.close_live().unwrap();
+        assert!(d.next_due().is_none() && !left_behind(&dir.0, RECORD));
+        assert_eq!(sim.state().packets.len(), sent);
+        assert_eq!(d.light().map(|l| l.effect), known_light.then(|| request_of(Board::Ak820Max, same)));
+    }
 }
 
 #[test]
@@ -320,6 +527,24 @@ fn a_reset_on_the_keyboard_forgets_what_was_known() {
     assert!(d.light().is_none() && d.next_due().is_none() && !left_behind(&dir.0, RECORD));
 }
 
+/// A reset in the middle of saving keys takes those back that had gone.
+#[test]
+fn a_reset_empties_the_record_of_the_keys() {
+    let (sim, dir) = (Sim::ak820_max(), TempDir::new("st-reset-keys"));
+    let mut d = known(&sim, &dir);
+    let led = |key| Board::Ak820Max.leds().find(|&(_, k)| k == key).unwrap().0;
+    let map: LayerMap = [0x04, 0x05].map(|key| (led(key), KeyAction::key(0x07))).into();
+    let mut held = LayerMap::from([(led(0x06), KeyAction::key(0x07))]);
+    sim.state().press_reset_keys();
+    let e = d.apply_keymap(Layer::Base, &map, &mut held).unwrap_err();
+    assert_eq!(e.stops(), Some(StopReason::KeyboardReset));
+    assert!(held.is_empty() && d.take_reset());
+    assert!(sim.state().keys.is_empty());
+    // The next save starts from there.
+    d.apply_keymap(Layer::Base, &map, &mut held).unwrap();
+    assert_eq!((held == map, sim.state().sent(cmd::KEY)), (true, 2));
+}
+
 #[test]
 fn the_guides_steps_go_out_and_come_back() {
     for sim in boards() {
@@ -331,6 +556,12 @@ fn the_guides_steps_go_out_and_come_back() {
         assert_eq!(asked.battery.is_some(), board != Board::Ak820);
         assert_eq!(asked.tells_light, (board == Board::Ak820Max).then_some(true));
         assert!(!asked.light.unwrap().exact, "its owner picked it");
+        let unread = match board {
+            Board::Ak820Max => vec![Unread::Colors, Unread::Keys],
+            Board::Ak108V2 => vec![Unread::Light, Unread::Colors, Unread::Keys],
+            Board::Ak820 => vec![Unread::Light],
+        };
+        assert_eq!(asked.unread, Some(unread));
         // One level down, then a steady one as bright as the old light, and
         // that one dimmer too.
         let light = d.dimmer().unwrap();
@@ -338,7 +569,10 @@ fn the_guides_steps_go_out_and_come_back() {
         assert!(left_behind(&dir.0, RECORD));
         let light = d.steady().unwrap();
         let now = sim.state().light;
-        assert_eq!((light.change, now.effect, now.brightness), (LightChange::Same, steady_effect(board), 3));
+        assert_eq!(
+            (light.change, now.effect, now.brightness),
+            (LightChange::Same, steady_effect(board, old.effect), 3)
+        );
         if board != Board::Ak820 {
             assert_eq!(now.color, BLUE);
         }
@@ -371,6 +605,32 @@ fn the_guides_steps_go_out_and_come_back() {
         assert_eq!(sim.state().keys.get(&PAGE_DOWN), Some(&PAUSE));
         d.key_back().unwrap();
         assert!(untouched(&sim) && !left_behind(&dir.0, RECORD));
+        // Its owner doesn't see it: the same goes out once more. Not when
+        // the guide is over, and not over keys saved since.
+        type Ends = fn(&mut StDriver);
+        let endings: [(bool, Ends); 4] = [
+            (true, |_| {}),
+            (false, |d| d.undo().unwrap()),
+            (false, |d| d.ask().map(|_| ()).unwrap()),
+            (false, |d| {
+                let key = LayerMap::from([(d.led_of(PAGE_DOWN).unwrap(), KeyAction::key(0x4A))]);
+                d.apply_keymap(Layer::Base, &key, &mut LayerMap::new()).unwrap();
+            }),
+        ];
+        for (again, ends) in endings {
+            d.change_key(&LayerMap::new()).unwrap();
+            d.key_back().unwrap();
+            ends(&mut d);
+            let keys = sim.state().sent(cmd::KEY);
+            assert_eq!(d.key_back().is_ok(), again);
+            assert_eq!(sim.state().sent(cmd::KEY) > keys, again);
+        }
+        assert_eq!(sim.state().keys.get(&PAGE_DOWN), Some(&0x4A));
+        let effects = sim.state().sent(cmd::EFFECT);
+        d.back().unwrap();
+        d.back().unwrap();
+        assert_eq!(sim.state().sent(cmd::EFFECT) - effects, 2 * usize::from(board.repeats()));
+        assert_eq!(sim.state().light, old);
     }
 }
 
@@ -387,6 +647,18 @@ fn the_guide_shows_a_light_that_can_be_told_from_the_old_one() {
         // Nothing is dimmer than the lowest level.
         let light = d.dimmer().unwrap();
         assert_eq!((light.change, sim.state().light.brightness), (LightChange::Brighter, 2));
+    }
+    // The AK820 has no colours to tell two steady lights apart.
+    let (sim, dir) = (Sim::ak820(), TempDir::new("st-steady-ff01"));
+    let mut d = connect(&sim, &dir);
+    for effect in Board::Ak820.effects().iter().map(|e| e.effect) {
+        let old = Light { effect, ..Light::FACTORY }.fitted(Board::Ak820).unwrap();
+        d.apply_effect(&settings(&request_of(Board::Ak820, old))).unwrap();
+        assert!(!d.light().unwrap().exact, "another one may have been chosen on it since");
+        d.steady().unwrap();
+        assert_ne!(sim.state().light.effect, effect);
+        d.back().unwrap();
+        assert_eq!(sim.state().light, old);
     }
 }
 
@@ -416,6 +688,10 @@ fn a_light_changed_on_the_keyboard_is_heard() {
     let light = d.listen(slice).unwrap().expect("heard");
     assert!(light.exact && light.effect == request_of(Board::Ak820Max, theirs));
     assert!(sim.state().packets.is_empty());
+    // Not while the guide shows one: it would be taken for the old light.
+    d.steady().unwrap();
+    assert!(matches!(d.listen(slice), Err(Error::NotNow)));
+    d.back().unwrap();
     // And one changed between two steps is the one to go back to.
     let other = Light { effect: 3, ..theirs };
     sim.state().press_light_keys(other);

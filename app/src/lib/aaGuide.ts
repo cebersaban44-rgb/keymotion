@@ -30,7 +30,6 @@ import {
   stepsFor,
   stepsOf,
   emptyBook,
-  OWN_STEPS,
   after,
   guideFollows,
   guideOffered,
@@ -46,7 +45,10 @@ import {
   withCardBack,
   withCurrent,
   withNote,
+  withDone,
   withResult,
+  withoutResult,
+  refusedAnswer,
   GUIDE_STEPS,
   type CheckFacts,
   type FailedHow,
@@ -123,6 +125,15 @@ interface GuideStore {
   /** The step a page opened the guide for: after the backup it comes first,
    *  before those the user didn't ask about. */
   goal: UnlockStep | null;
+  /** The step shown, once something was saved on it since it was opened. Kept
+   *  while the cable is out (the macro step asks for that). */
+  done: GuideStep | null;
+  /** The step shown, when every save on it so far ended in an error; kept
+   *  likewise. */
+  errored: GuideStep | null;
+  /** The save bar of this step's page lights its button up once: the user
+   *  looked for a change before saving. A new object each time. */
+  pointAtSave: { step: GuideStep } | null;
 }
 
 export const useGuide = create<GuideStore>(() => ({
@@ -136,6 +147,9 @@ export const useGuide = create<GuideStore>(() => ({
   backupFile: null,
   settingsTry: null,
   goal: null,
+  done: null,
+  errored: null,
+  pointAtSave: null,
 }));
 
 /** Keep and show `book` (and `more` of the store with it). */
@@ -208,10 +222,12 @@ function trialKey(): string | null {
   return kb.trial.key === `${p.modelId}@${p.firmware}` ? kb.trial.key : null;
 }
 
-/** The trial key of the keyboard the answers are about, while it is off the
- *  cable for its sleep time to be seen. */
-function keyOffTheCable(): string | null {
-  return settingsTryOf(useGuide.getState()) ? followed(useGuide.getState()) : null;
+/** What an answer is kept under: the keyboard the guide follows, on the
+ *  cable or off it (the macro step asks to unplug it, and so does its sleep
+ *  time). One on the cable that has nothing to open keeps none. */
+function answerKey(): string | null {
+  const kb = [...useApp.getState().keyboards].sort((a, b) => focusRank(a) - focusRank(b))[0] ?? null;
+  return kb?.connection === "usb" && !kb.trial ? null : followed(useGuide.getState());
 }
 
 /** The trial key of the keyboard the guide follows. */
@@ -235,24 +251,32 @@ export async function trySettings(set: SettingsTried): Promise<void> {
  *  locks it again; the answer is counted while usage data is on. */
 export function answerStep(step: GuideStep, result: GuideResult, how?: FailedHow) {
   update((p) => withResult(p, step, result, how));
-  const key = trialKey() ?? (step === "settings" ? keyOffTheCable() : null);
-  if (key && unlocks(step)) {
-    const answer = result === "failed" ? { result: "failed" as const, how: how ?? "other" } : { result };
-    trialAnswer(key, step as UnlockStep, answer).catch((e) => console.error("guide answer not kept", e));
-  }
+  const key = answerKey();
+  if (!key || !unlocks(step)) return;
+  const answer = result === "failed" ? { result: "failed" as const, how: how ?? "other" } : { result };
+  trialAnswer(key, step as UnlockStep, answer).catch((e) => {
+    console.error("guide answer not kept", e);
+    if (!refusedAnswer(e)) return;
+    // Not taken, so not shown as given: the step says what to do first.
+    useGuide.setState({ done: null, errored: null });
+    update((p) => (p.results[step] === result ? withoutResult(p, step) : p));
+  });
 }
 
-/** "Restore the backup" after a step that went wrong: on a model nobody
- *  tried, restoring is opened for the session first (the safety net comes
- *  before the lock), then the backups are shown. */
+/** Light up the button that saves `step`'s choice, once. */
+export function pointAtSave(step: GuideStep) {
+  useGuide.setState({ pointAtSave: { step } });
+}
+
+/** "Restore the backup" after a step that went wrong: the backups are shown,
+ *  and on a model nobody tried restoring is opened for the session (the
+ *  safety net comes before the lock). The step shown opens again after the
+ *  restore, or once the user is on another page (`useGuideFollow`): the page
+ *  is opened first, so that this one isn't taken for the other. */
 export function restoreFromGuide() {
   const key = trialKey();
-  const go = () => goThere({ page: "connection", backups: true });
-  if (key) trialTry(key, "restore").then(go, (e) => {
-    console.error("restore not opened", e);
-    go();
-  });
-  else go();
+  goThere({ page: "connection", backups: true });
+  if (key) trialTry(key, "restore").catch((e) => console.error("restore not opened", e));
 }
 
 /** Save the app's backup file before the steps, for a keyboard that keeps
@@ -439,7 +463,6 @@ export function useGuideFollow() {
   const open = useGuide((s) => s.open);
   const since = useGuide((s) => s.openedAtMs);
   const trialKeyNow = on?.trial?.key ?? null;
-  const isUntested = untested(on);
   useEffect(() => {
     if (on && trialKeyNow) bringInBeta(on);
     // Once per keyboard and firmware.
@@ -447,13 +470,36 @@ export function useGuideFollow() {
   }, [trialKeyNow]);
   const at = useGuide((s) => s.progress.at);
   const shownStep = open ? GUIDE_STEPS[at] : undefined;
-  const locked = isUntested || (!!shownStep && OWN_STEPS.includes(shownStep));
-  const trying = locked && trialKeyNow && shownStep && unlocks(shownStep) ? shownStep : null;
-  const waits = isUntested || more || (on?.features.includes("options") ?? false);
+  // Told for every keyboard: what is saved from now on is what "Worked" can
+  // be about, whether the step was locked or not.
+  const trying = trialKeyNow && shownStep && unlocks(shownStep) ? shownStep : null;
   useEffect(() => {
-    if (!trialKeyNow || !waits) return;
+    if (!trialKeyNow) return;
     trialTry(trialKeyNow, trying as UnlockStep | null).catch((e) => console.error("guide step not opened", e));
-  }, [trialKeyNow, waits, trying]);
+  }, [trialKeyNow, trying]);
+  const doneNow = on?.trial?.done ?? null;
+  const erroredNow = on?.trial?.errored ?? null;
+  // "Restore the backup" opened restoring in place of the step shown: that
+  // one is its owner's to try again once the restore is over, or left.
+  const elsewhere = useApp((s) => s.page !== "connection");
+  const restoring = on?.trial?.trying === "restore" && trying !== null && trying !== "restore";
+  const over = restoring && (elsewhere || doneNow === "restore" || erroredNow === "restore");
+  useEffect(() => {
+    if (!over || !trialKeyNow) return;
+    trialTry(trialKeyNow, trying as UnlockStep).catch((e) => console.error("guide step not opened again", e));
+  }, [over, trialKeyNow, trying]);
+  useEffect(() => {
+    const { done, errored } = useGuide.getState();
+    if ((done ?? errored ?? shownStep) !== shownStep) useGuide.setState({ done: null, errored: null });
+    if (!shownStep) return;
+    if (doneNow === shownStep) {
+      useGuide.setState({ done: shownStep, errored: null });
+      update((p) => withDone(p, shownStep));
+    } else if (erroredNow === shownStep) {
+      useGuide.setState({ errored: shownStep });
+      update((p) => withDone(p, shownStep, "error"));
+    }
+  }, [shownStep, doneNow, erroredNow]);
   const facts = checkFacts(kb);
   const key = JSON.stringify(facts?.readBack ?? null);
   useEffect(() => {

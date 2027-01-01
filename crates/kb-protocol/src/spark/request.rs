@@ -254,9 +254,9 @@ impl Read {
 /// AJAZZ's own tool. Nor has the live colour command (`05 05`), after which
 /// a keyboard keeps the last colours (K0).
 ///
-/// The guard for reads refuses all of them. The effect and the palette pass
-/// [`super::guard::guard_write`]; the others wait for the package that uses
-/// them.
+/// The guard for reads refuses all of them. The effect, the palette and a
+/// key of the base layer pass [`super::guard::guard_write`]; the others wait
+/// for the package that uses them.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Write {
     /// `05 02 area 00 …`: the effect.
@@ -337,6 +337,15 @@ impl Write {
         let write = match *report.get(..4)? {
             [0x05, 0x02, area, 0x00] => Self::Effect { area, effect: Effect::as_read(report).ok()? },
             [0x05, 0x02, area, 0x01] => Self::Palette { area, palette: Palette::parse(report).ok()? },
+            // Never an Fn layer, never one of the keyboard's own functions.
+            [0x03, 0x04, 0, row] => {
+                let &[col, low, high] = report.get(4..7)? else { return None };
+                let code = Code(u16::from_le_bytes([low, high]));
+                if code.is_own() {
+                    return None;
+                }
+                Self::Key { layer: 0, row, col, code }
+            }
             _ => return None,
         };
         (write.wire().ok()?[1..] == *report).then_some(write)
@@ -454,7 +463,11 @@ mod tests {
         let effect = Effect::chosen(base).unwrap();
         let mut palette = Palette::default();
         palette.0[7] = super::super::light::Swatch { rgb: [1, 2, 3], h: 4 };
-        for w in [Write::Effect { area: 0, effect }, Write::Palette { area: 1, palette }] {
+        for w in [
+            Write::Effect { area: 0, effect },
+            Write::Palette { area: 1, palette },
+            Write::Key { layer: 0, row: 5, col: 20, code: Code(0x1106) },
+        ] {
             let wire = w.wire().unwrap();
             assert_eq!(Write::parse(&wire[1..]).as_ref(), Some(&w));
             let used = w.bytes().unwrap().len();
@@ -467,8 +480,13 @@ mod tests {
         }
         // The colour correction isn't written, nor is anything else.
         assert_eq!(Write::parse(&frame::wire(&[5, 2, 0, 2, 50, 50, 50])[1..]), None);
-        let key = Write::Key { layer: 0, row: 1, col: 1, code: Code(4) };
-        assert_eq!(Write::parse(&key.wire().unwrap()[1..]), None);
+        // No Fn layer, no Fn, factory reset or calibration on a key.
+        for (layer, code) in [(1, 0x04), (3, 0x04), (0, 0xF101), (0, 0xF200), (0, 0xF203), (0, 0xF406)] {
+            let key = Write::Key { layer, row: 1, col: 1, code: Code(code) };
+            assert_eq!(Write::parse(&key.wire().unwrap()[1..]), None, "layer {layer}, {code:04X}");
+        }
+        let head = Write::MacroHead { slot: 0, head: MacroHead { valid: 1, steps: 1, repeat: 1, play: 0 } };
+        assert_eq!(Write::parse(&head.wire().unwrap()[1..]), None);
     }
 
     #[test]

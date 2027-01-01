@@ -41,6 +41,7 @@ import type { KeyboardSettingsState } from "../bindings/KeyboardSettingsState";
 import {
   afterBackup,
   answerStep,
+  pointAtSave,
   beginSteps,
   checkFacts,
   markPressed,
@@ -87,6 +88,9 @@ import {
   guideOffered,
   guideState,
   isFamily,
+  mayHaveWorked,
+  onlyChosen,
+  savedBefore,
   guideKey,
   nextAt,
   restoreAfter,
@@ -106,11 +110,11 @@ import {
 } from "../lib/aaGuideRules";
 import { featureReason, unlockStepOf, writingFeaturesOf } from "../lib/features";
 import { modelTitle, useT, type MessageKey, type Translate } from "../lib/i18n";
+import { lightToSave, useLighting } from "../lib/lighting";
 import { codeFromHid, hidFromCode } from "../lib/hidCodes";
 import { inlineError, type InlineError } from "../lib/errors";
 import { getDiagnostics, getKeyboardSettings } from "../lib/ipc";
 import { useKeymap } from "../lib/keymap";
-import { useLighting } from "../lib/lighting";
 import { useReport } from "../lib/report";
 import { noteFeatureOff } from "../lib/usage";
 import { useActiveKeyboard, useApp } from "../lib/store";
@@ -167,6 +171,20 @@ const UNLOCK_NAME: Record<UnlockingStep, MessageKey> = {
   restore: "guide.u.restore",
   settings: "guide.u.settings",
   moreEffects: "guide.u.moreEffects",
+};
+
+/** What to do on a step before "Worked" can be chosen (`mayHaveWorked`). */
+const FIRST: Record<UnlockingStep, MessageKey> = {
+  effect: "guide.first.effect",
+  live: "guide.first.live",
+  perKey: "guide.first.perKey",
+  keymap: "guide.first.keymap",
+  macros: "guide.first.macros",
+  screen: "guide.first.screen",
+  clock: "guide.first.clock",
+  restore: "guide.first.restore",
+  settings: "guide.first.settings",
+  moreEffects: "guide.first.moreEffects",
 };
 
 const RESULTS: GuideResult[] = ["worked", "failed", "skipped"];
@@ -768,9 +786,31 @@ function StepView({ step, at }: { step: GuideStep; at: number }) {
   const last = after(progress, at) === SUMMARY;
   const prepare = step === "prepare";
   const own = step === "settings";
-  // The extra effects of its maker's program, and whether one is on it.
+  // The extra effects of its maker's program.
   const more = kb?.moreEffects ?? [];
-  const moreSaved = useLighting((s) => !!s.appliedEffect && more.includes(s.appliedEffect.mode)) || result !== null;
+  const done = useGuide((s) => s.done);
+  const errored = useGuide((s) => s.errored);
+  const seen = done ?? errored;
+  const ready = mayHaveWorked(step, seen, result);
+  // "Didn't work" on something that was only chosen: no answer yet.
+  const [asked, setAsked] = useState<"no" | "asked" | "nothing">("no");
+  const unsaved = asked !== "no" && onlyChosen(step, seen);
+  // Whether that page's save button has something to save.
+  const toSave = useLighting((s) => {
+    if (step === "perKey") return lightToSave(s, step, more);
+    return (step === "effect" || step === "moreEffects") && !!kb?.effects.includes(s.effect.mode) && lightToSave(s, step, more);
+  });
+  const choose = (r: GuideResult, h?: FailedHow) => {
+    setError(null);
+    if (r === "failed" && onlyChosen(step, seen, h)) {
+      if (!unsaved && toSave) pointAtSave(step);
+      setAsked(h ? "nothing" : "asked");
+      return;
+    }
+    setAsked("no");
+    answerStep(step, r, h);
+  };
+  const shownHow = unsaved ? (asked === "nothing" ? "nothing" : undefined) : how;
   // Nothing can have worked before it was tried, nor after "Didn't work"
   // until it is tried again.
   const tried = useGuide(settingsTryOf) !== null || result === "worked";
@@ -800,7 +840,7 @@ function StepView({ step, at }: { step: GuideStep; at: number }) {
       return;
     }
     const to = nextAt(progress);
-    if (to === null) setError("guide.pick");
+    if (unsaved || to === null) setError("guide.pick");
     else if (result === "failed" && !how) setError("guide.how.pick");
     else showStep(to);
   };
@@ -876,19 +916,33 @@ function StepView({ step, at }: { step: GuideStep; at: number }) {
                   key={r}
                   type="button"
                   role="radio"
-                  aria-checked={result === r}
-                  disabled={(own && !tried && r !== "skipped") || (step === "moreEffects" && r === "worked" && !moreSaved)}
-                  onClick={() => {
-                    answerStep(step, r, r === "failed" ? how : undefined);
-                    setError(null);
-                  }}
+                  aria-checked={unsaved ? r === "failed" : result === r}
+                  disabled={(own && !tried && r !== "skipped") || (r === "worked" && !ready)}
+                  aria-describedby={r === "worked" && !ready ? "guide-first" : undefined}
+                  onClick={() => choose(r, r === "failed" ? how : undefined)}
                   data-guide-result={r}
                 >
                   {t(RESULT[r])}
                 </button>
               ))}
             </div>
-            {result === "failed" && (
+            {(!ready || unsaved) && unlocks(step) && (
+              <p
+                id="guide-first"
+                role="status"
+                className={`mt-1.5 text-[12.5px] ${unsaved ? "text-warn" : "text-ink-2"}`}
+                data-guide-first={step}
+                data-guide-unsaved={unsaved ? "" : undefined}
+              >
+                {t(unsaved ? (toSave ? "guide.unsaved" : "guide.unsaved.same") : savedBefore(progress, step) ? "guide.first.again" : FIRST[step])}
+              </p>
+            )}
+            {errored === step && !result && (
+              <p role="status" className="mt-1.5 text-[12.5px] text-ink-2" data-guide-save-error>
+                {t("guide.saveError")}
+              </p>
+            )}
+            {(result === "failed" || unsaved) && (
               <div className="mt-3" data-guide-how-group>
                 <p id="guide-how" className="mb-1.5 text-[13px] text-ink-2">
                   {t("guide.how")}
@@ -899,19 +953,16 @@ function StepView({ step, at }: { step: GuideStep; at: number }) {
                       key={h}
                       type="button"
                       role="radio"
-                      aria-checked={how === h}
-                      className={`btn-sm ${how === h ? "btn-primary" : "btn-secondary"}`}
-                      onClick={() => {
-                        answerStep(step, "failed", h);
-                        setError(null);
-                      }}
+                      aria-checked={shownHow === h}
+                      className={`btn-sm ${shownHow === h ? "btn-primary" : "btn-secondary"}`}
+                      onClick={() => choose("failed", h)}
                       data-guide-how={h}
                     >
                       {t(HOW[h])}
                     </button>
                   ))}
                 </div>
-                {restoreAfter(how) && !own && (
+                {restoreAfter(shownHow) && !own && (
                   <div className="mt-3 flex flex-col gap-2 rounded-lg bg-warn/12 p-3 text-[13px]" role="status" data-guide-restore-offer>
                     <span className="flex items-start gap-2">
                       <TriangleAlert size={15} className="mt-0.5 shrink-0 text-warn" aria-hidden />
