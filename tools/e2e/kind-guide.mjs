@@ -330,8 +330,7 @@ export const KIND_GUIDE_CARE = [
       const g = guide(h, "max", true);
       const k = standIn(h);
 
-      // Nothing can be written to the kind yet (SparkLink's v2 until its guide
-      // is in): no start button anywhere.
+      // Nothing can be written to the kind yet: no start button anywhere.
       for (const kind of ["v2", "max"]) {
         await load(h, kind, undefined, "&nowriter");
         await g.see('[data-trial-card="known-kind"] [data-trial-send]', `${kind}: the card that only asks for its details`);
