@@ -453,6 +453,7 @@ impl Steps for SparkDriver {
 
     /// What it said of itself; nothing its owner set is in there.
     fn reports(&self) -> Vec<Vec<u8>> {
-        self.kb.replies().to_vec()
+        // The introduction's three, whatever else is kept there.
+        self.kb.replies().iter().take(3).cloned().collect()
     }
 }

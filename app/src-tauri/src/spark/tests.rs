@@ -685,6 +685,9 @@ mod guide {
         // Nothing it could answer with a light of its own.
         assert!(matches!(d.show(), Err(Error::Waits(_))));
         d.end_show().unwrap();
+        // What an owner may send: what it is, and nothing they set.
+        let heads: Vec<_> = Steps::reports(&d).iter().map(|r| [r[0], r[1]]).collect();
+        assert_eq!(heads, [[1, 1], [1, 2], [1, 3]]);
         d.undo().unwrap();
         assert_eq!(holds(&sim), before);
         assert!(!left_behind(&dir.0, "ak980-max.spark") && d.next_due().is_none());
