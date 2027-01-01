@@ -748,6 +748,10 @@ pub struct KeyboardFacts {
     /// may be written to and which saves read back
     /// (`KeyboardInfo.aaStatus`).
     pub read_when_opened: bool,
+    /// How long the app waits for a save (`kb_devices::Facts::saves_take`).
+    #[serde(skip)]
+    #[ts(skip)]
+    pub saves_take: Option<std::time::Duration>,
     /// Keymotion keeps backups of what the keyboard holds and can put one
     /// back; else its settings are in the app's own backup file only.
     pub backups: bool,
@@ -797,6 +801,7 @@ impl From<&kb_devices::Facts> for KeyboardFacts {
         Self {
             writable: f.writable,
             read_when_opened: f.read_when_opened,
+            saves_take: f.saves_take,
             backups: f.backups,
             reports_itself: f.reports_itself,
             live_lights: f.live_lights,
@@ -1018,6 +1023,10 @@ pub struct AaStatus {
     /// Its light is at the 5 of earlier versions, and the keyboard goes one
     /// level higher: saving the same light again takes it there.
     pub below_top: bool,
+    /// Some keys have colours another program gave them, or Keymotion on
+    /// another computer: no effect shows on them, and no colours are saved
+    /// over them before they are taken off (`remove_key_colors`).
+    pub painted_elsewhere: bool,
     /// When a save of each kind last read back from the keyboard as
     /// written, since the app connected to it: the test guide's own
     /// checks show only what happened.

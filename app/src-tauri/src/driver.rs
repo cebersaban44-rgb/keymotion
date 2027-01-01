@@ -345,6 +345,17 @@ impl<C: FeaturePort> Driver<C> {
         }
     }
 
+    /// Take the keys' own colours off, whoever gave them. They can't be
+    /// brought back: only for an owner who said so. **Writes memory.**
+    pub fn remove_key_colors(&mut self) -> Result<()> {
+        match self {
+            Self::Spark(d) => d.remove_key_colors(),
+            Self::Ff13(_) | Self::Aa(_) | Self::St(_) => {
+                Err(Error::Refused("the next effect takes the key colors away on this keyboard".into()))
+            }
+        }
+    }
+
     /// Make one keymap layer what `map` says, keys by the app's key ids
     /// (the "04 xx" LED numbers); keys not in `map` go back to the default.
     /// "04 xx" writes the whole layer; "AA" changes only the keys that

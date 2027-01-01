@@ -78,6 +78,10 @@ pub struct Facts {
     /// the app reads that family's keys into its record: a save would be
     /// recorded nowhere before.
     pub keys_read_back: bool,
+    /// How long a save, or a step of the guide, may take where that is longer
+    /// than elsewhere: SparkLink's are read whole before and after, and each
+    /// packet is read back.
+    pub saves_take: Option<Duration>,
     /// Keymotion keeps backups of what the keyboard holds and can put one
     /// back.
     pub backups: bool,
@@ -165,6 +169,7 @@ const SONIX_FF13: Facts = Facts {
     reports_itself: false,
     read_when_opened: false,
     keys_read_back: false,
+    saves_take: None,
     backups: false,
     asks_about_held_keys: true,
     rest_after_live: Some(Duration::from_secs(6)),
@@ -199,6 +204,7 @@ const AJAZZ_AA: Facts = Facts {
     reports_itself: true,
     read_when_opened: true,
     keys_read_back: true,
+    saves_take: None,
     backups: true,
     asks_about_held_keys: false,
     rest_after_live: None,
@@ -238,6 +244,7 @@ const SHINETEK_FF02: Facts = Facts {
     reports_itself: true,
     read_when_opened: false,
     keys_read_back: false,
+    saves_take: None,
     backups: false,
     asks_about_held_keys: true,
     rest_after_live: None,
@@ -281,6 +288,7 @@ const SPARK_LINK: Facts = Facts {
     lowest_level: 0,
     battery_on_cable: false,
     read_when_opened: true,
+    saves_take: Some(Duration::from_secs(90)),
     backups: true,
     makers_page: Some("https://hj.sparklinkplayjoy.com/v2/device"),
     live_lights: false,
