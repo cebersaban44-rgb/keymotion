@@ -16,4 +16,9 @@ written: Array<string>, kept: Array<KeptKey>,
  * holds one, when its colour is known; `null`: not known (or per-key
  * mode), so the record is not either.
  */
-effect: EffectRequest | null, };
+effect: EffectRequest | null, 
+/**
+ * The backup's effect, left out because this keyboard doesn't have it
+ * (an earlier version offered it).
+ */
+effectLeft: number | null, };

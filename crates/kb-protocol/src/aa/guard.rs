@@ -233,9 +233,11 @@ fn command_packet(r: &[u8]) -> Result<(), Blocked> {
             if data[4] != effect::DRIVER_SETTING || data[8] > 1 {
                 return Err(Blocked::Effect("bytes 4 and 8"));
             }
-            let level = effect::MIN_LEVEL..=effect::MAX_LEVEL;
+            // The keyboard's own highest is held to where the block is made
+            // (`AaEffect::encode_to`): a packet doesn't say whose it is.
+            let level = effect::MIN_LEVEL..=effect::TOP_LEVEL;
             if !level.contains(&data[9]) || !level.contains(&data[10]) {
-                return Err(Blocked::Effect("brightness and speed must be 1–5"));
+                return Err(Blocked::Effect("brightness and speed must be 1–6"));
             }
             if data[11] > effect::MAX_DIRECTION {
                 return Err(Blocked::Effect("direction must be 0–3"));
@@ -650,7 +652,7 @@ mod tests {
     #[test]
     fn effects_outside_the_aa_ranges_are_blocked() {
         let ok = effect_data();
-        for (i, v) in [(0usize, 34u8), (0, 127), (4, 0), (8, 2), (9, 0), (9, 6), (10, 0), (10, 6), (11, 4)] {
+        for (i, v) in [(0usize, 34u8), (0, 127), (4, 0), (8, 2), (9, 0), (9, 7), (10, 0), (10, 7), (11, 4)] {
             let mut d = ok;
             d[i] = v;
             assert!(matches!(guard(Channel::Command, &packet(cmd::SET_EFFECT, 16, &d)), Err(Blocked::Effect(_))));

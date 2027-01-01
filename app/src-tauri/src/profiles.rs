@@ -68,7 +68,7 @@ use crate::settings::{self, StoredKeymap, StoredLayer, StoredMacro, StoredMacros
 use kb_devices::Model;
 use kb_protocol::sonix::keymap::{KeyAction, Layer};
 use kb_protocol::sonix::screen::{Panel, ScreenAnimation};
-use kb_protocol::sonix::{caps, EffectSettings, MAX_LEVEL, PER_KEY_MAX_IDX};
+use kb_protocol::sonix::{caps, EffectSettings, EFFECTS, MAX_LEVEL, PER_KEY_MAX_IDX};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::collections::BTreeMap;
@@ -418,18 +418,23 @@ pub struct Current {
 /// without any.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Lacks {
+    /// Lights at all.
     pub effects: bool,
+    /// Built-in effects of others it doesn't have.
+    pub no_effects: Vec<u8>,
     pub per_key: bool,
     pub keymap: bool,
     pub macros: bool,
 }
 
 impl Lacks {
-    /// By what the keyboard has ([`crate::dto::KeyboardInfo::features`]).
-    pub fn of(features: &[Feature]) -> Self {
+    /// By what the keyboard has ([`crate::dto::KeyboardInfo::features`],
+    /// [`crate::dto::KeyboardInfo::effects`]).
+    pub fn of(features: &[Feature], effects: &[u8]) -> Self {
         let no = |f: Feature| !features.contains(&f);
         Self {
             effects: no(Feature::Lighting),
+            no_effects: EFFECTS.iter().map(|e| e.id).filter(|id| !effects.contains(id)).collect(),
             per_key: no(Feature::PerKeyRgb),
             keymap: no(Feature::Keymap),
             macros: no(Feature::Macros),
@@ -438,7 +443,7 @@ impl Lacks {
 
     fn light(&self, l: &ProfileLighting) -> bool {
         match l {
-            ProfileLighting::Effect { .. } => self.effects,
+            ProfileLighting::Effect { mode, .. } => self.effects || self.no_effects.contains(mode),
             ProfileLighting::PerKey { .. } => self.per_key,
         }
     }
@@ -1779,11 +1784,13 @@ mod tests {
             let m = kb_devices::catalogue().unwrap().iter().find(|m| m.id == id).unwrap();
             let mode = m.modes.iter().find(|q| q.pid == pid).unwrap();
             let has: Vec<Feature> = kb_core::mode_capabilities(m, mode).into_iter().map(Feature::from).collect();
-            Lacks::of(&has)
+            Lacks::of(&has, &crate::dto::EffectInfo::on(mode))
         };
         let nothing = Lacks::default();
-        assert_eq!(lacks("board-nk87-bl-aa", 0x8016), Lacks { per_key: true, ..nothing.clone() }, "one colour");
-        assert_eq!(lacks("board-ajazz-sk98-aa", 0x800D), Lacks { per_key: true, ..nothing.clone() });
+        let one_color = Lacks { per_key: true, no_effects: vec![6, 8], ..nothing.clone() };
+        assert_eq!(lacks("board-nk87-bl-aa", 0x8016), one_color);
+        let sk98 = lacks("board-ajazz-sk98-aa", 0x800D);
+        assert_eq!((sk98.per_key, sk98.no_effects.len(), sk98.effects, sk98.macros), (true, 14, false, false));
         assert_eq!(lacks("board-ak980-aa-8800", 0x8800), Lacks { macros: true, ..nothing.clone() });
         assert_eq!(lacks("board-x87pro-aa", 0x80A1), nothing);
 
@@ -1797,7 +1804,7 @@ mod tests {
             let mut store = ProfileStore::open(None);
             let parts = ProfileParts { screen: false, ..all_parts() };
             let profile = store.create("Work", parts, &made, 1.0).unwrap();
-            let effect_now = Some(effect(1, "#ffffff", true, 3));
+            let effect_now = Some(effect(2, "#ffffff", true, 3));
             let bare = Current {
                 model_id: id.into(),
                 lighting: effect_now.clone(),
@@ -1831,6 +1838,16 @@ mod tests {
             assert!(kb.writes.is_empty(), "{id}: {:?}", kb.writes);
             let info = store.state(&after, &|_| None).profiles.remove(0);
             assert!(info.on_keyboard && info.to_write.is_empty() && info.absent == left, "{id}");
+            // An effect the keyboard doesn't have (Colourful, 6) is left out
+            // like a design; one it has is loaded.
+            let spectrum = Profile { lighting: Some(effect(6, "#ffffff", true, 3)), ..profile.clone() };
+            let one_it_has = Profile { lighting: Some(effect(13, "#ffffff", true, 3)), ..profile.clone() };
+            let has_6 = !bare.lacks.no_effects.contains(&6);
+            for (p, loaded) in [(&spectrum, if has_6 { Written } else { Absent }), (&one_it_has, Written)] {
+                let mut kb = FakeKeyboard::default();
+                assert_eq!(load_part(p, ProfilePart::Lighting, &after, &mut kb), Ok(loaded), "{id}");
+                assert_eq!(kb.writes.len(), usize::from(loaded == Written), "{id}");
+            }
             // A design alone has nothing to load.
             if bare.lacks.per_key {
                 let design = Profile { keymap: None, macros: None, ..profile.clone() };

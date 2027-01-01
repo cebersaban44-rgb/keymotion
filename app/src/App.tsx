@@ -29,6 +29,7 @@ import {
   setUnsavedFlag,
   setWindowTheme,
 } from "./lib/ipc";
+import { watchAttention } from "./lib/attention";
 import { follow } from "./lib/follow";
 import { useGuideFollow } from "./lib/aaGuide";
 import { cardsBack } from "./lib/catchCards";
@@ -335,6 +336,7 @@ function useTray() {
       shown = value;
       update();
     };
+    watchAttention();
     isWindowShown().then(fromBackend).catch(console.error);
     onWindowShown(fromBackend).then(keep);
     document.addEventListener("visibilitychange", update);
