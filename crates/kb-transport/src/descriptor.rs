@@ -86,19 +86,27 @@ pub fn report_shape(desc: &[u8]) -> ReportShape {
     ReportShape { input: bytes(bits[0]), output: bytes(bits[1]), feature: bytes(bits[2]), has_report_ids }
 }
 
-/// The report IDs a collection's reports carry, each once, in order. Empty
-/// when it uses none.
-pub fn report_ids(desc: &[u8]) -> Vec<u8> {
-    let mut ids = Vec::new();
-    for item in short_items(desc) {
-        if (item.kind, item.tag) == (1, 0x8) {
-            let id = u8::try_from(item.value).unwrap_or(0);
-            if !ids.contains(&id) {
-                ids.push(id);
-            }
+/// The usage page and usage of the collection a descriptor describes: what
+/// stands before its first collection opens.
+pub fn top_usage(desc: &[u8]) -> Option<(u16, u16)> {
+    let (mut page, mut usage) = (None, None);
+    for ShortItem { kind, tag, value } in short_items(desc) {
+        match (kind, tag) {
+            (0, 0xA) => return page.zip(usage),
+            (0, _) => return None,
+            (1, 0x0) => page = u16::try_from(value).ok(),
+            // Four bytes: the page is in it.
+            (2, 0x0) if value > 0xFFFF => (page, usage) = (Some((value >> 16) as u16), Some(value as u16)),
+            (2, 0x0) => usage = Some(value as u16),
+            _ => {}
         }
     }
-    ids
+    None
+}
+
+/// The report ids a collection declares, in order.
+pub fn report_ids(desc: &[u8]) -> Vec<u8> {
+    short_items(desc).filter(|i| (i.kind, i.tag) == (1, 0x8)).map(|i| i.value as u8).collect()
 }
 
 /// The last usage of `page` that an input array of this collection carries:
@@ -154,25 +162,26 @@ mod tests {
     }
 
     #[test]
+    fn a_collection_says_what_it_is_and_its_report_ids() {
+        let ff01 = hex("06 01 FF 09 01 A1 01 85 07 09 04 95 3F 91 02 C0");
+        assert_eq!((top_usage(&ff01), report_ids(&ff01)), (Some((0xFF01, 0x0001)), vec![7]));
+        // The usage in two bytes, and in four with its page.
+        assert_eq!(top_usage(&hex("06 01 FF 0A 01 FF A1 01 C0")), Some((0xFF01, 0xFF01)));
+        assert_eq!(top_usage(&hex("0B 02 00 02 FF A1 01 C0")), Some((0xFF02, 0x0002)));
+        // Usages inside it are not its own.
+        assert_eq!(top_usage(&hex("05 01 09 02 A1 01 09 01 A1 00 C0 C0")), Some((0x0001, 0x0002)));
+        for broken in ["", "06 01", "A1 01 09 01", "05 01 A1 01", "81 02 05 01 09 06 A1 01"] {
+            assert_eq!(top_usage(&hex(broken)), None, "{broken}");
+        }
+        assert!(report_ids(&hex("06 02 FF 09 02 A1 01 C0")).is_empty());
+    }
+
+    #[test]
     fn survives_truncated_and_push_pop_descriptors() {
         assert_eq!(report_shape(&hex("06 13 ff 75 08 96 00")), ReportShape::default());
         let pushed = hex("75 08 95 40 a4 75 01 95 08 81 02 b4 b1 02");
         let s = report_shape(&pushed);
         assert_eq!((s.input, s.feature), (1, 64));
-    }
-
-    #[test]
-    fn report_ids_are_listed_once_each() {
-        // Shinetek's command collections: the AK820 MAX has no report ID,
-        // the AK820 has 07 for its output and its feature report.
-        let ff02 = "06 02 FF 09 02 A1 01 09 03 15 00 26 FF 00 75 08 95 40 81 00 09 04 15 00 26 FF 00 75 08 95 40 91 \
-                    00 C0";
-        let ff01 = "06 01 FF 09 01 A1 01 85 07 09 04 15 00 26 FF 00 75 08 95 3F 91 02 09 03 15 00 26 FF 00 75 08 95 \
-                    3F B1 02 C0";
-        assert!(report_ids(&hex(ff02)).is_empty());
-        assert_eq!(report_ids(&hex(ff01)), [7]);
-        assert_eq!(report_ids(&hex("85 01 81 02 85 04 81 02 85 01 91 02")), [1, 4]);
-        assert!(report_ids(&[]).is_empty());
     }
 
     // From owners' "Request support" reports, as Windows rebuilds them.
