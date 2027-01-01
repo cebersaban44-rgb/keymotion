@@ -287,6 +287,13 @@ pub struct Profile {
     pub advanced: Vec<[u8; 17]>,
 }
 
+/// What it answers about a cell that holds no key.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Empty {
+    Silent,
+    Refused,
+}
+
 /// What the simulated keyboard gets wrong, or what happens to it, by the
 /// number of the request (from 1).
 #[derive(Debug, Clone, Default)]
@@ -300,6 +307,11 @@ pub struct Faults {
     /// These reports come before the reply to this request: the keyboard's
     /// own, or replies to another program.
     pub before: Vec<(usize, Vec<u8>)>,
+    /// It says nothing about the magnetic settings of a cell without a key,
+    /// nor of the knob; or that it doesn't know them.
+    pub empty_cells: Option<Empty>,
+    /// Every reply takes so long.
+    pub slow: Duration,
     /// Commands it says it doesn't know.
     pub unknown: Vec<(u8, u8)>,
     /// Writing this request fails.
@@ -323,14 +335,18 @@ pub struct Faults {
     pub stale_reads: usize,
     /// The effect is never stored above this number (K0: a real one did so).
     pub highest_effect: Option<u8>,
-    /// A write of the lights also changes this key's magnetic settings: what
-    /// must never happen, and what the app must notice.
+    /// A write also changes this key's magnetic settings: what must never
+    /// happen, and what the app must notice.
     pub touched: Option<usize>,
+    /// A key that is written takes this one along.
+    pub neighbour: Option<usize>,
     /// The user switches to this profile right before this request, and the
     /// keyboard says so.
     pub switched: Option<(usize, u8)>,
     /// The same, and nothing says so.
     pub switched_silently: Option<(usize, u8)>,
+    /// The user switches to the other system right before this request.
+    pub other_system: Option<usize>,
 }
 
 /// Everything the simulated keyboard holds and saw.
@@ -500,6 +516,9 @@ impl SimState {
         if let Some((_, to)) = self.faults.switched_silently.filter(|&(at, _)| at == n) {
             self.active = to;
         }
+        if self.faults.other_system == Some(n) {
+            self.system ^= 1;
+        }
         let Some(reply) = self.store(&wire[1..]).or_else(|| Some(self.answer(&wire[1..]))).filter(|r| !r.is_empty())
         else {
             return Ok(wire.len());
@@ -518,47 +537,84 @@ impl SimState {
         Ok(wire.len())
     }
 
-    /// A write of the lights, done as the vendor's page expects it; its
-    /// reply, empty for none. `None` for a question.
+    /// A write, done as the vendor's page expects it; its reply, empty for
+    /// none. `None` for a question.
     fn store(&mut self, req: &[u8]) -> Option<Vec<u8>> {
-        let (area, what) = (req[2], req[3]);
-        if req[..2] != [5, 2] {
+        if !matches!(req[..2], [5, 2] | [3, 4]) {
             return None;
         }
-        let read_first = self.requests.iter().any(|r| r[..4] == [5, 1, area, what]);
-        assert!(read_first, "written before it was read: {:02X?}", &req[..10]);
         assert!(self.kind == 1 && !self.bootloader, "written to no keyboard");
-        let faults = self.faults.clone();
-        let a = &mut self.profile_mut().areas[usize::from(area)];
-        let (len, old) = match what {
-            0 => (6, a.base),
-            1 => (32, a.base),
+        let used = match req[..4] {
+            [5, 2, _, 0] => 4 + 6,
+            [5, 2, _, 1] => 4 + 32,
+            [3, 4, 0, _] => 7,
             _ => panic!("the keyboard received a write it must not: {:02X?}", &req[..10]),
         };
-        assert!(req[4 + len..].iter().all(|&b| b == 0), "bytes behind a write");
-        if !faults.ignore_writes && !faults.ignored.contains(&[area, what]) {
-            match what {
-                0 => {
-                    a.base.copy_from_slice(&req[4..10]);
-                    a.base[1] = a.base[1].min(faults.highest_effect.unwrap_or(u8::MAX));
-                }
-                _ => a.palette.copy_from_slice(&req[4..36]),
-            }
-            if let Some(cell) = faults.touched {
-                self.profile_mut().magnetic[cell][1] ^= 1;
-            }
-            self.stale = (what == 0 && faults.stale_reads > 0).then_some((old, faults.stale_reads));
+        assert!(req[used..].iter().all(|&b| b == 0), "bytes behind a write");
+        let faults = self.faults.clone();
+        let light = [req[2], req[3]];
+        let done = !faults.ignore_writes && !(req[0] == 5 && faults.ignored.contains(&light));
+        if req[0] == 5 {
+            self.store_light(&req[..used], done);
+        } else {
+            self.store_key(req[3], req[4], u16::from_le_bytes([req[5], req[6]]), done);
+        }
+        if let (Some(cell), true) = (faults.touched, done) {
+            self.profile_mut().magnetic[cell][1] ^= 1;
         }
         if faults.gone_after_write {
             self.faults.gone_from = Some(self.requests.len() + 1);
         }
         Some(if faults.silent_writes {
             Vec::new()
-        } else if faults.refused.contains(&[area, what]) {
+        } else if req[0] == 5 && faults.refused.contains(&light) {
             report(&[&[5, 0xFF]])
         } else {
             req.to_vec()
         })
+    }
+
+    /// Whether an earlier request started with these bytes.
+    fn read_before(&self, head: &[u8]) -> bool {
+        self.requests.iter().any(|r| r.starts_with(head))
+    }
+
+    fn store_light(&mut self, req: &[u8], done: bool) {
+        let (area, what) = (req[2], req[3]);
+        assert!(self.read_before(&[5, 1, area, what]), "a light written before it was read: {req:02X?}");
+        if !done {
+            return;
+        }
+        let (stale, highest) = (self.faults.stale_reads, self.faults.highest_effect.unwrap_or(u8::MAX));
+        let a = &mut self.profile_mut().areas[usize::from(area)];
+        let old = a.base;
+        if what == 0 {
+            a.base.copy_from_slice(&req[4..]);
+            a.base[1] = a.base[1].min(highest);
+        } else {
+            a.palette.copy_from_slice(&req[4..]);
+        }
+        self.stale = (what == 0 && stale > 0).then_some((old, stale));
+    }
+
+    fn store_key(&mut self, row: u8, col: u8, code: u16, done: bool) {
+        assert!(row < ROWS && col < COLS, "no cell of the grid");
+        assert!(self.read_before(&[3, 1, 0, row]), "a key written before its row was read");
+        let cell = usize::from(row) * usize::from(COLS) + usize::from(col);
+        assert!(matches!(self.places[cell] & 0x0F, 1..=11), "no key in cell {cell}");
+        // Written out once more, without the driver's words for it.
+        let own = |c: u16| c >= 0xF000 && !(0xF500..=0xF50F).contains(&c);
+        let system = usize::from(self.system);
+        let neighbour = self.faults.neighbour;
+        let p = self.profile_mut();
+        assert!(!own(code) && !own(p.keys[system][cell]), "one of the keyboard's own functions in cell {cell}");
+        assert!(p.advanced[cell][0] == 0, "a key with an advanced function in cell {cell}");
+        if done {
+            p.keys[system][cell] = code;
+            if let Some(other) = neighbour {
+                p.keys[system][other] = code;
+            }
+        }
     }
 
     /// Whether an earlier request was these two bytes.
@@ -585,6 +641,15 @@ impl SimState {
         }
         if self.faults.unknown.contains(&(group, command)) {
             return report(&[&[group, 0xFF]]);
+        }
+        if let ([4 | 6, 1, row, col], Some(empty)) = (&req[..4], self.faults.empty_cells) {
+            let cell = usize::from(*row) * usize::from(COLS) + usize::from(*col);
+            if !matches!(self.places[cell] & 0x0F, 1..=11) {
+                return match empty {
+                    Empty::Silent => Vec::new(),
+                    Empty::Refused => report(&[&[group, 0xFF]]),
+                };
+            }
         }
         if let ([5, 1, 0, 0], Some((old, left))) = (&req[..4], self.stale) {
             self.stale = (left > 1).then_some((old, left - 1));
@@ -709,7 +774,12 @@ impl Sim {
 
     /// [`super::open`] for this one.
     pub fn open(&self) -> Result<Spark> {
-        super::introduce(Box::new(SimPort(self.clone())))
+        super::introduce(Box::new(SimPort(self.clone())), None).map_err(|unmet| unmet.why)
+    }
+
+    /// [`super::open_to_ask`] for this one.
+    pub fn open_to_ask(&self, limit: Duration) -> std::result::Result<Spark, super::Unmet> {
+        super::introduce(Box::new(SimPort(self.clone())), Some(limit))
     }
 }
 
@@ -721,7 +791,14 @@ impl SparkPort for SimPort {
         self.0.state().receive(wire)
     }
 
-    fn read(&mut self, _timeout: Duration) -> Result<Option<Vec<u8>>> {
+    fn read(&mut self, timeout: Duration) -> Result<Option<Vec<u8>>> {
+        let slow = self.0.state().faults.slow;
+        if !slow.is_zero() {
+            std::thread::sleep(slow.min(timeout));
+            if timeout < slow {
+                return Ok(None);
+            }
+        }
         let mut s = self.0.state();
         let keep = s.keep_report_id;
         Ok(s.replies.pop_front().map(|mut r| {

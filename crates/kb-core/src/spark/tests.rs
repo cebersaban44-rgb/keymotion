@@ -43,6 +43,57 @@ fn a_mouse_or_a_bootloader_is_asked_nothing_more() {
     assert_eq!(heads(&boot), [[1, 1], [1, 2]]);
 }
 
+/// What a device that is not taken said is the thing to look at: whole, and
+/// without its serial number.
+#[test]
+fn a_device_that_is_not_taken_still_says_what_it_answered() {
+    let long = Duration::from_secs(10);
+    for (kind, bootloader) in [(2, false), (1, true)] {
+        let sim = Sim::ak820_v2();
+        {
+            let mut s = sim.state();
+            (s.kind, s.bootloader) = (kind, bootloader);
+        }
+        let Err(unmet) = sim.open_to_ask(long) else { panic!("taken") };
+        assert!(matches!(unmet.why, SparkError::Stopped(_)));
+        let heads: Vec<&[u8]> = unmet.replies.iter().map(|r| &r[..3]).collect();
+        assert_eq!(heads, [[1, 1, 1], [1, 2, kind]]);
+        assert!(unmet.replies.iter().all(|r| r.len() == 64));
+        assert_eq!(unmet.replies[1][frame::SERIAL], [0; 12], "its serial number");
+        assert!(unmet.strays.is_empty());
+    }
+    // Something else answers: what it is about, and no more of it.
+    let sim = Sim::ak820_v2();
+    {
+        let mut s = sim.state();
+        s.faults.mute_from = Some(1);
+        s.faults.before = vec![(1, vec![0x0B, 1, 2, 3, 4, 5]), (2, vec![2, 3, 3, 1, 5, b'O', b'y', b'u', b'n'])];
+    }
+    let Err(unmet) = sim.open_to_ask(long) else { panic!("taken") };
+    assert!(matches!(unmet.why, SparkError::Timeout(_)) && unmet.replies.is_empty());
+    assert_eq!(unmet.strays, [[0x0B, 1, 2, 3], [2, 3, 3, 1]]);
+}
+
+#[test]
+fn a_slow_keyboard_is_asked_no_longer_than_the_limit() {
+    let sim = Sim::ak820_v2();
+    {
+        let mut s = sim.state();
+        s.wait = Duration::from_secs(1);
+        s.faults.slow = Duration::from_millis(30);
+    }
+    let start = Instant::now();
+    let why = match sim.open_to_ask(Duration::from_millis(300)) {
+        Ok(mut kb) => kb.read_board().unwrap_err(),
+        Err(unmet) => unmet.why,
+    };
+    assert!(matches!(why, SparkError::TooSlow), "{why}");
+    assert!(start.elapsed() >= Duration::from_millis(300) && sim.state().requests.len() < 25);
+    // Without a limit it is only slow.
+    sim.state().faults.slow = Duration::from_millis(1);
+    opened(&sim).read_board().unwrap();
+}
+
 #[test]
 fn a_silent_device_is_asked_three_times_and_nothing_else() {
     let sim = Sim::ak980_max();
@@ -503,6 +554,9 @@ fn a_colours_fourth_byte_is_the_keyboards() {
     let mut same = old;
     same.palette = old.palette.with(2, old.palette.0[2].rgb).unwrap();
     assert!(!kb.set_light(&s, 0, &same).unwrap());
+    // The brightness alone, with the colours as they were read: these stay.
+    assert!(kb.set_light(&s, 0, &with(old, |b| b.brightness = 10)).unwrap());
+    assert_eq!((writes(&sim).len(), sim.state().profile().areas[0].palette[3]), (1, 7));
     let mut new = old;
     new.palette = old.palette.with(2, [1, 2, 3]).unwrap();
     kb.set_light(&s, 0, &new).unwrap();
@@ -589,6 +643,9 @@ fn what_could_not_go_back_is_not_written_over() {
     let new = with(old, |b| b.brightness = 10);
     assert!(matches!(kb.set_light(&s, 0, &new), Err(SparkError::Blocked(_))));
     assert!(writes(&sim).is_empty());
+    // The backup's light takes its place all the same.
+    assert_eq!(kb.restore_lights(&s).unwrap(), [0]);
+    assert_eq!(kb.read_all().unwrap(), s);
 }
 
 #[test]
@@ -810,15 +867,22 @@ fn a_save_that_was_not_compared_closes_the_keyboard_until_it_is() {
         sim.state().faults = sim::Faults::default();
         let sent = writes(&sim).len();
         let mut kb = opened(&sim);
-        kb.owe(on_disk);
+        // With another firmware it says nothing.
+        let mut other = on_disk.clone();
+        other.device.firmware[3] += 1;
+        assert!(!kb.owe(other));
+        kb.prove().unwrap();
+        assert!(kb.owe(on_disk));
         assert!(matches!(kb.restore_lights(&s), Err(SparkError::Unproven(_))));
         assert_eq!(writes(&sim).len(), sent);
         sim.state().switch_profile(1);
         assert!(matches!(kb.prove(), Err(SparkError::OtherProfile { now: 1, wanted: 0 })));
         sim.state().switch_profile(0);
         if touched {
-            assert!(matches!(kb.prove(), Err(SparkError::MagneticChanged(c)) if c == [44]));
-            assert!(matches!(kb.restore_lights(&s), Err(SparkError::Locked)));
+            // Meanwhile its owner may have set it, or it is another one.
+            assert!(matches!(kb.prove(), Err(SparkError::MagneticUnclear(c)) if c == [44]));
+            kb.prove().unwrap();
+            assert_eq!(kb.restore_lights(&s).unwrap(), [0], "no lock");
         } else {
             kb.prove().unwrap();
             assert_eq!(kb.restore_lights(&s).unwrap(), [0]);
@@ -857,6 +921,47 @@ fn what_another_program_changed_locks_nothing() {
     });
     assert!(matches!(save, Err(SparkError::MagneticByOthers(c)) if c == [30]));
     kb.restore_lights(&s).unwrap();
+    // A factory reset and a calibration are such changes too.
+    for reply in [[2, 1, 0, 0], [2, 6, 0, 0], [6, 2, 1, 9]] {
+        let before = kb.watch().magnetic;
+        sim.state().says(&reply);
+        kb.ask(Read::System).unwrap();
+        assert_eq!(kb.watch().magnetic, before + 1, "{reply:?}");
+    }
+}
+
+#[test]
+fn a_changed_setting_found_late_on_the_same_connection_still_locks() {
+    let sim = Sim::ak980_max();
+    let (mut kb, s, old) = read(&sim);
+    let new = with(old, |b| b.brightness = 10);
+    sim.state().faults.touched = Some(44);
+    let save = kb.proving(&s, kept, |kb| {
+        let r = kb.set_light(&s, 0, &new);
+        sim.state().switch_profile(1);
+        r
+    });
+    assert!(matches!(save, Err(SparkError::Unproven(_))));
+    sim.state().switch_profile(0);
+    assert!(matches!(kb.prove(), Err(SparkError::MagneticChanged(c)) if c == [44]));
+    assert!(matches!(kb.restore_lights(&s), Err(SparkError::Locked)));
+}
+
+#[test]
+fn only_keys_have_to_tell_their_magnetic_settings() {
+    for empty in [sim::Empty::Silent, sim::Empty::Refused] {
+        let sim = Sim::ak980_max();
+        sim.state().faults.empty_cells = Some(empty);
+        let (mut kb, s, old) = read(&sim);
+        assert!(check(&s).is_empty(), "{empty:?}: {:?}", check(&s));
+        let told = s.own.iter().filter(|k| !k.magnetic.0.is_empty()).map(|k| k.cell).collect::<Vec<_>>();
+        assert_eq!((told, s.own.len()), (s.real_keys(), 126));
+        let new = with(old, |b| b.brightness = 10);
+        assert!(kb.proving(&s, kept, |kb| kb.set_light(&s, 0, &new)).unwrap());
+        sim.state().faults.touched = Some(44);
+        let save = kb.proving(&s, kept, |kb| kb.set_light(&s, 0, &old));
+        assert!(matches!(save, Err(SparkError::MagneticChanged(c)) if c == [44]));
+    }
 }
 
 #[test]
@@ -885,4 +990,194 @@ fn an_erased_macro_slot_is_kept_as_it_is() {
     let s = opened(&sim).read_all().unwrap();
     let [slot] = &s.macros[..] else { panic!("one slot that isn't empty") };
     assert_eq!((slot.slot, &slot.head.0[..], slot.steps.0.len()), (5, &[0xFF; 6][..], 0));
+}
+
+// Cells of the drawing: `Tab Q W` in row 2, `Caps A` in row 3.
+const Q: u8 = 43;
+const W: u8 = 44;
+const A: u8 = 64;
+
+fn keys(list: &[(u8, u16)]) -> std::collections::BTreeMap<u8, Code> {
+    list.iter().map(|&(cell, code)| (cell, Code(code))).collect()
+}
+
+fn held(sim: &Sim, cell: u8) -> u16 {
+    sim.state().profile().keys[0][usize::from(cell)]
+}
+
+fn key_writes(sim: &Sim) -> Vec<Vec<u8>> {
+    sim.state().requests.iter().filter(|r| r[..2] == [3, 4]).map(|r| r[..7].to_vec()).collect()
+}
+
+#[test]
+fn a_key_is_changed_alone_and_put_back() {
+    let sim = Sim::ak980_max();
+    let (mut kb, s, _) = read(&sim);
+    assert_eq!([held(&sim, Q), held(&sim, W), held(&sim, A)], [0x14, 0x1A, 0x04]);
+    // A is what it is already; W and Q differ.
+    let wanted = keys(&[(Q, 0x48), (W, 0x1106), (A, 0x04)]);
+    assert_eq!(kb.set_keys(&s, &wanted).unwrap(), 2);
+    assert_eq!(key_writes(&sim), [[3, 4, 0, 2, 1, 0x48, 0], [3, 4, 0, 2, 2, 0x06, 0x11]]);
+    let now = kb.read_all().unwrap();
+    for cell in s.keys_there() {
+        let changed = [Q, W].contains(&cell);
+        assert_eq!(now.code(0, cell) != s.code(0, cell), changed, "cell {cell}");
+    }
+    assert_eq!((&now.keys[1..], &now.own, &now.areas), (&s.keys[1..], &s.own, &s.areas), "and nothing else");
+
+    assert_eq!(kb.restore_keys(&s).unwrap(), (2, vec![]));
+    assert_eq!(kb.read_all().unwrap(), s);
+    assert_eq!(kb.restore_keys(&s).unwrap(), (0, vec![]));
+}
+
+#[test]
+fn a_key_with_a_function_of_its_own_is_left_alone() {
+    let sim = Sim::ak980_max();
+    sim.state().profile_mut().advanced[usize::from(W)][0] = 6;
+    let (mut kb, s, _) = read(&sim);
+    let fn_key = snapshot::find_key(&s, Code(0xF101)).unwrap();
+    let knob = snapshot::find_key(&s, Code(0x20E2)).unwrap();
+    for (cell, code, why) in [
+        (fn_key, 0x04, Kept::Own),
+        (Q, 0xF200, Kept::Own),
+        (Q, 0xF101, Kept::Own),
+        (W, 0x04, Kept::Advanced),
+        (knob, 0x04, Kept::NoKey),
+        (20, 0x04, Kept::NoKey),
+        (126, 0x04, Kept::NoKey),
+        (255, 0x04, Kept::NoKey),
+    ] {
+        // The other key could be changed: all or none.
+        let refused = kb.set_keys(&s, &keys(&[(A, 0x05), (cell, code)]));
+        assert!(matches!(refused, Err(SparkError::KeptKey { cell: c, why: w }) if (c, w) == (cell, why)), "{cell}");
+    }
+    // A code the app doesn't build goes only back to where it was, in the
+    // backup or from the factory.
+    assert!(matches!(kb.set_keys(&s, &keys(&[(Q, 0x5001)])), Err(SparkError::Blocked(_))));
+    assert!(key_writes(&sim).is_empty());
+}
+
+#[test]
+fn a_backups_keys_go_back_except_those_to_be_left_alone() {
+    let sim = Sim::ak980_max();
+    sim.state().profile_mut().keys[0][usize::from(Q)] = 0x5001;
+    let (mut kb, s, _) = read(&sim);
+    kb.set_keys(&s, &keys(&[(Q, 0x04), (A, 0x05)])).unwrap();
+    // Meanwhile AJAZZ's program gave W another key and A an advanced
+    // function.
+    {
+        let mut st = sim.state();
+        let p = st.profile_mut();
+        p.keys[0][usize::from(W)] = 0x06;
+        p.advanced[usize::from(A)][0] = 1;
+    }
+    assert_eq!(kb.restore_keys(&s).unwrap(), (2, vec![A]));
+    assert_eq!([held(&sim, Q), held(&sim, W), held(&sim, A)], [0x5001, 0x1A, 0x05]);
+}
+
+#[test]
+fn keys_are_written_to_the_system_and_profile_they_are_for() {
+    let sim = Sim::ak980_max();
+    let (mut kb, s, _) = read(&sim);
+    sim.state().system = 1;
+    assert!(matches!(kb.restore_keys(&s), Err(SparkError::OtherSystem)));
+    assert!(matches!(kb.set_keys(&s, &keys(&[(Q, 4)])), Err(SparkError::OtherSystem)));
+    sim.state().system = 0;
+    sim.state().switch_profile(1);
+    assert!(matches!(kb.restore_keys(&s), Err(SparkError::OtherProfile { now: 1, wanted: 0 })));
+    assert!(key_writes(&sim).is_empty());
+}
+
+#[test]
+fn a_key_that_does_not_read_back_is_an_error_and_is_not_written_again() {
+    for (ignored, neighbour) in [(true, None), (false, Some(usize::from(W)))] {
+        let sim = Sim::ak980_max();
+        let (mut kb, s, _) = read(&sim);
+        {
+            let mut st = sim.state();
+            st.faults.ignore_writes = ignored;
+            st.faults.neighbour = neighbour;
+        }
+        assert!(matches!(kb.set_keys(&s, &keys(&[(Q, 4)])), Err(SparkError::Readback("keys"))));
+        assert_eq!(key_writes(&sim).len(), 1);
+    }
+    // Done and not answered: the row tells.
+    let sim = Sim::ak980_max();
+    let (mut kb, s, _) = read(&sim);
+    sim.state().faults.silent_writes = true;
+    assert_eq!(kb.proving(&s, kept, |kb| kb.set_keys(&s, &keys(&[(Q, 4)]))).unwrap(), 1);
+    // And a changed magnetic setting is noticed here too.
+    sim.state().faults.touched = Some(usize::from(A));
+    let save = kb.proving(&s, kept, |kb| kb.set_keys(&s, &keys(&[(Q, 5)])));
+    assert!(matches!(save, Err(SparkError::MagneticChanged(c)) if c == [A]));
+}
+
+#[test]
+fn a_key_goes_back_to_what_the_factory_gave_it_whatever_that_is() {
+    let sim = Sim::ak980_max();
+    {
+        // A gamepad button, which the app builds for no key.
+        let mut st = sim.state();
+        st.factory[0][usize::from(Q)] = 0x5001;
+        st.profile_mut().keys[0][usize::from(Q)] = 0x05;
+    }
+    let (mut kb, s, _) = read(&sim);
+    assert!(matches!(kb.set_keys(&s, &keys(&[(W, 0x5001)])), Err(SparkError::Blocked(_))), "not this key's");
+    assert!(matches!(kb.set_keys(&s, &keys(&[(Q, 0x5002)])), Err(SparkError::Blocked(_))));
+    assert_eq!(kb.set_keys(&s, &keys(&[(Q, 0x5001), (W, 0x06)])).unwrap(), 2);
+    assert_eq!([held(&sim, Q), held(&sim, W)], [0x5001, 0x06]);
+}
+
+#[test]
+fn a_key_never_reaches_another_profile_or_system() {
+    // As for the lights: before any one of the save's requests, the profile
+    // is switched, or the system.
+    let quietly: fn(&mut sim::Faults, usize) = |f, at| f.switched_silently = Some((at, 2));
+    let telling: fn(&mut sim::Faults, usize) = |f, at| f.switched = Some((at, 2));
+    let system: fn(&mut sim::Faults, usize) = |f, at| f.other_system = Some(at);
+    // The system's answer is one question old when the packet goes out.
+    for (switch, late) in [(quietly, 1), (telling, 1), (system, 2)] {
+        let (mut landed, mut ended) = (0, false);
+        for after in 1.. {
+            let sim = Sim::ak980_max();
+            let (mut kb, s, _) = read(&sim);
+            let at = sim.state().requests.len() + after;
+            switch(&mut sim.state().faults, at);
+            let r = kb.set_keys(&s, &keys(&[(Q, 4), (A, 5)]));
+            let state = sim.state();
+            if state.requests.len() < at {
+                r.unwrap();
+                ended = true;
+                break;
+            }
+            let is_write = |r: &Vec<u8>| r[..2] == [3, 4];
+            let wrote = state.requests[at - 1..].iter().take(late).any(is_write);
+            landed += usize::from(wrote);
+            // What belongs to the other profile, and to the other system.
+            let fresh = Sim::ak980_max().state().profiles.clone();
+            let same = state.profiles[2] == fresh[2] && state.profiles[0].keys[1] == fresh[0].keys[1];
+            assert_eq!(same, !wrote, "before request {after}: {r:?}");
+            let sent = state.requests[at - 1..].iter().filter(|r| is_write(r)).count();
+            assert_eq!(sent, usize::from(wrote), "before request {after}: {r:?}");
+            // Behind the last answer about the system nothing is left to ask.
+            let over = late == 2 && state.requests.len() == at;
+            assert!(r.is_err() || over, "before request {after}");
+        }
+        assert!(ended);
+        assert_eq!(landed, 2 * late, "a packet that was on its way, for each key");
+    }
+}
+
+#[test]
+fn a_restore_of_keys_tries_each_of_them() {
+    let sim = Sim::ak980_max();
+    let (mut kb, s, _) = read(&sim);
+    kb.set_keys(&s, &keys(&[(Q, 4), (W, 5), (A, 6)])).unwrap();
+    // Every key written takes E along, in the row of Q and W.
+    sim.state().faults.neighbour = Some(usize::from(W) + 1);
+    assert!(matches!(kb.restore_keys(&s), Err(SparkError::Readback("keys"))));
+    assert_eq!([held(&sim, Q), held(&sim, W), held(&sim, A)], [0x14, 0x1A, 0x04]);
+    sim.state().faults.neighbour = None;
+    kb.restore_keys(&s).unwrap();
+    assert_eq!(kb.read_all().unwrap(), s);
 }

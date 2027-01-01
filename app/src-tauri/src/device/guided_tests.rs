@@ -441,10 +441,11 @@ fn keys_are_recorded_as_they_go_and_forgotten_after_a_reset() {
 type Block = (&'static str, fn(&mut Actor));
 
 /// What keeps every other write back.
-const BLOCKS: [Block; 3] = [
+const BLOCKS: [Block; 4] = [
     ("paused", |_| crate::remote::PAUSED.set(Some(FeatureId::LightingEffect))),
     ("two keyboards", |a| a.wired = 2),
     ("another program", |a| a.programs = || Some(Conflict::AjazzDriver)),
+    ("the page's music lights", |a| a.programs = || Some(Conflict::AjazzMusic)),
 ];
 
 fn unblock(a: &mut Actor) {

@@ -6,14 +6,19 @@
 //! the next frame, but a broken write to the keyboard's memory does not, so
 //! writes are refused while one of these runs.
 
+use kb_devices::Protocol;
+
 /// A known program that may talk to the same HID channel.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Conflict {
     /// One of AJAZZ's own programs: `DeviceDriver.exe`, installed under a
     /// folder named after the keyboard; "AJAZZ Driver (X)" for its SparkLink
-    /// keyboards; `AuroraEngine.exe`, the helper its web page for the AK820
-    /// MAX starts for music lights.
+    /// keyboards.
     AjazzDriver,
+    /// `AuroraEngine.exe`, the helper AJAZZ's web page for its Shinetek
+    /// keyboards (the AK820 MAX) starts for music lights. It stays when the
+    /// page is closed, and talks to no other kind ([`Self::concerns`]).
+    AjazzMusic,
     SignalRgb,
     OpenRgb,
     /// This project's developer tool, `kb.exe`.
@@ -24,10 +29,22 @@ impl Conflict {
     /// Stable id, used in the backend's error text (lib/errors.ts maps it).
     pub fn id(self) -> &'static str {
         match self {
-            Self::AjazzDriver => "ajazz-driver",
+            Self::AjazzDriver | Self::AjazzMusic => "ajazz-driver",
             Self::SignalRgb => "signalrgb",
             Self::OpenRgb => "openrgb",
             Self::KbCli => "kb-cli",
+        }
+    }
+
+    /// Whether it may talk to a keyboard of `family`; `None` for one whose
+    /// family isn't known.
+    pub fn concerns(self, family: Option<Protocol>) -> bool {
+        match self {
+            Self::AjazzMusic => match family {
+                Some(Protocol::ShinetekFf02 | Protocol::ShinetekFf01) => true,
+                Some(Protocol::SonixFf13 | Protocol::AjazzAa | Protocol::SparkLink) | None => false,
+            },
+            Self::AjazzDriver | Self::SignalRgb | Self::OpenRgb | Self::KbCli => true,
         }
     }
 }
@@ -35,7 +52,7 @@ impl Conflict {
 /// Executable names, compared without case.
 const BY_NAME: &[(&str, Conflict)] = &[
     ("devicedriver.exe", Conflict::AjazzDriver),
-    ("auroraengine.exe", Conflict::AjazzDriver),
+    ("auroraengine.exe", Conflict::AjazzMusic),
     ("signalrgb.exe", Conflict::SignalRgb),
     ("openrgb.exe", Conflict::OpenRgb),
     ("kb.exe", Conflict::KbCli),
@@ -68,13 +85,22 @@ pub fn conflict_of(name: &str, path: Option<&str>) -> Option<Conflict> {
     (marked(&name) || path.is_some_and(marked)).then_some(Conflict::AjazzDriver)
 }
 
-/// The first known program among `running` (pid, file name, full path),
-/// leaving out this process itself.
+/// A known program among `running` (pid, file name, full path), leaving out
+/// this process itself: the first that may talk to any keyboard, else one
+/// that talks to some ([`Conflict::concerns`] has to be asked about it).
 pub fn find_conflict<'a>(
     running: impl IntoIterator<Item = (u32, &'a str, Option<&'a str>)>,
     own_pid: u32,
 ) -> Option<Conflict> {
-    running.into_iter().filter(|(pid, ..)| *pid != own_pid).find_map(|(_, name, path)| conflict_of(name, path))
+    let others = running.into_iter().filter(|(pid, ..)| *pid != own_pid);
+    let mut of_some = None;
+    for conflict in others.filter_map(|(_, name, path)| conflict_of(name, path)) {
+        if conflict.concerns(None) {
+            return Some(conflict);
+        }
+        of_some = Some(conflict);
+    }
+    of_some
 }
 
 #[cfg(test)]
@@ -103,7 +129,23 @@ mod tests {
         assert_eq!(conflict_of("app.exe", Some(path)), Some(Conflict::AjazzDriver));
         assert_eq!(conflict_of("app.exe", Some(r"C:\Program Files\Notes\app.exe")), None);
         assert_eq!(conflict_of("app.exe", None), None);
-        assert_eq!(conflict_of("AuroraEngine.exe", None), Some(Conflict::AjazzDriver));
+    }
+
+    /// It keeps running when its page is closed: it must not stop writes to
+    /// the keyboards it never talks to.
+    #[test]
+    fn the_music_helper_is_in_the_way_of_shinetek_keyboards_alone() {
+        assert_eq!(conflict_of("AuroraEngine.exe", None), Some(Conflict::AjazzMusic));
+        for family in Protocol::ALL {
+            let shinetek = matches!(family, Protocol::ShinetekFf02 | Protocol::ShinetekFf01);
+            assert_eq!(Conflict::AjazzMusic.concerns(Some(family)), shinetek, "{family:?}");
+            assert!(Conflict::AjazzDriver.concerns(Some(family)) && Conflict::SignalRgb.concerns(Some(family)));
+        }
+        assert!(!Conflict::AjazzMusic.concerns(None) && Conflict::AjazzDriver.concerns(None));
+        // Another program is found behind it.
+        let running = [(4, "AuroraEngine.exe", None), (5, "OpenRGB.exe", None)];
+        assert_eq!(find_conflict(running, 1), Some(Conflict::OpenRgb));
+        assert_eq!(find_conflict([running[0]], 1), Some(Conflict::AjazzMusic));
     }
 
     #[test]

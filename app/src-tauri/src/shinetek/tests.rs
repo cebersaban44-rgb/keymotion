@@ -387,6 +387,37 @@ fn a_light_chosen_on_the_keyboard_is_left_alone() {
     assert_eq!(shows(&sim), (false, false, theirs));
 }
 
+/// The same with keys painted over the old light: they don't come back over
+/// the new one, be it the same effect in another colour or one nobody knows.
+#[test]
+fn a_light_chosen_during_a_stream_stays_over_painted_keys() {
+    let same = Light { color: 5, ..old_light(Board::Ak820Max) };
+    for known_light in [true, false] {
+        let (sim, dir) = (Sim::ak820_max(), TempDir::new("st-theirs-painted"));
+        let mut d = known(&sim, &dir);
+        d.apply_per_key(vec![(15, [200, 0, 0])], 5).unwrap();
+        // The second stream begins before they were painted again.
+        for _ in 0..2 {
+            d.close_live().unwrap();
+            d.live_starting();
+            d.live_frame(vec![]).unwrap();
+        }
+        if known_light {
+            sim.state().press_light_keys(same);
+        } else {
+            sim.state().live = false;
+            sim.state().report_light([9, 0, 0, 0, 0]);
+        }
+        let e = std::iter::repeat_with(|| d.live_frame(vec![])).take(100).find_map(Result::err).expect("it is heard");
+        assert!(matches!(e, Error::St(StError::LiveEnded)), "{e}");
+        let sent = sim.state().packets.len();
+        d.close_live().unwrap();
+        assert!(d.next_due().is_none() && !left_behind(&dir.0, RECORD));
+        assert_eq!(sim.state().packets.len(), sent);
+        assert_eq!(d.light().map(|l| l.effect), known_light.then(|| request_of(Board::Ak820Max, same)));
+    }
+}
+
 #[test]
 fn a_keyboard_that_stops_answering_gets_its_light_and_then_nothing() {
     for sim in with_colors() {

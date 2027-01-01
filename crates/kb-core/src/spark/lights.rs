@@ -16,11 +16,14 @@
 //! keyboard keeps them apart in its memory is not known from any file.
 
 use super::snapshot::{magnetic_changes, tells_magnetic, KeyRecord, SparkDevice};
-use super::{check, drain, frame, global, receive, Read, Reason, Result, Spark, SparkError, SparkSnapshot};
+use super::{
+    check, drain, frame, global, receive, Owed, Read, Reason, Result, Spark, SparkError, SparkSnapshot, OWN_TIME,
+};
 use kb_protocol::spark::guard::{guard_write, Told};
 use kb_protocol::spark::light::{Effect, Palette};
-use kb_protocol::spark::{Write, CELLS};
+use kb_protocol::spark::{System, Write, CELLS};
 use serde::{Deserialize, Serialize};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 /// Looks at what the keyboard holds after a write, before it counts as not
@@ -34,9 +37,13 @@ pub struct Light {
     pub palette: Palette,
 }
 
-/// The profile a save belongs to: the one its backup is of.
+/// What a save belongs to, as its backup is of it: the profile and, for
+/// keys, the system (each has codes of its own).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) struct Tie(u8);
+pub(super) struct Tie {
+    pub profile: u8,
+    pub system: Option<System>,
+}
 
 /// What a write was answered with. None of it is proof of what the keyboard
 /// holds now.
@@ -51,13 +58,17 @@ pub(super) enum Replied {
 /// Every key's magnetic settings from before a save.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Proof {
+    /// The keyboard they are of, as far as one can be told from another.
+    pub device: SparkDevice,
+    /// The cells that hold a key: these have to answer.
+    pub keys: Vec<u8>,
     /// The profile they are of.
     pub profile: u8,
     pub own: Vec<KeyRecord>,
 }
 
 /// Leave the keyboard alone.
-fn rest(time: Duration) {
+pub(super) fn rest(time: Duration) {
     if !time.is_zero() {
         std::thread::sleep(time);
     }
@@ -66,14 +77,14 @@ fn rest(time: Duration) {
 impl Spark {
     /// Tie what follows to `backup`: an error unless it makes sense,
     /// [`Self::belongs`] here, and this keyboard may be written to.
-    fn tied(&mut self, backup: &SparkSnapshot) -> Result<Tie> {
+    pub(super) fn tied(&mut self, backup: &SparkSnapshot) -> Result<Tie> {
         self.open_for_writes()?;
         let reasons = check(backup);
         if !reasons.is_empty() {
             return Err(SparkError::NotSane(reasons));
         }
         self.belongs(backup)?;
-        Ok(Tie(backup.profile))
+        Ok(Tie { profile: backup.profile, system: None })
     }
 
     /// An error unless `backup` is this keyboard's, with this firmware, and
@@ -97,9 +108,19 @@ impl Spark {
         Ok(global::profile(&self.ask(Read::Profile)?)?)
     }
 
-    /// An error if the keyboard is on another profile than the save's.
+    pub(super) fn system_now(&mut self) -> Result<System> {
+        Ok(global::system(&self.ask(Read::System)?)?)
+    }
+
+    /// An error if the keyboard is on another profile than the save's, or
+    /// switched to the other system.
     fn stays(&mut self, tie: Tie) -> Result<()> {
-        if self.profile_now()? == tie.0 {
+        let system = match tie.system {
+            Some(_) => Some(self.system_now()?),
+            None => None,
+        };
+        // The profile last: nothing is asked between it and a packet.
+        if system == tie.system && self.profile_now()? == tie.profile {
             Ok(())
         } else {
             Err(SparkError::Changed)
@@ -110,13 +131,13 @@ impl Spark {
     fn open_for_writes(&self) -> Result<()> {
         match &self.owed {
             _ if self.locked => Err(SparkError::Locked),
-            Some(proof) => Err(SparkError::Unproven(Box::new(proof.clone()))),
+            Some(owed) => Err(SparkError::Unproven(Box::new(owed.proof.clone()))),
             None => Ok(()),
         }
     }
 
-    /// Read something that is all of `tie`'s profile.
-    fn steady<T>(&mut self, tie: Tie, read: impl FnOnce(&mut Self) -> Result<T>) -> Result<T> {
+    /// Read something that is all of `tie`'s profile and system.
+    pub(super) fn steady<T>(&mut self, tie: Tie, read: impl FnOnce(&mut Self) -> Result<T>) -> Result<T> {
         self.stays(tie)?;
         let switched = self.watch().profile_changes;
         let told = read(self)?;
@@ -177,7 +198,7 @@ impl Spark {
     /// Write once, then look until the keyboard holds what was written, or
     /// give up. It is read back whatever it replied: a refusal says nothing
     /// about what it did.
-    fn put(
+    pub(super) fn put(
         &mut self,
         write: &Write,
         told: &[Told],
@@ -253,12 +274,17 @@ impl Spark {
         let told = if back { &reported[..] } else { &[] };
         // Before the first packet: both may go, and so may what is there now.
         // What couldn't be put back is not written over.
-        let held = [Write::Palette { area, palette: now.palette }, Write::Effect { area, effect: now.effect }];
-        for w in &held {
-            guard_write(self.known, &w.wire()?, &[Told::Effect(now.effect), Told::Palette(now.palette)])?;
+        // On the way back that doesn't matter: it is what has to go.
+        let held = [Write::Effect { area, effect: now.effect }, Write::Palette { area, palette: now.palette }];
+        let reads = [Told::Effect(now.effect), Told::Palette(now.palette)];
+        if !back {
+            for w in &held {
+                guard_write(self.known, &w.wire()?, &reads)?;
+            }
         }
-        for w in [&palette, &effect] {
-            guard_write(self.known, &w.wire()?, told)?;
+        guard_write(self.known, &effect.wire()?, told)?;
+        if colours {
+            guard_write(self.known, &palette.wire()?, told)?;
         }
         let mut first = Ok(());
         if colours {
@@ -304,6 +330,8 @@ impl Spark {
     ///   until [`Self::prove`] has done it, on this connection or on the next
     ///   ([`Self::owe`]).
     ///
+    /// Each of the two reads has [`OWN_TIME`].
+    ///
     /// `keep` stores the proof before anything is written, for the case that
     /// nobody is left to do it afterwards; an error there and nothing is
     /// written. The caller forgets it on every result but
@@ -316,7 +344,9 @@ impl Spark {
     ) -> Result<T> {
         let tie = self.tied(backup)?;
         let others = self.watch().magnetic;
-        let proof = Proof { profile: tie.0, own: self.own_now(tie)? };
+        let keys = backup.real_keys();
+        let own = self.own_now(tie, &keys)?;
+        let proof = Proof { device: backup.device.clone(), keys, profile: tie.profile, own };
         if !tells_magnetic(backup, &proof.own) {
             return Err(SparkError::NotSane(vec![Reason::NoMagnetic]));
         }
@@ -335,7 +365,7 @@ impl Spark {
             Err(e) => {
                 let save = result.err().map(|e| e.to_string());
                 tracing::warn!(?save, "the magnetic settings were not compared after a save: {e}");
-                self.owe(proof.clone());
+                self.owed = Some(Owed { proof: proof.clone(), earlier: false });
                 Err(SparkError::Unproven(Box::new(proof)))
             }
         }
@@ -348,67 +378,95 @@ impl Spark {
     }
 
     /// A save on an earlier connection was not compared: nothing is written
-    /// before [`Self::prove`].
-    pub fn owe(&mut self, proof: Proof) {
-        self.owed = Some(proof);
+    /// before [`Self::prove`]. A proof of another keyboard, or of this one
+    /// with another firmware, says nothing here and is not taken: `false`.
+    pub fn owe(&mut self, proof: Proof) -> bool {
+        let of_this = proof.device == SparkDevice::new(self.protocol(), self.info(), self.features());
+        if of_this {
+            self.owed = Some(Owed { proof, earlier: true });
+        }
+        of_this
     }
 
     /// Compare what was left open ([`SparkError::Unproven`]). An error while
     /// the keyboard is on another profile than the proof's. After one that
-    /// says what came of it ([`SparkError::MagneticByOthers`] or
-    /// [`SparkError::MagneticChanged`]) the proof has done its work.
+    /// says what came of it ([`SparkError::MagneticByOthers`],
+    /// [`SparkError::MagneticUnclear`] or [`SparkError::MagneticChanged`]) the
+    /// proof has done its work.
     pub fn prove(&mut self) -> Result<()> {
-        let Some(proof) = self.owed.clone() else { return Ok(()) };
+        let Some(Owed { proof, earlier }) = &self.owed else { return Ok(()) };
+        let (proof, earlier) = (proof.clone(), *earlier);
         let now = self.profile_now()?;
         if now != proof.profile {
             return Err(SparkError::OtherProfile { now, wanted: proof.profile });
         }
         let others = self.watch().magnetic;
-        let result = self.compare(&proof, others);
-        if matches!(result, Ok(()) | Err(SparkError::MagneticChanged(_) | SparkError::MagneticByOthers(_))) {
-            self.owed = None;
+        let differ = match self.differs(&proof, others) {
+            Err(SparkError::MagneticByOthers(cells)) => {
+                self.owed = None;
+                return Err(SparkError::MagneticByOthers(cells));
+            }
+            other => other?,
+        };
+        self.owed = None;
+        if differ.is_empty() {
+            Ok(())
+        } else if earlier {
+            Err(SparkError::MagneticUnclear(differ))
+        } else {
+            self.locked = true;
+            Err(SparkError::MagneticChanged(differ))
         }
-        result
     }
 
     /// The magnetic settings of all cells, all of them of `tie`'s profile.
-    fn own_now(&mut self, tie: Tie) -> Result<Vec<KeyRecord>> {
+    fn own_now(&mut self, tie: Tie, keys: &[u8]) -> Result<Vec<KeyRecord>> {
         let cells: Vec<u8> = (0..CELLS as u8).collect();
-        self.steady(tie, |kb| kb.read_own(&cells))
+        self.within(&Arc::default(), OWN_TIME, |kb| kb.steady(tie, |kb| kb.read_own(&cells, keys)))
     }
 
-    /// `others`: how often another program had written such a setting when
-    /// the proof was taken.
     fn compare(&mut self, proof: &Proof, others: u32) -> Result<()> {
-        let tie = Tie(proof.profile);
-        let after = self.own_now(tie)?;
-        let differ = magnetic_changes(&proof.own, &after);
+        let differ = self.differs(proof, others)?;
         if differ.is_empty() {
             return Ok(());
-        }
-        // Once more, in case it was the reading.
-        let again = self.steady(tie, |kb| kb.read_own(&differ))?;
-        let before: Vec<KeyRecord> = proof.own.iter().filter(|k| differ.contains(&k.cell)).cloned().collect();
-        let silent = before.iter().any(|b| !again.iter().any(|k| k.cell == b.cell && b.told_again(k)));
-        if silent {
-            // It told them before the save: no comparison, and no difference.
-            return Err(SparkError::NotSane(vec![Reason::NoMagnetic]));
-        }
-        let differ = magnetic_changes(&before, &again);
-        if differ.is_empty() {
-            return Ok(());
-        }
-        if self.watch().magnetic != others {
-            return Err(SparkError::MagneticByOthers(differ));
         }
         self.locked = true;
         Err(SparkError::MagneticChanged(differ))
+    }
+
+    /// The cells whose magnetic settings are not the proof's any more.
+    /// `others`: how often another program had written such a setting when it
+    /// was taken; if one has since, that is [`SparkError::MagneticByOthers`].
+    fn differs(&mut self, proof: &Proof, others: u32) -> Result<Vec<u8>> {
+        let tie = Tie { profile: proof.profile, system: None };
+        let after = self.own_now(tie, &proof.keys)?;
+        let differ = magnetic_changes(&proof.own, &after);
+        if differ.is_empty() {
+            return Ok(differ);
+        }
+        // Once more, in case it was the reading.
+        let again = self.steady(tie, |kb| kb.read_own(&differ, &proof.keys))?;
+        let before: Vec<KeyRecord> = proof.own.iter().filter(|k| differ.contains(&k.cell)).cloned().collect();
+        // A key that told them before the save and is silent now: that is no
+        // comparison, and no difference.
+        let keys = before.iter().filter(|b| proof.keys.contains(&b.cell));
+        if keys.clone().any(|b| !again.iter().any(|k| k.cell == b.cell && b.told_again(k))) {
+            return Err(SparkError::NotSane(vec![Reason::NoMagnetic]));
+        }
+        // A cell without a key counts only if it told something both times.
+        let told = |own: &[KeyRecord], cell| own.iter().any(|k| k.cell == cell && !k.magnetic.0.is_empty());
+        let mut differ = magnetic_changes(&before, &again);
+        differ.retain(|&cell| proof.keys.contains(&cell) || (told(&before, cell) && told(&again, cell)));
+        if !differ.is_empty() && self.watch().magnetic != others {
+            return Err(SparkError::MagneticByOthers(differ));
+        }
+        Ok(differ)
     }
 }
 
 /// Note the first error of something done in parts. `all`: go on with the
 /// rest, unless nothing more can or may be done.
-fn keep(first: &mut Result<()>, now: Result<()>, all: bool) -> Result<()> {
+pub(super) fn keep(first: &mut Result<()>, now: Result<()>, all: bool) -> Result<()> {
     match now {
         Err(e) if !all || e.ends_a_save() => Err(e),
         Err(e) => {

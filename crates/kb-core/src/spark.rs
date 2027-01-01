@@ -22,8 +22,10 @@
 //!   times. A write never is: it goes out once, and what the keyboard holds
 //!   afterwards is read back ([`lights`]).
 //! * Before anything is written, everything is read ([`Spark::read_all`]).
+//!   Then the lights ([`lights`]) and keys of the base layer ([`keys`]).
 
 mod channel;
+pub mod keys;
 pub mod lights;
 #[cfg(any(test, feature = "sim"))]
 pub mod sim;
@@ -35,6 +37,7 @@ pub use channel::{could_be, is_command_shape, COMMAND_USAGE, COMMAND_USAGE_PAGE,
 pub use kb_protocol::spark::guard::{Known, Stop};
 pub use kb_protocol::spark::info::{DeviceInfo, Features, Kind, Version};
 pub use kb_protocol::spark::Read;
+pub use keys::Kept;
 pub use lights::{Light, Proof};
 pub use snapshot::{check, check_drawing, magnetic_changes, KeyRecord, Reason, SparkSnapshot};
 
@@ -93,6 +96,11 @@ pub enum SparkError {
     OtherProfile { now: u8, wanted: u8 },
     #[error("the backup is another keyboard's")]
     OtherKeyboard,
+    /// The keys to be written are the other system's set.
+    #[error("the keyboard is switched to the other system (Windows or Mac)")]
+    OtherSystem,
+    #[error("the key in cell {cell} is left alone: {why}")]
+    KeptKey { cell: u8, why: Kept },
     /// Keys behave differently after a write of something else. Nothing is
     /// ever written to this keyboard again.
     #[error("the magnetic settings of {} keys changed after a write; nothing more is written", .0.len())]
@@ -100,6 +108,12 @@ pub enum SparkError {
     /// The same, and another program had written such a setting meanwhile.
     #[error("another program changed the magnetic settings of {} keys during the save", .0.len())]
     MagneticByOthers(Vec<u8>),
+    /// On a later connection than a save that broke off, keys behave
+    /// differently than before it. That can have been the save, the owner in
+    /// AJAZZ's program meanwhile, or another keyboard of the same kind: no
+    /// reason to lock one for good, and nothing left to compare.
+    #[error("the magnetic settings of {} keys are not what they were before a save that broke off", .0.len())]
+    MagneticUnclear(Vec<u8>),
     /// A save went out, and whether the magnetic settings stayed as they were
     /// could not be looked at. Nothing more is written before that
     /// ([`Spark::prove`]).
@@ -163,7 +177,8 @@ pub struct Watch {
     /// Answers to another program's writes: something on the keyboard is not
     /// what it was.
     pub changes: u32,
-    /// Of those, the ones to a magnetic setting or an advanced key.
+    /// Of those, the ones to a magnetic setting, an advanced key, a factory
+    /// reset or a calibration.
     pub magnetic: u32,
     /// Answers to questions this app didn't ask: another program is talking
     /// to the keyboard.
@@ -177,7 +192,14 @@ struct Line {
     last: Option<Read>,
     /// The active profile, as last told.
     profile: Option<u8>,
+    /// When asking has to be over ([`open_to_ask`]).
+    until: Option<Instant>,
+    /// [`Spark::strays`].
+    strays: Vec<Vec<u8>>,
 }
+
+/// So many of [`Spark::strays`] are kept.
+const STRAYS: usize = 8;
 
 impl Line {
     fn note(&mut self, report: &[u8]) {
@@ -194,12 +216,18 @@ impl Line {
             Some(_) => self.watch.notices += 1,
             None if changes_something(report) => {
                 self.watch.changes += 1;
-                self.watch.magnetic += u32::from(matches!(report, [0x04 | 0x06, ..]));
+                // A factory reset and a calibration change them too.
+                let magnetic = matches!(report, [0x04 | 0x06, ..] | [0x02, 0x01 | 0x06, ..]);
+                self.watch.magnetic += u32::from(magnetic);
             }
             None => self.watch.foreign += 1,
         }
         // The head names the command; what follows could be a person's text.
-        tracing::debug!(head = ?report.get(..4), "a report that is not the awaited reply");
+        let head = &report[..report.len().min(4)];
+        tracing::debug!(?head, "a report that is not the awaited reply");
+        if self.strays.len() < STRAYS {
+            self.strays.push(head.to_vec());
+        }
     }
 
     /// The keyboard or another program said which profile is on.
@@ -256,11 +284,18 @@ fn ask(port: &mut dyn SparkPort, known: Known, read: Read, line: &mut Line) -> R
     drain(port, line)?;
     line.last = Some(read);
     for attempt in 0..ATTEMPTS {
+        let mut wait = port.wait();
+        if let Some(until) = line.until {
+            wait = wait.min(until.saturating_duration_since(Instant::now()));
+            if wait.is_zero() {
+                return Err(SparkError::TooSlow);
+            }
+        }
         let written = port.write(&wire)?;
         if written != wire.len() {
             return Err(SparkError::ShortWrite { written, expected: wire.len() });
         }
-        let until = Instant::now() + port.wait();
+        let until = Instant::now() + wait;
         loop {
             let Some(r) = receive(port, until.saturating_duration_since(Instant::now()))? else { break };
             if frame::echoes(&request, &r) {
@@ -300,12 +335,20 @@ pub struct Spark {
     /// Nothing is written to this keyboard any more.
     locked: bool,
     /// What has to be compared before anything else is written.
-    owed: Option<Proof>,
+    owed: Option<Owed>,
     /// Packets that changed something, or may have.
     sent: u32,
     /// While everything is being read: somebody may wait for it, and until
     /// when it may take.
     reading: Option<(Arc<Reading>, Instant)>,
+}
+
+/// A comparison that is still open.
+#[derive(Debug)]
+struct Owed {
+    proof: Proof,
+    /// The save it belongs to was on an earlier connection.
+    earlier: bool,
 }
 
 /// A full read somebody waits for: how far it is, and a way to stop it.
@@ -333,6 +376,8 @@ pub const QUESTIONS: u32 = 380;
 /// The longest a full read may take. A keyboard that answers at all is done
 /// in a few seconds.
 pub const READ_TIME: Duration = Duration::from_secs(60);
+/// The same for the magnetic settings alone, before and after a save.
+pub const OWN_TIME: Duration = Duration::from_secs(30);
 
 impl std::fmt::Debug for Spark {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -347,22 +392,46 @@ impl std::fmt::Debug for Spark {
 /// another maker's keyboard (K0). A mouse or a keyboard in its bootloader is
 /// asked nothing after `01 02` ([`SparkError::Stopped`]).
 pub fn open(hid: &Hid, iface: &HidInterface, all: &[HidInterface]) -> Result<Spark> {
-    introduce(Box::new(channel::open_channel(hid, iface, all)?))
+    introduce(Box::new(channel::open_channel(hid, iface, all)?), None).map_err(|unmet| unmet.why)
+}
+
+/// [`open`] for somebody who only wants to hear what the device is: all
+/// questions of this connection together take no longer than `limit`
+/// ([`SparkError::TooSlow`]), and one that is not taken still hands over what
+/// it said.
+pub fn open_to_ask(
+    hid: &Hid,
+    iface: &HidInterface,
+    all: &[HidInterface],
+    limit: Duration,
+) -> std::result::Result<Spark, Unmet> {
+    introduce(Box::new(channel::open_channel(hid, iface, all)?), Some(limit))
+}
+
+/// A device that was not taken as a keyboard, and what it had said by then.
+#[derive(Debug)]
+pub struct Unmet {
+    pub why: SparkError,
+    /// As [`Spark::replies`]: whole, without the serial number.
+    pub replies: Vec<Vec<u8>>,
+    /// As [`Spark::strays`].
+    pub strays: Vec<Vec<u8>>,
+}
+
+impl From<SparkError> for Unmet {
+    fn from(why: SparkError) -> Self {
+        Self { why, replies: Vec::new(), strays: Vec::new() }
+    }
 }
 
 /// Ask the device who it is, and take it only as a keyboard that runs.
-fn introduce(mut port: Box<dyn SparkPort + Send>) -> Result<Spark> {
-    let mut line = Line::default();
+fn introduce(mut port: Box<dyn SparkPort + Send>, limit: Option<Duration>) -> std::result::Result<Spark, Unmet> {
+    let mut line = Line { until: limit.map(|l| Instant::now() + l), ..Line::default() };
     let mut replies = Vec::with_capacity(3);
-    let mut first = |read: Read| -> Result<Vec<u8>> {
-        let reply = ask(&mut *port, Known::NOTHING, read, &mut line)?;
-        replies.push(reply.clone());
-        Ok(reply)
+    let (known, protocol, info, features) = match meet(&mut *port, &mut line, &mut replies) {
+        Ok(met) => met,
+        Err(why) => return Err(Unmet { why, replies, strays: line.strays }),
     };
-    let protocol = Version::parse(&first(Read::Protocol)?)?;
-    let info = DeviceInfo::parse(&first(Read::Info)?)?;
-    let known = Known::keyboard(protocol, &info)?;
-    let features = Features::parse(&first(Read::Features)?)?;
     Ok(Spark {
         port,
         known,
@@ -376,6 +445,24 @@ fn introduce(mut port: Box<dyn SparkPort + Send>) -> Result<Spark> {
         sent: 0,
         reading: None,
     })
+}
+
+/// The first three questions; `replies` gets each answer as it comes.
+fn meet(
+    port: &mut dyn SparkPort,
+    line: &mut Line,
+    replies: &mut Vec<Vec<u8>>,
+) -> Result<(Known, Version, DeviceInfo, Features)> {
+    let mut first = |read: Read| -> Result<Vec<u8>> {
+        let reply = ask(port, Known::NOTHING, read, line)?;
+        replies.push(reply.clone());
+        Ok(reply)
+    };
+    let protocol = Version::parse(&first(Read::Protocol)?)?;
+    let info = DeviceInfo::parse(&first(Read::Info)?)?;
+    let known = Known::keyboard(protocol, &info)?;
+    let features = Features::parse(&first(Read::Features)?)?;
+    Ok((known, protocol, info, features))
 }
 
 /// What a keyboard says about itself, for the drawing and for a report: up
@@ -428,6 +515,13 @@ impl Spark {
         self.line.watch
     }
 
+    /// The first bytes of the first reports that were not the awaited reply
+    /// ([`Self::watch`] counts them all): what they are about, and nothing a
+    /// person wrote.
+    pub fn strays(&self) -> &[Vec<u8>] {
+        &self.line.strays
+    }
+
     /// Whether this keyboard can be asked `read`: its protocol knows it, and
     /// it said that it has the area, profile or macro.
     pub fn answers(&self, read: Read) -> bool {
@@ -439,6 +533,19 @@ impl Spark {
     /// those that came before the error. Nothing a person wrote is in them.
     pub fn replies(&self) -> &[Vec<u8>] {
         &self.replies
+    }
+
+    /// Do `read` and its questions within `time`, and tell `reading` of them.
+    fn within<T>(
+        &mut self,
+        reading: &Arc<Reading>,
+        time: Duration,
+        read: impl FnOnce(&mut Self) -> Result<T>,
+    ) -> Result<T> {
+        self.reading = Some((reading.clone(), Instant::now() + time));
+        let result = read(self);
+        self.reading = None;
+        result
     }
 
     /// Ask one question; the whole reply.
