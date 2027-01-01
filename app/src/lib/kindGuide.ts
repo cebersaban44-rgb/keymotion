@@ -20,10 +20,13 @@ import type { GuideAnswer } from "../bindings/GuideAnswer";
 import type { GuideLight } from "../bindings/GuideLight";
 import type { KeyActionInfo } from "../bindings/KeyActionInfo";
 import type { KeyboardInfo } from "../bindings/KeyboardInfo";
+import type { LightSeen } from "../bindings/LightSeen";
 import type { UnlockStep } from "../bindings/UnlockStep";
 import { focusWhenFree } from "./focus";
-import { guideStep, guideStop, trialAnswer, trialTry } from "./ipc";
+import { guideLightAnswer, guideStep, guideStop, trialAnswer, trialTry } from "./ipc";
 import {
+  LOOK_ASKS,
+  LOOK_TRIAL,
   STOPS_MAX,
   afterCable,
   allPressed,
@@ -33,6 +36,7 @@ import {
   followKind,
   freshKind,
   halfway,
+  isLook,
   isWay,
   kindInvites,
   kindMarked,
@@ -44,6 +48,7 @@ import {
   withKindStop,
   type KindButton,
   type MacroOff,
+  type KindLook,
   type KindProgress,
   type KindResult,
   type KindScreen,
@@ -109,7 +114,7 @@ interface KindStore {
   closed: "done" | "cut" | "undone" | "later" | "away" | "macro" | null;
 }
 
-const NOTHING: KindShown = { pressed: 0, light: null, noted: null, replugged: false };
+const NOTHING: KindShown = { pressed: 0, light: null, noted: null, replugged: false, look: null };
 
 export const useKindGuide = create<KindStore>(() => ({
   book: load(),
@@ -266,7 +271,7 @@ const only = (b: KindButton): GuideAction[] => b.map((name) => ({ do: name }));
 /** The next button of the step shown was pressed. */
 export async function pressKind(): Promise<void> {
   const p = currentKind(get());
-  if (!p || p.at === "read" || p.at === "done") return;
+  if (!p || p.at === "read" || p.at === "done" || isLook(p.at)) return;
   const { at } = p;
   if (asksApart(at, p) && !p.agreed) return;
   const button = buttonsOf(at, p)[get().shown.pressed];
@@ -391,17 +396,52 @@ async function endKind(key: string): Promise<boolean> {
   }
 }
 
+/** The keys light up for a look at what the light does afterwards. */
+export async function startLook(at: KindLook): Promise<void> {
+  set((s) => ({ shown: { ...s.shown, look: "lit" } }));
+  const answer = await ask([{ do: LOOK_ASKS[at] }]);
+  const { shown, busy, here } = get();
+  // Out while they were lit is what the second one waits for: the cable itself
+  // says so (`useKindGuideFollow`).
+  if (shown.look !== "lit" || busy || !here) return;
+  const unplugged = !answer && at === "kept" && !get().notNow && !get().error && !get().stopped;
+  if (!unplugged) set((s) => ({ shown: { ...s.shown, look: !answer ? null : at === "kept" ? "again" : "ask" } }));
+}
+
+/** What its owner saw; the light from before goes back after it. */
+export async function answerLook(at: KindLook, seen: LightSeen): Promise<void> {
+  const { key, busy } = get();
+  if (!key || busy) return;
+  const mine = ++turn;
+  set({ busy: LOOK_ASKS[at], error: null, notNow: false });
+  try {
+    const answer = await guideLightAnswer(key, LOOK_TRIAL[at], seen);
+    if (mine !== turn) return;
+    if (answer.state === "done") updateKind((p) => ({ ...p, looks: { ...p.looks, [at]: seen } }));
+    else refused(answer);
+    set((s) => ({ shown: { ...s.shown, look: null } }));
+  } catch (error) {
+    if (mine === turn) set({ error });
+  } finally {
+    if (mine === turn) set({ busy: null });
+  }
+}
+
 /** "Stop now" while the live lights show: the button's own answer comes. */
 export function stopShow() {
   const { key } = get();
   if (key) void endKind(key);
 }
 
+/** A look at the live light isn't over: the light from before is still to go
+ *  back, also while the cable is out. */
+const looking = (p: KindProgress, shown: KindShown) => isLook(p.at) && shown.look !== null && shown.look !== "again";
+
 /** Something of the guide's is, or may be, on the keyboard. */
 function changed(): boolean {
   const { shown, busy } = get();
   const p = currentKind(get());
-  return !!p && (halfway(p, shown.pressed) || (isWay(p.at) && busy !== null));
+  return !!p && (looking(p, shown) || halfway(p, shown.pressed) || (isWay(p.at) && busy !== null));
 }
 
 // ------------------------------------------------------------- the screens
@@ -409,8 +449,9 @@ function changed(): boolean {
 /** Show `to`; what the one before left on the keyboard goes back first. A
  *  step behind the light step waits until its owner has told the light. */
 export async function showKind(to: KindScreen): Promise<void> {
-  const { key, here } = get();
-  if (key && here && changed() && !(await endKind(key))) return;
+  const { key, here, shown } = get();
+  const from = currentKind(get());
+  if (key && changed() && (here || (from && looking(from, shown))) && !(await endKind(key))) return;
   turn++;
   const p = currentKind(get());
   const light = !!p && !(to === "macros" && macroUnseen(key)) && asksForLight(p, to, get().told === key);
@@ -490,6 +531,9 @@ export function openKindGuide(kb: KeyboardInfo, way?: UnlockStep) {
 export async function closeKindGuide(cut: boolean): Promise<void> {
   const { key, here, stopped } = get();
   const inStep = changed();
+  const p = currentKind(get());
+  // The question is gone with the panel; the light goes back once it can.
+  if (key && !here && p && looking(p, get().shown)) void endKind(key);
   const undone = !cut || !key || !here || !!stopped || !inStep || (await endKind(key));
   if (!undone && get().stopped) return;
   turn++;
@@ -546,7 +590,10 @@ export function useKindGuideFollow() {
       // change back when the keyboard is there.
       const cut = changed();
       // Off the cable its light may be changed, over the radio too.
-      const own = currentKind(before)?.at === "cable";
+      const at = currentKind(before)?.at;
+      // Also what the second look waits for.
+      const look = at === "kept" && (before.shown.look === "lit" || before.shown.look === "ask");
+      const own = at === "cable" || look;
       set((s) => ({
         here,
         told: own ? s.told : null,
@@ -554,14 +601,19 @@ export function useKindGuideFollow() {
         busy: null,
         error: null,
         notNow: false,
-        interrupted: cut ? "cable" : s.interrupted,
-        shown: { ...s.shown, pressed: 0, replugged: false },
+        interrupted: cut && !look ? "cable" : s.interrupted,
+        shown: { ...s.shown, pressed: 0, replugged: false, look: look ? "out" : null },
       }));
       return;
     }
     set({ here });
     const p = currentKind(before);
     if (!p) return;
+    if (p.at === "kept" && get().shown.look === "out") {
+      // Nothing is sent to it before its owner has answered.
+      set((s) => ({ shown: { ...s.shown, look: "ask" } }));
+      return;
+    }
     if (p.at !== "cable") {
       if (!(p.at === "macros" && macroUnseen(before.key)) && asksForLight(p, p.at, before.told === before.key)) void showKind(p.at);
       return;
@@ -576,7 +628,7 @@ export function useKindGuideFollow() {
     if (seen || !key || !changed()) return;
     // What the step changed goes back now, and the step starts over.
     const mine = ++turn;
-    set({ busy: null, error: null, notNow: false, interrupted: "waits", shown: { ...shown, pressed: 0 } });
+    set({ busy: null, error: null, notNow: false, interrupted: "waits", shown: { ...shown, pressed: 0, look: null } });
     void endKind(key).then((back) => {
       if (back && mine === turn) set({ interrupted: "window" });
     });
@@ -590,7 +642,8 @@ export function useKindGuideFollow() {
     const p = currentKind(s);
     return !!p && isWay(p.at) && allPressed(p, p.at, s.shown.pressed) && !p.results[p.at];
   });
-  const step = here && (seen || asking) && at && isWay(at) ? at : null;
+  const way = at && (isWay(at) ? at : isLook(at) ? "live" : null);
+  const step = here && way && (seen || asking) ? way : null;
   useEffect(() => {
     if (!key || !there) return;
     opening = trialTry(key, step).catch((e) => console.error("guide step not opened", e));
