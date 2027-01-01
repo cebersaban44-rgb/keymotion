@@ -491,9 +491,9 @@ No keyboard has been written this way yet, so the settings open only in the test
 
 Keymotion reads the table and keeps it in the keyboard's backup as it is, without reading a meaning into it. It is never written: `27`, which would, isn't on the guard's list, and a restore leaves the table alone.
 
-The table is also read right before and after every save of keys or macros. It should never change with one. If it does, the log and the support report name the slots; the save stands. On nqble's HE80 all 1,024 bytes stayed the same after a key, a macro and both of them undone.
+The table is also read right before and after the first save of each layer and of the macros on a connection. It should never change with one. If it does, the log and the support report name the slots; the save stands. On nqble's HE80 all 1,024 bytes stayed the same after a key, a macro and both of them undone.
 
-Nobody has seen most of the listed keyboards answer `17`, so silence closes nothing. The keyboard gets one try per connection, 300 ms for each packet. If a packet is missing, Keymotion does without the table until the next connection.
+Nobody has seen most of the listed keyboards answer `17`, so silence closes nothing. The keyboard gets one try per connection: 300 ms for each packet, a second for the whole table. If a packet is missing, or the table is nothing but `00` or `FF` (firmware 769 sends back a command it doesn't know), Keymotion does without it until the next connection. Right after the table the keyboard has to answer `10`. If it doesn't, or the connection breaks, that model on that firmware isn't asked again until the next version of Keymotion (`aa-levels.json`): otherwise it would stop at every connection and never open.
 
 ### Battery on the cable
 

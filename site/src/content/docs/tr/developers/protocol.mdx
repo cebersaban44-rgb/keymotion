@@ -491,9 +491,9 @@ Henüz hiçbir klavyeye böyle yazılmadı; bu yüzden ayarlar yalnızca deneme 
 
 Keymotion tabloyu okur ve olduğu gibi, içinde bir anlam aramadan klavyenin yedeğinde tutar. Tablo hiçbir zaman yazılmaz: bunu yapacak olan `27`, bekçinin izin listesinde yoktur; geri yükleme de tabloya dokunmaz.
 
-Tablo ayrıca her tuş ya da makro kaydından hemen önce ve sonra okunur. Kayıtla değişmemesi gerekir. Değişirse günlük ve destek raporu hangi yuvaların değiştiğini söyler; kayıt geçerli kalır. nqble'ın HE80'inde bir tuş, bir makro ve ikisinin geri alınmasından sonra 1.024 baytın hepsi aynıydı.
+Tablo ayrıca her bağlantıda, her katmanın ve makroların ilk kaydından hemen önce ve sonra okunur. Kayıtla değişmemesi gerekir. Değişirse günlük ve destek raporu hangi yuvaların değiştiğini söyler; kayıt geçerli kalır. nqble'ın HE80'inde bir tuş, bir makro ve ikisinin geri alınmasından sonra 1.024 baytın hepsi aynıydı.
 
-Listedeki klavyelerin çoğunun `17`'ye cevap verdiğini kimse görmedi; bu yüzden cevapsızlık hiçbir şeyi kapatmaz. Klavyeye her bağlantıda bir kez sorulur, her pakete 300 ms tanınır. Bir paket eksik kalırsa Keymotion bir sonraki bağlantıya kadar tablosuz devam eder.
+Listedeki klavyelerin çoğunun `17`'ye cevap verdiğini kimse görmedi; bu yüzden cevapsızlık hiçbir şeyi kapatmaz. Klavyeye her bağlantıda bir kez sorulur: her pakete 300 ms, tablonun tamamına bir saniye tanınır. Bir paket eksik kalırsa ya da tablo baştan sona `00` veya `FF` ise (769 yazılımı tanımadığı komutu geri gönderir) Keymotion bir sonraki bağlantıya kadar tablosuz devam eder. Tablonun hemen ardından klavyenin `10`'a cevap vermesi gerekir. Vermezse ya da bağlantı koparsa o modele, o klavye yazılımıyla, Keymotion'ın bir sonraki sürümüne kadar bir daha sorulmaz (`aa-levels.json`); yoksa klavye her bağlantıda durur ve hiç açılmazdı.
 
 ### Kabloda pil
 

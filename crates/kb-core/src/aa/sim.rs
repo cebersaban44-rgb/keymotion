@@ -88,8 +88,11 @@ pub struct Faults {
     /// Writes of this command are echoed but not done.
     pub ignore_writes: Option<u8>,
     /// Every write of this command also changes what this slot's magnetic
-    /// switch is set to: what must never happen.
-    pub magnetic_slip: Option<(u8, u8)>,
+    /// switch is set to (`None`: erases that of all of them): what must never
+    /// happen.
+    pub magnetic_slip: Option<(u8, Option<u8>)>,
+    /// Every answer to this read command takes so long.
+    pub slow: Option<(u8, Duration)>,
     /// An options write this soon after a keymap write is echoed but not
     /// done (as another project saw on 769).
     pub options_after_keys: Option<Duration>,
@@ -638,6 +641,9 @@ impl SimState {
         if self.faults.unanswered.iter().any(|&(silent, from)| silent == c && addr >= usize::from(from)) {
             return None;
         }
+        if let Some((_, time)) = self.faults.slow.filter(|s| s.0 == c) {
+            std::thread::sleep(time);
+        }
         let data = req[frame::HEADER_LEN..frame::HEADER_LEN + len].to_vec();
         let mut reply = req.to_vec();
         reply[0] = frame::REPLY;
@@ -712,7 +718,10 @@ impl SimState {
                 if let (Some((_, slot)), Some(table)) =
                     (self.faults.magnetic_slip.filter(|s| s.0 == c && addr == 0), self.magnetic.as_mut())
                 {
-                    table[usize::from(slot) * magnetic::ENTRY + 2] ^= 1;
+                    match slot {
+                        Some(slot) => table[usize::from(slot) * magnetic::ENTRY + 2] ^= 1,
+                        None => table.fill(0xFF),
+                    }
                 }
             }
             if c == cmd::SET_EFFECT {

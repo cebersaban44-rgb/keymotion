@@ -4193,6 +4193,14 @@ fn saves_as_measured(k: &mut AaKeyboard<SimPort>) {
     k.apply_keymap(Layer::Base, [(A, KeyAction::Default)]).unwrap();
 }
 
+/// How often `17` went out.
+fn magnetic_asked(sim: &Sim) -> usize {
+    sim.state().sent(cmd::MAGNETIC).len()
+}
+
+/// The packets of one look at the table.
+const TABLE: usize = 19;
+
 #[test]
 fn magnetic_settings_are_kept_in_the_backup_and_never_written() {
     let sim = Sim::he80();
@@ -4203,22 +4211,32 @@ fn magnetic_settings_are_kept_in_the_backup_and_never_written() {
     assert_eq!(backup.magnetic.0.len(), magnetic::LEN);
     assert_eq!((entry(103), entry(127)), (vec![0, 0, 0x0A, 0, 0x0A, 0, 0x0A, 0], vec![0, 0, 0x78, 0, 0, 0, 0, 0]));
     assert_eq!(backup.magnetic.0.chunks(8).filter(|e| e[2] == 0x0A).count(), 82, "its keys");
-    assert_eq!(sim.state().sent(cmd::MAGNETIC).len(), 19, "1,024 bytes, once");
+    assert_eq!(magnetic_asked(&sim), TABLE, "1,024 bytes, once");
     // The same through the file.
     let text = serde_json::to_string(&backup).unwrap();
     assert_eq!(serde_json::from_str::<AaSnapshot>(&text).unwrap(), backup);
 
-    saves_as_measured(&mut k);
-    assert_eq!(k.magnetic_watch(), &MagneticWatch { compared: 4, changed: vec![] });
+    // Around the first save of each table, and never again on this channel.
+    for _ in 0..3 {
+        saves_as_measured(&mut k);
+        assert_eq!(magnetic_asked(&sim), TABLE + 2 * 2 * TABLE);
+    }
+    let same = MagneticWatch { state: MagneticState::Given, compared: vec!["base layer", "macros"], changed: vec![] };
+    assert_eq!(k.magnetic_watch(), &same);
 
     // Set otherwise in the maker's own page since: a restore leaves that.
     sim.state().magnetic.as_mut().unwrap()[103 * magnetic::ENTRY + 2] = 0x78;
     let other = sim.state().magnetic.clone().unwrap();
     k.apply_keymap(Layer::Base, [(A, KeyAction::key(0x05))]).unwrap();
-    assert!(k.magnetic_watch().changed.is_empty(), "changed before the save, not by it");
-    assert_eq!(k.snapshot().unwrap().magnetic.0, other);
     k.restore(&backup, Some(PINK)).unwrap();
     assert_eq!(sim.state().magnetic.as_ref().unwrap(), &other);
+    assert_eq!(k.read_all().unwrap().magnetic.0, other);
+    // On the next connection, before its first save: no change by that.
+    let mut k = he80(&sim);
+    k.read_all().unwrap();
+    sim.state().magnetic.as_mut().unwrap()[2] = 0x14;
+    saves_as_measured(&mut k);
+    assert_eq!(k.magnetic_watch(), &same);
     assert!(sim.state().packets.iter().all(|p| ![0x27, 0x28].contains(&p[2])));
 }
 
@@ -4238,42 +4256,66 @@ fn a_keyboard_without_magnetic_switches_is_not_asked_and_its_backup_says_nothing
 }
 
 #[test]
-fn magnetic_settings_left_unanswered_close_nothing_and_cost_one_try() {
-    // Silent, or broken off part-way (a table of 126 entries, say).
-    for (from, asked) in [(0u16, 1usize), (1008, 19)] {
+fn magnetic_settings_not_given_close_nothing_and_cost_one_try() {
+    use MagneticState::{Blank, Silent};
+    type Keyboard = fn(&mut SimState);
+    // Silent, broken off part-way (a table of 126 entries, say), too slow for
+    // the whole table though not for a packet, sent back as it was asked for
+    // (firmware 769 does that with what it doesn't know), and erased.
+    let keyboards: [(&str, Keyboard, usize, MagneticState); 5] = [
+        ("silent", |s| s.faults.unanswered.push((cmd::MAGNETIC, 0)), 1, Silent),
+        ("short", |s| s.faults.unanswered.push((cmd::MAGNETIC, 1008)), TABLE, Silent),
+        ("slow", |s| s.faults.slow = Some((cmd::MAGNETIC, Duration::from_millis(120))), 9, Silent),
+        ("an echo", |s| s.magnetic.as_mut().unwrap().fill(0), TABLE, Blank),
+        ("erased", |s| s.magnetic.as_mut().unwrap().fill(0xFF), TABLE, Blank),
+    ];
+    for (name, set, asked, state) in keyboards {
         let sim = Sim::he80();
-        sim.state().faults.unanswered.push((cmd::MAGNETIC, from));
+        set(&mut sim.state());
         let mut k = he80(&sim);
+        let since = Instant::now();
         let snap = k.read_all().unwrap();
-        assert!(k.is_sane(), "{from}: {:?}", k.sanity_reasons());
-        assert!(snap.magnetic.is_empty());
+        assert!(since.elapsed() < Duration::from_secs(3), "{name}: {:?}", since.elapsed());
+        assert!(k.is_sane(), "{name}: {:?}", k.sanity_reasons());
+        assert!(snap.magnetic.is_empty(), "{name}");
         saves_as_measured(&mut k);
         k.restore(&snap, Some(PINK)).unwrap();
         k.read_all().unwrap();
-        assert!(k.is_sane(), "{from}: {:?}", k.sanity_reasons());
-        assert_eq!(sim.state().sent(cmd::MAGNETIC).len(), asked, "{from}: not asked again");
-        assert_eq!(k.magnetic_watch(), &MagneticWatch::default());
+        assert!(k.is_sane(), "{name}: {:?}", k.sanity_reasons());
+        let n = magnetic_asked(&sim);
+        assert!(n == asked || name == "slow" && (1..=asked).contains(&n), "{name}: asked {n} times");
+        assert_eq!(k.magnetic_watch(), &MagneticWatch { state, ..Default::default() }, "{name}");
         // On the next connection it gets another try.
-        sim.state().faults.unanswered.pop();
-        assert_eq!(he80(&sim).read_all().unwrap().magnetic.0.len(), magnetic::LEN);
+        {
+            let mut s = sim.state();
+            s.faults = Faults { unanswered: vec![(cmd::DEFAULT_FN, 0)], ..Faults::default() };
+            s.magnetic = Sim::he80().state().magnetic.clone();
+        }
+        assert_eq!(he80(&sim).read_all().unwrap().magnetic.0.len(), magnetic::LEN, "{name}");
     }
 }
 
 #[test]
 fn magnetic_settings_that_change_with_a_save_are_told_and_the_save_stands() {
-    let sim = Sim::he80();
-    let mut k = he80(&sim);
-    k.read_all().unwrap();
-    for (c, what, slot) in [(cmd::SET_KEYMAP, "keymap", 49u8), (cmd::SET_MACROS, "macros", 103)] {
-        sim.state().faults.magnetic_slip = Some((c, slot));
-        saves_as_measured(&mut k);
-        let (said, slots) = k.magnetic_watch().changed.last().unwrap();
-        assert_eq!((*said, slots.as_slice()), (what, &[slot][..]));
-        assert!(k.is_sane(), "{:?}", k.sanity_reasons());
+    type Save = fn(&mut AaKeyboard<SimPort>) -> Result<()>;
+    let saves: [(&str, u8, Save); 3] = [
+        ("base layer", cmd::SET_KEYMAP, |k| k.apply_keymap(Layer::Base, [(A, KeyAction::key(0x05))])),
+        ("Fn layer", cmd::SET_FN_KEYMAP, |k| k.apply_keymap(Layer::Fn, [(A, KeyAction::key(0x05))])),
+        ("macros", cmd::SET_MACROS, |k| k.write_macros(&[])),
+    ];
+    for (what, c, save) in saves {
+        for (slip, slots) in [(Some(49), vec![49]), (None, (0..128).collect::<Vec<u8>>())] {
+            let sim = Sim::he80();
+            sim.state().faults = Faults { magnetic_slip: Some((c, slip)), ..Faults::default() };
+            let mut k = he80(&sim);
+            k.read_all().unwrap();
+            save(&mut k).unwrap();
+            let told =
+                MagneticWatch { state: MagneticState::Given, compared: vec![what], changed: vec![(what, slots)] };
+            assert_eq!(k.magnetic_watch(), &told);
+            assert!(k.is_sane(), "{:?}", k.sanity_reasons());
+        }
     }
-    assert_eq!(k.magnetic_watch().compared, 8);
-    saves_as_measured(&mut k);
-    assert_eq!(k.magnetic_watch().changed.len(), MAGNETIC_CHANGES_KEPT);
 }
 
 #[test]
@@ -4294,20 +4336,51 @@ fn a_dead_channel_or_a_reset_among_the_magnetic_settings_is_what_it_is_anywhere(
     k.read_all().unwrap();
     k.apply_keymap(Layer::Base, [(A, KeyAction::key(0x05))]).unwrap();
     assert_eq!(slot(&sim.state().keymap, 49), [2, 0, 5, 0]);
-    assert_eq!(k.magnetic_watch(), &MagneticWatch::default());
+    assert!(k.magnetic_watch().compared.is_empty());
     // In the one before it: nothing was written yet, and nothing is.
     let (mut k, sim) = he80_with(|at, f| f.fail_write = Some(at), read + 11);
     k.read_all().unwrap();
     assert!(k.apply_keymap(Layer::Base, [(A, KeyAction::key(0x05))]).unwrap_err().needs_reopen());
-    assert_eq!((writes(&sim), sim.state().sent(cmd::MAGNETIC).len()), (0, 19));
-    // In the full read, as with every other part of it.
-    let (mut k, sim) = he80_with(|at, f| f.fail_write = Some(at), read);
-    assert!(k.read_all().unwrap_err().needs_reopen());
-    assert_eq!(writes(&sim), 0);
+    assert_eq!((writes(&sim), magnetic_asked(&sim)), (0, TABLE));
     // A reset closes the gate until everything is read again.
-    let (mut k, _sim) = he80_with(|at, f| f.reset_before = Some(at), read);
+    let (mut k, _sim) = he80_with(|at, f| f.reset_before = Some(at), read - 1);
     k.read_all().unwrap();
     assert!(!k.is_sane() && k.reset_while_reading());
     assert_eq!(k.read_all().unwrap().magnetic.0.len(), magnetic::LEN);
     assert!(k.is_sane(), "{:?}", k.sanity_reasons());
+}
+
+#[test]
+fn a_keyboard_that_stops_at_its_magnetic_settings_opens_without_them() {
+    let clean = Sim::he80();
+    he80(&clean).read_all().unwrap();
+    let read = clean.state().packets.len();
+    // The cable's end goes at the first packet of the table, at its last, or
+    // right after it; or nothing is answered any more, from the first or
+    // right after the whole table.
+    for (goes, at) in [(true, TABLE), (true, 1), (true, 0), (false, TABLE), (false, 0)] {
+        let sim = Sim::he80();
+        match goes {
+            true => sim.state().faults.fail_write = Some(read - at),
+            false => sim.state().faults.mute_from = Some(read - at),
+        }
+        let mut k = he80(&sim);
+        assert_eq!(k.read_all().unwrap_err().needs_reopen(), goes, "{goes} {at}");
+        assert_eq!(k.magnetic_watch().state, MagneticState::LeftOut, "{goes} {at}");
+        // Plugged in again, by a driver that was told.
+        sim.state().faults = Faults { unanswered: vec![(cmd::DEFAULT_FN, 0)], ..Faults::default() };
+        let asked = magnetic_asked(&sim);
+        let mut k = he80(&sim);
+        k.leave_magnetic_out();
+        assert!(k.read_all().unwrap().magnetic.is_empty());
+        assert!(k.is_sane(), "{:?}", k.sanity_reasons());
+        saves_as_measured(&mut k);
+        assert_eq!(magnetic_asked(&sim), asked, "{goes} {at}: not asked again");
+    }
+    // One that is silent from before that is another matter.
+    let sim = Sim::he80();
+    sim.state().faults.mute_from = Some(3);
+    let mut k = he80(&sim);
+    k.read_all().unwrap_err();
+    assert_eq!(k.magnetic_watch().state, MagneticState::NotAsked);
 }

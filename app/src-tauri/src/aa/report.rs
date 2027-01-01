@@ -14,7 +14,7 @@
 //!   addresses and how many blocks there are.
 
 use crate::diagnostics::{hex, hex_excerpt, number_ranges};
-use kb_core::aa::{AaEffect, AaSnapshot, MagneticWatch};
+use kb_core::aa::{AaEffect, AaSnapshot, MagneticState, MagneticWatch};
 use kb_protocol::aa::{cmd, effect, info, keymap, macros, magnetic, perkey};
 
 /// Bytes of a table that failed a check shown from its start...
@@ -251,24 +251,28 @@ pub fn section_lines(s: &AaSnapshot) -> Vec<String> {
 }
 
 /// What magnetic switches are set to: whether the keyboard gives it, and
-/// whether it stayed the same with every save of keys and macros.
+/// whether it stayed the same with the first save of each table.
 pub fn magnetic_line(s: &AaSnapshot, watch: &MagneticWatch) -> String {
-    let head = format!("magnetic settings {}", head(cmd::MAGNETIC, &s.magnetic.0, magnetic::LEN));
-    if s.magnetic.is_empty() {
-        return head;
+    let not_given = |why: &str| format!("magnetic settings (0x{:02X}): {why}", cmd::MAGNETIC);
+    match watch.state {
+        MagneticState::NotAsked => return not_given("not asked for yet"),
+        MagneticState::Silent => return not_given("not given, no whole answer"),
+        MagneticState::Blank => return not_given("not given, the answer is one value all through"),
+        MagneticState::LeftOut => return not_given("not asked for, the keyboard stopped at that before"),
+        MagneticState::Given => {}
     }
-    let saves = match watch.compared {
-        0 => "no save of keys or macros compared yet".to_string(),
-        n if watch.changed.is_empty() => format!("the same after every save of keys or macros so far ({n})"),
-        n => {
-            let changed = watch.changed.iter().map(|(what, slots)| {
+    let saves = match (watch.compared.as_slice(), watch.changed.as_slice()) {
+        ([], _) => "no save compared yet".to_string(),
+        (saves, []) => format!("the same after the first save of: {}", saves.join(", ")),
+        (_, changed) => {
+            let changed = changed.iter().map(|(what, slots)| {
                 let slots: Vec<u64> = slots.iter().map(|&s| s.into()).collect();
                 format!("{what} (slots {})", number_ranges(&slots))
             });
-            format!("of {n} saves of keys or macros, NOT the same after: {}", changed.collect::<Vec<_>>().join(", "))
+            format!("NOT the same after the first save of: {}", changed.collect::<Vec<_>>().join(", "))
         }
     };
-    format!("{head}: never written; {saves}")
+    format!("magnetic settings {}: never written; {saves}", head(cmd::MAGNETIC, &s.magnetic.0, magnetic::LEN))
 }
 
 /// A hex excerpt of every table `reasons` find fault with.
