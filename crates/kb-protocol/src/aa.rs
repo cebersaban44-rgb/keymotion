@@ -39,6 +39,7 @@ pub mod guard;
 pub mod info;
 pub mod keymap;
 pub mod macros;
+pub mod magnetic;
 pub mod notify;
 pub mod options;
 pub mod perkey;
@@ -62,6 +63,9 @@ pub mod cmd {
     pub const MACROS: u8 = 0x15;
     /// GET_FN_KEY: Fn-layer keymap.
     pub const FN_KEYMAP: u8 = 0x16;
+    /// GET_MAGNETIC_AXIS_RT: the settings of magnetic switches
+    /// ([`super::magnetic`]). Only ever read.
+    pub const MAGNETIC: u8 = 0x17;
     /// GET_DEFAULT_FN_KEY_MATRIX: the factory Fn layer.
     pub const DEFAULT_FN: u8 = 0x1C;
     /// SET_GAME_MODE.

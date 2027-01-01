@@ -375,6 +375,7 @@ fn backups_of_two_families_lie_side_by_side() {
     let shown = crate::device::list_keyboard_backups(&at, Some(USB));
     assert_eq!(shown.len(), 1);
     assert!(shown[0].matches && shown[0].profile == Some(1) && !shown[0].holds_fn);
+    assert!(shown[0].holds_magnetic, "kept to compare with, and never put back");
 }
 
 const Q: u8 = 43;

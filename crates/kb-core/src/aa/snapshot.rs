@@ -25,6 +25,12 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Hex(pub Vec<u8>);
 
+impl Hex {
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+}
+
 impl Serialize for Hex {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
         let mut out = String::with_capacity(self.0.len() * 2);
@@ -180,6 +186,12 @@ pub struct AaSnapshot {
     pub macro_table: Hex,
     /// Every block the table points to.
     pub macro_blocks: Vec<MacroBlock>,
+    /// `17`: 1,024 bytes, what magnetic switches are set to
+    /// ([`kb_protocol::aa::magnetic`]). Never written back. Empty on every
+    /// other keyboard, where the keyboard doesn't give them, and in backups
+    /// from before 1.4.3.
+    #[serde(default, skip_serializing_if = "Hex::is_empty")]
+    pub magnetic: Hex,
 }
 
 /// A part of a full read some keyboards of the family do not have: their

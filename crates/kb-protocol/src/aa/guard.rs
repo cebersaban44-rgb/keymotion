@@ -19,11 +19,11 @@
 //! ([`guard_options_back`]).
 //!
 //! Allow-list (protocol notes Ek B, tightened): FF68 reads `10 11 12 13 14
-//! 15 16 1C 33`, FF68 writes `21 22 23 24 25 26 34 32`, FF67 only `50`.
-//! Never `0F` (factory reset), `40–42`, `4F`, `60–6A`, `80–86` or anything
-//! else.
+//! 15 16 17 1C 33`, FF68 writes `21 22 23 24 25 26 34 32`, FF67 only `50`.
+//! Never `0F` (factory reset), `27` and `28` (what magnetic switches are set
+//! to), `40–42`, `4F`, `60–6A`, `80–86` or anything else.
 
-use super::{clock, cmd, effect, frame, keymap, macros, options, perkey, screen};
+use super::{clock, cmd, effect, frame, keymap, macros, magnetic, options, perkey, screen};
 
 /// Which of the keyboard's two vendor collections a packet goes to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -45,7 +45,7 @@ impl Channel {
 }
 
 /// FF68 commands that only read.
-pub const READS: [u8; 9] = [
+pub const READS: [u8; 10] = [
     cmd::DEVICE_INFO,
     cmd::OPTIONS,
     cmd::KEYMAP,
@@ -53,6 +53,7 @@ pub const READS: [u8; 9] = [
     cmd::PER_KEY,
     cmd::MACROS,
     cmd::FN_KEYMAP,
+    cmd::MAGNETIC,
     cmd::DEFAULT_FN,
     cmd::LIVE_COLORS,
 ];
@@ -80,6 +81,7 @@ pub fn read_limit(c: u8) -> Option<usize> {
         cmd::EFFECT => Some(effect::LEN),
         cmd::PER_KEY | cmd::LIVE_COLORS => Some(perkey::LEN),
         cmd::MACROS => Some(macros::AREA_LEN),
+        cmd::MAGNETIC => Some(magnetic::LEN),
         _ => None,
     }
 }
@@ -533,6 +535,7 @@ mod tests {
             (cmd::EFFECT, 16),
             (cmd::PER_KEY, 512),
             (cmd::MACROS, 0x0C00),
+            (cmd::MAGNETIC, 1024),
             (cmd::LIVE_COLORS, 512),
         ] {
             assert_eq!(read_limit(c), Some(limit), "{c:02X}");
@@ -660,9 +663,11 @@ mod tests {
                 "{c:02X}"
             );
         }
-        // Explicitly: factory reset, OTA, flash, LED
-        // animations, calibration, profiles, session start/end.
-        for c in [0x0Fu8, 0x82, 0x86, 0x4F, 0x40, 0x41, 0x42, 0x64, 0x6A, 0x90, 0x01, 0x02, 0x31, 0x1F] {
+        // Explicitly: factory reset, what magnetic switches are set to, OTA,
+        // flash, LED animations, calibration, profiles, session start/end.
+        for c in
+            [0x0Fu8, 0x27, 0x28, 0x82, 0x86, 0x4F, 0x40, 0x41, 0x42, 0x64, 0x65, 0x6A, 0x90, 0x01, 0x02, 0x31, 0x1F]
+        {
             assert!(guard(Channel::Command, &packet(c, 8, &[])).is_err(), "{c:02X}");
         }
     }

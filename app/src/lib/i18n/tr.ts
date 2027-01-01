@@ -2493,6 +2493,7 @@ export const tr: Messages = {
   "aa.rs.part.perKey": "Tuş başına renkler",
   "aa.rs.part.macros": "Makrolar",
   "aa.rs.not": "Geri yüklenmeyenler: yedekte olmayan ekrandaki görsel. Fn tuşu ve döner düğme olduğu gibi kalır. Yedeğin makroları klavyenin belleğine sığmazsa hiçbir şey geri yüklenmez.",
+  "aa.rs.magnetic": "Manyetik tuşların ayarları da yedekte tutulur, ama Keymotion onları şimdilik geri yüklemez: klavyede oldukları gibi kalırlar.",
   "aa.rs.before": "Keymotion önce klavyenin şimdiki hâlinin yedeğini alır; böylece yeniden geri dönebilirsiniz.",
   "aa.rs.go": "Geri yükle",
   "aa.rs.busy": "Geri yükleniyor",
