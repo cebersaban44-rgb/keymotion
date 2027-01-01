@@ -416,8 +416,10 @@ fn in_the_way(programs: fn() -> Option<Conflict>, family: Option<Protocol>) -> O
 
 const ENUMERATE_EVERY: Duration = Duration::from_secs(2);
 /// What has to be put back and may not go now is looked at again after this.
-/// The keyboard is heard as often: Windows keeps only its last reports.
 const PUT_BACK_RETRY: Duration = if cfg!(test) { Duration::from_millis(200) } else { Duration::from_secs(15) };
+/// A keyboard that tells its light is heard this often while its channel is
+/// open.
+const HEAR_EVERY: Duration = if cfg!(test) { Duration::from_millis(20) } else { Duration::from_secs(4) };
 /// That a live stream may start is asked again after this: the question lists
 /// every program.
 const STREAM_ASKED: Duration = Duration::from_secs(1);
@@ -1841,6 +1843,8 @@ struct Actor {
     stream_asked: Option<(Instant, bool)>,
     /// What can't be put back yet ([`KeyboardInfo::put_back_waits`]).
     put_back_waits: Vec<UnlockStep>,
+    /// When the keyboard is heard next ([`Actor::hear_due`]).
+    next_hear: Instant,
     /// Looks for a program that talks to the keyboard ([`running_conflict`];
     /// the tests' own).
     programs: fn() -> Option<Conflict>,
@@ -2042,6 +2046,7 @@ impl Actor {
             driver_rest_until: None,
             stream_asked: None,
             put_back_waits: Vec::new(),
+            next_hear: Instant::now(),
             programs: running_conflict,
             peers: Vec::new(),
             ble_watch: None,
@@ -2124,6 +2129,9 @@ impl Actor {
             if self.driver_due().is_some_and(|due| now >= due) {
                 self.run_driver_due();
             }
+            if self.hear_due().is_some_and(|due| now >= due) {
+                self.hear();
+            }
             self.run_clock_due(now);
             self.run_settings_back(now);
 
@@ -2135,6 +2143,7 @@ impl Actor {
                 };
                 let wake = wake_at(self.next_enumerate, frames, self.clock_due.map(|(due, _)| due), self.quiet);
                 let wake = self.driver_due().map_or(wake, |due| wake.min(due));
+                let wake = self.hear_due().map_or(wake, |due| wake.min(due));
                 let wake = self.guide.next_due().map_or(wake, |due| wake.min(due));
                 let wake = self.receiver.as_ref().map_or(wake, |l| wake.min(l.next_due()));
                 let timeout = wake.saturating_duration_since(Instant::now());
@@ -2624,6 +2633,23 @@ impl Actor {
         Some(self.driver_rest_until.map_or(due, |rest| due.max(rest)))
     }
 
+    /// When a keyboard that tells its light is to be heard again. Only on a
+    /// channel that is open, and not into what the guide runs or after it
+    /// stopped.
+    fn hear_due(&self) -> Option<Instant> {
+        let open = self.command.as_ref().filter(|c| self.command_path.as_ref() == Some(&c.path))?;
+        let free = self.guide.next_due().is_none() && !self.guide_stopped();
+        (open.driver.speaks() && free).then_some(self.next_hear)
+    }
+
+    /// Nothing is sent.
+    fn hear(&mut self) {
+        self.next_hear = Instant::now() + HEAR_EVERY;
+        if let Err(e) = self.with_command_background(Driver::hear) {
+            tracing::debug!("not heard: {e}");
+        }
+    }
+
     fn run_driver_due(&mut self) {
         // Where what is due is a write, it waits for what every write waits
         // for.
@@ -2633,9 +2659,7 @@ impl Actor {
                 self.driver_rest_until = Some(Instant::now() + PUT_BACK_RETRY);
                 // It can take days: a light chosen on the keyboard until then
                 // is the one that stays, where the keyboard tells.
-                if let Err(e) = self.with_command_background(Driver::hear) {
-                    tracing::debug!("not heard: {e}");
-                }
+                self.hear();
                 self.say_what_waits(true);
                 return;
             }
