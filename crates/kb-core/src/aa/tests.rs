@@ -3591,7 +3591,7 @@ fn a_painted_key_may_be_two_steps_off() {
     let mut table = perkey::blank();
     perkey::set(&mut table, 7, [255, 10, 0]);
     let matches = |slot: u8, rgb: Rgb| {
-        let mut back = table.clone();
+        let mut back = table;
         perkey::set(&mut back, slot, rgb);
         colors_match(&table, &back, |s| s < 100)
     };
