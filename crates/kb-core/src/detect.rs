@@ -2147,8 +2147,8 @@ mod tests {
     }
 
     /// Shinetek's three with a model file are those keyboards, by their ids
-    /// and the names their owners' gave; whether anything is written to them
-    /// is the family's to say (`Facts::writable`).
+    /// and the names their owners' gave; what is written to them, their
+    /// owner opens in the guide.
     #[test]
     fn shineteks_keyboards_are_told_by_ids_and_name() {
         for ((vid, pid, name, speaks, collections), id) in
@@ -2160,7 +2160,7 @@ mod tests {
             let usage = k.command.as_ref().map(|i| (i.usage_page, i.usage));
             assert!(usage.is_some_and(|(p, u)| crate::shape::command_usage(p, u) == Some(speaks)), "{name}");
             assert!(k.display.is_none() && found.unknown.is_empty());
-            assert!(!speaks.facts().writable);
+            assert!(speaks.facts().writable && !speaks.facts().results_carry, "only its owner opens it");
             // Every key's light is the one the family's own table has.
             let board = kb_protocol::shinetek::Board::from_usb(vid, pid).unwrap();
             let keys = &k.model.geometry.as_ref().unwrap().keys;
