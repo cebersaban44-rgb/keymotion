@@ -434,6 +434,22 @@ mod tests {
         assert_eq!(l.state, ReceiverLink::Silent);
     }
 
+    /// What helps a keyboard on its cable (the cable out for a while) is
+    /// not said about one behind its receiver.
+    #[test]
+    fn a_receiver_that_takes_nothing_says_the_keyboard_does_not_answer() {
+        let sim = Sim::ak980();
+        let mut l = link(&sim);
+        l.poll(Instant::now(), 1, &mut || false);
+        let sent = sim.state().sent.len();
+        sim.state().takes_nothing = true;
+        let t = ClockTime { year: 2026, month: 12, day: 13, hour: 9, minute: 41, second: 0, weekday: 0 };
+        let mut budget = WriteBudget::default();
+        assert_eq!(l.write(Request::Clock(t), AK980, &mut budget, 1), Err(ERR_SILENT.into()));
+        assert_eq!(sim.state().sent.len(), sent, "nothing reached it");
+        assert_eq!(sim.state().clock, None);
+    }
+
     #[test]
     fn a_day_has_a_write_limit() {
         let sim = Sim::ak980();

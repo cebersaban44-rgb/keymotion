@@ -7523,6 +7523,7 @@ mod tests {
             assert!(e.contains("took no report"), "{e}");
             assert_eq!(opens(&a), 3, "once: it is known by now");
             assert!(sim.state().packets.is_empty(), "nothing reached it");
+            assert!(!a.went_out, "so nobody is asked whether it worked");
             cable(&mut a, false);
             assert!(a.channel_failed.is_none());
             cable(&mut a, true);
