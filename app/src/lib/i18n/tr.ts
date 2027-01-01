@@ -2122,7 +2122,7 @@ export const tr: Messages = {
   "calendar.openLive": "Canlı ekranı aç",
   "calendar.layer.open": "Takvime git",
   "reminder.notify": "Windows bildirimi",
-  "reminder.notify.body": "Her hatırlatmada bir Windows bildirimi de gelir. Klavye USB kablosuyla bağlı değilken bildirim her zaman gelir.",
+  "reminder.notify.body": "Her hatırlatmada bir Windows bildirimi de gelir. Klavye USB kablosuyla bağlı değilken ya da ışığı yanamıyorken bildirim her zaman gelir.",
   "settings.desc": "Uygulamanın görünümü ve dili, pencere kapanınca ne olacağı, klavye renklerinin ayarı ve yedekleme.",
   "settings.build": "Windows yapı numarası {build}",
   "light.desc": "Hazır efektleri ve tuş başına rengi ayarlayıp klavyeye kaydedin.",

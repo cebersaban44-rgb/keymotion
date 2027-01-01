@@ -2132,7 +2132,7 @@ export const en = {
   "calendar.openLive": "Turn on live screen",
   "calendar.layer.open": "Go to Calendar",
   "reminder.notify": "Windows notification",
-  "reminder.notify.body": "Each reminder also shows a Windows notification. While the keyboard isn't on the USB cable, the notification always comes.",
+  "reminder.notify.body": "Each reminder also shows a Windows notification. While the keyboard isn't on the USB cable, or its light can't come on, the notification always comes.",
   "settings.desc": "How the app looks, its language, what happens when you close the window, keyboard color tuning, and backups.",
   "settings.build": "Windows build {build}",
   "light.desc": "Set built-in effects and per-key color, then save them to the keyboard.",

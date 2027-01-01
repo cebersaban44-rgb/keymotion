@@ -2087,7 +2087,7 @@ export const zhCN: Partial<Messages> = {
   "calendar.openLive": "开启实时屏幕",
   "calendar.layer.open": "前往“日历”",
   "reminder.notify": "Windows 通知",
-  "reminder.notify.body": "每条提醒还会显示一条 Windows 通知。键盘未通过 USB 数据线连接时，始终会显示通知。",
+  "reminder.notify.body": "每条提醒还会显示一条 Windows 通知。键盘未通过 USB 数据线连接，或灯光无法亮起时，始终会显示通知。",
   "settings.desc": "应用的外观和语言、关闭窗口后的操作、键盘颜色校准以及备份。",
   "settings.build": "Windows 内部版本 {build}",
   "light.desc": "设置内置灯效和逐键颜色，然后保存到键盘。",
