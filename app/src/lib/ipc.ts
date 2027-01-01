@@ -135,6 +135,16 @@ export async function refreshKeyboards(): Promise<void> {
   await invoke("refresh_keyboards");
 }
 
+/** "Try again" on a keyboard that is connected and doesn't answer
+ *  (`KeyboardInfo.stalled`): ask it now. Nothing is written to it. */
+export async function askKeyboardAgain(): Promise<void> {
+  if (import.meta.env.DEV && !inTauri) {
+    await new Promise((r) => setTimeout(r, 1000));
+    throw new Error(MOCK_STALLED);
+  }
+  await invoke("ask_keyboard_again");
+}
+
 export async function getUiEnvironment(): Promise<UiEnvironment> {
   if (import.meta.env.DEV && !inTauri) return { appVersion: __APP_VERSION__, mica: false, osBuild: 0, dataSinceMs: null };
   return invoke<UiEnvironment>("ui_environment");
@@ -330,7 +340,10 @@ const UNTESTED = /untested keyboard firmware (\S+)/i;
  */
 export async function flashWrite<T>(run: () => Promise<T>): Promise<T> {
   try {
-    if (import.meta.env.DEV && !inTauri) mockFirmwareCheck();
+    if (import.meta.env.DEV && !inTauri) {
+      if (mockStalled()) throw new Error(MOCK_STALLED);
+      mockFirmwareCheck();
+    }
     return await run();
   } catch (e) {
     const version = (e instanceof Error ? e.message : String(e)).match(UNTESTED)?.[1];
@@ -386,6 +399,9 @@ export async function dismissSettingsResets(): Promise<void> {
 
 // Browser-only: `?fw=1.07` plays a keyboard on untested firmware.
 const mockFirmware = () => new URLSearchParams(location.search).get("fw") ?? "1.06";
+// Browser-only: `&aa=stalled` plays a keyboard that takes nothing.
+const mockStalled = () => (new URLSearchParams(location.search).get("aa") ?? "").split(",").includes("stalled");
+const MOCK_STALLED = "the keyboard took no report for 1000 ms";
 const mockBattery = () => Number(new URLSearchParams(location.search).get("battery") ?? 94);
 let mockConfirmedFirmware: string | null = null;
 function mockFirmwareCheck() {
@@ -1048,6 +1064,7 @@ export async function getDiagnostics(language: string, context?: string): Promis
       `Created: ${new Date().toISOString().replace(/\.\d{3}Z$/, "Z")}`,
       `App version: ${__APP_VERSION__}`,
       "Windows: Windows 11 Home 25H2 (build 26200.7171)",
+      "Processor: x64",
       "WebView2: 142.0.3595.80",
       `UI language: ${language}${what}`,
       "",
@@ -1326,7 +1343,7 @@ export async function unsupportedReport(id: string): Promise<string> {
       // As the backend notes it (diagnostics.rs `keyboard_details`).
       const [vid, pid] = id.split(":");
       const note = receiver.receiver ? " (looks like a 2.4 GHz receiver)" : "";
-      return `Keymotion keyboard support request\nApp version: ${__APP_VERSION__}\nWindows: Windows 11 Home 25H2 (build 26200.7171)\n\nKeyboard: ${receiver.name}${note}\nMaker: SONiX\nUSB ids: VID ${vid}, PID ${pid}, release 0x0100\nConnection: USB\n\nCollections (2):\n  1. usage page 0x0001, usage 0x0006 (keyboard), interface 0\n     descriptor, 4 bytes:\n     05 01 09 06\n  2. usage page 0x000C, usage 0x0001, interface 1\n     descriptor, 4 bytes:\n     05 0C 09 01\n`;
+      return `Keymotion keyboard support request\nApp version: ${__APP_VERSION__}\nWindows: Windows 11 Home 25H2 (build 26200.7171)\nProcessor: x64\n\nKeyboard: ${receiver.name}${note}\nMaker: SONiX\nUSB ids: VID ${vid}, PID ${pid}, release 0x0100\nConnection: USB\n\nCollections (2):\n  1. usage page 0x0001, usage 0x0006 (keyboard), interface 0\n     descriptor, 4 bytes:\n     05 01 09 06\n  2. usage page 0x000C, usage 0x0001, interface 1\n     descriptor, 4 bytes:\n     05 0C 09 01\n`;
     }
     return `Keymotion keyboard support request\nApp version: ${__APP_VERSION__}\n\nKeyboard: SONiX AK820 PRO\nUSB ids: ${id}\n\nCollections (1):\n  1. usage page 0x0001, usage 0x0006 (keyboard)\n     descriptor, 4 bytes:\n     05 01 09 06\n`;
   }
@@ -2367,6 +2384,7 @@ function mockKeyboardsBare(): KeyboardInfo[] {
         modes: [{ connection: "usb", features, verified: false }],
         hasCommandChannel: true,
         hasDisplayChannel: false,
+        stalled: false,
         bleName: null,
         bleAddress: null,
         bleConnected: false,
@@ -2417,6 +2435,7 @@ function mockKeyboardsBare(): KeyboardInfo[] {
         modes: [{ connection: "usb", features, verified: false }],
         hasCommandChannel: true,
         hasDisplayChannel: true,
+        stalled: false,
         bleName: null,
         bleAddress: null,
         bleConnected: false,
@@ -2479,6 +2498,7 @@ function mockKeyboardsBare(): KeyboardInfo[] {
       ],
       hasCommandChannel: usb || dongle,
       hasDisplayChannel: usb,
+      stalled: false,
       bleName: usb || dongle ? null : "AK980 PRO-1",
       bleAddress: usb || dongle ? null : "AA:BB:CC:DD:EE:FF",
       bleConnected: !usb && !dongle && !away,
@@ -2527,9 +2547,16 @@ const AA_LIMITS: KeyboardInfo["limits"] = {
  * factory reset on Fn+Space); `stale` (saves see keys and macros changed
  * in another program); `nofn` (its Fn layer can't be changed and it has no
  * battery, as on an Epomaker HE80); `turned` (its screen stands the other
- * way round).
+ * way round); `stalled` (it is connected and doesn't answer: every save
+ * fails).
  */
 function mockAaKeyboard(aa: MockAa): KeyboardInfo {
+  const kb = mockAaAnswering(aa);
+  // Nothing it says of itself is known then.
+  return mockStalled() ? { ...kb, stalled: true, aaStatus: undefined, device: undefined, settings: undefined, battery: null } : kb;
+}
+
+function mockAaAnswering(aa: MockAa): KeyboardInfo {
   const flags = new Set((new URLSearchParams(location.search).get("aa") ?? "").split(",").filter(Boolean));
   const turned = flags.has("turned");
   // AJAZZ's web driver offers the AK980 PRO's own settings, not the V2 PRO's.
@@ -2596,6 +2623,7 @@ function mockAaKeyboard(aa: MockAa): KeyboardInfo {
     modes: [{ connection: "usb", features, verified: false }, ...wireless],
     hasCommandChannel: true,
     hasDisplayChannel: true,
+    stalled: false,
     bleName: null,
     bleAddress: null,
     bleConnected: false,

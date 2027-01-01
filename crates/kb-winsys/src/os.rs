@@ -1,6 +1,7 @@
 //! Which Windows this is, for the diagnostics report: the release name
 //! ("25H2") and the full build ("26200.7171") as Settings → System → About
 //! shows them. Read from the registry (`HKLM\…\Windows NT\CurrentVersion`).
+//! And which processor it runs on.
 
 /// The Windows release as the user would describe it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -48,6 +49,39 @@ pub fn windows_release() -> Option<WindowsRelease> {
     sys::windows_release()
 }
 
+/// The processor Windows runs on, and the one this program was built for.
+/// They differ on an ARM64 computer: Keymotion is an x64 program, and Windows
+/// translates it. The keyboard's USB driver is Windows' own either way, so a
+/// keyboard that takes nothing there needs both said (report 117).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Processor {
+    /// `None`: Windows didn't say.
+    pub computer: Option<&'static str>,
+    pub program: &'static str,
+}
+
+impl Processor {
+    /// "x64", or "ARM64 (Keymotion runs as x64, translated by Windows)".
+    pub fn describe(&self) -> String {
+        match self.computer {
+            Some(c) if c == self.program => c.to_string(),
+            Some(c) => format!("{c} (Keymotion runs as {}, translated by Windows)", self.program),
+            None => format!("unknown (Keymotion runs as {})", self.program),
+        }
+    }
+}
+
+/// This computer's processor kind and this program's. Nothing else about the
+/// processor: no name, no number.
+pub fn processor() -> Processor {
+    let program = match std::env::consts::ARCH {
+        "x86_64" => "x64",
+        "aarch64" => "ARM64",
+        other => other,
+    };
+    Processor { computer: sys::computer(), program }
+}
+
 /// A program's file version (its version resource), `[major, minor, build,
 /// revision]`: what Explorer shows as "File version". `None` without one.
 /// keymotion-cli reads Claude Code's this way, without starting it.
@@ -62,6 +96,23 @@ mod sys {
     use windows::Win32::System::Registry::{RegGetValueW, HKEY_LOCAL_MACHINE, RRF_RT_REG_DWORD, RRF_RT_REG_SZ};
 
     const KEY: PCWSTR = w!(r"SOFTWARE\Microsoft\Windows NT\CurrentVersion");
+
+    pub fn computer() -> Option<&'static str> {
+        use windows::Win32::System::SystemInformation::{
+            IMAGE_FILE_MACHINE_AMD64, IMAGE_FILE_MACHINE_ARM64, IMAGE_FILE_MACHINE_I386, IMAGE_FILE_MACHINE_UNKNOWN,
+        };
+        use windows::Win32::System::Threading::{GetCurrentProcess, IsWow64Process2};
+        let (mut process, mut native) = (IMAGE_FILE_MACHINE_UNKNOWN, IMAGE_FILE_MACHINE_UNKNOWN);
+        // SAFETY: two valid out pointers; the current process's pseudo
+        // handle needs no closing.
+        unsafe { IsWow64Process2(GetCurrentProcess(), &mut process, Some(&mut native)) }.ok()?;
+        match native {
+            IMAGE_FILE_MACHINE_AMD64 => Some("x64"),
+            IMAGE_FILE_MACHINE_ARM64 => Some("ARM64"),
+            IMAGE_FILE_MACHINE_I386 => Some("x86"),
+            _ => None,
+        }
+    }
 
     fn text(name: &str) -> Option<String> {
         let name = HSTRING::from(name);
@@ -165,6 +216,10 @@ mod sys {
         None
     }
 
+    pub fn computer() -> Option<&'static str> {
+        None
+    }
+
     pub fn file_version(_path: &std::path::Path) -> Option<[u16; 4]> {
         None
     }
@@ -201,6 +256,16 @@ mod tests {
             ubr: None,
         };
         assert_eq!(old.describe(), "Windows 10 (build 19045)");
+    }
+
+    #[test]
+    fn the_processor_is_said_with_what_the_program_runs_as() {
+        let of = |computer, program| Processor { computer, program }.describe();
+        assert_eq!(of(Some("x64"), "x64"), "x64");
+        assert_eq!(of(Some("ARM64"), "x64"), "ARM64 (Keymotion runs as x64, translated by Windows)");
+        assert_eq!(of(None, "x64"), "unknown (Keymotion runs as x64)");
+        #[cfg(windows)]
+        assert!(processor().computer.is_some(), "{:?}", processor());
     }
 
     #[test]
