@@ -773,6 +773,12 @@ fn the_device_information_reports_what_is_known() {
     assert_eq!(device_report(&DeviceInfo { tft_max_frames: 146, ..v2 }, true).screen_max_frames, Some(140));
     assert_eq!(device_report(&DeviceInfo { tft_max_frames: 30, ..v2 }, true).screen_max_frames, Some(30));
     assert_eq!(device_report(&DeviceInfo { battery_level: 0xFF, ..i }, true).battery, None);
+    // 0 on the cable is no level, as the AK980 V2 PRO says it; 1 is one.
+    assert_eq!(device_report(&DeviceInfo { battery_level: 0, ..i }, true).battery, None);
+    assert_eq!(device_report(&DeviceInfo { battery_level: 1, ..i }, true).battery, Some(1));
+    // Charging is said apart from the level.
+    let empty = device_report(&DeviceInfo { battery_level: 0, charge_status: 1, ..i }, true);
+    assert_eq!((empty.battery, empty.charge), (None, Some(ChargeState::Charging)));
     // Macro memory for the editor: firmware 769 one page (624), a keyboard
     // that does not vouch for its size 512.
     assert_eq!(device_report(&DeviceInfo { macro_space_size: 0x0C00, ..i }, true).macro_bytes, Some(624));
@@ -1406,6 +1412,68 @@ fn a_keyboard_without_the_factory_fn_layer_is_open_but_for_that_layer() {
     assert!(backup.is_of(Sim::he80_usb()));
     let r = d.restore(&backup.snapshot, None, None, Some(&file)).unwrap();
     assert_eq!((r.written.as_slice(), r.lacking.as_slice()), (&["base layer"][..], &[Section::FnLayer][..]));
+}
+
+/// An owner's AK980 V2 PRO (firmware 0x0133) says 0 for its level on the
+/// cable, although it has a battery.
+#[test]
+fn a_keyboard_that_gives_no_level_on_the_cable_shows_none() {
+    let sim = Sim::ak980_v2_pro();
+    sim.state().charge = 0;
+    let usb = Sim::v2_pro_usb();
+    let model = Sim::v2_pro_model();
+    let t = AaTarget { record_id: model.id.clone(), usb, data_dir: None };
+    let mut d = AaDriver::new(AaPort::new(sim.command()), model, t).unwrap();
+    d.connect(None);
+    for (level, shown) in [(0, None), (40, Some(40))] {
+        sim.state().battery = level;
+        assert_eq!(d.device_info().unwrap().battery, shown, "{level}");
+    }
+}
+
+/// Every keyboard of the family, listed or with a model file, against every
+/// pair of numbers that a wireless keyboard's receiver goes by.
+#[test]
+fn a_keyboard_known_only_on_a_cable_never_shows_a_battery() {
+    let sim = Sim::ak980();
+    let i = DeviceInfo::parse(&sim.state().info_read()).unwrap();
+    // Every receiver's, and some that are nobody's.
+    let mut numbers: Vec<(u16, u16)> = (0..=400)
+        .flat_map(|m| (0..=400).chain([4100, 5380]).map(move |p| (m, p)))
+        .filter(|(m, p)| kb_devices::receivers::known(*m, *p))
+        .collect();
+    let known = numbers.len();
+    assert!(known > 500, "{known}");
+    numbers.extend([(0, 0), (8, 0xFFFF), (0xFFFF, 51)]);
+    let (mut never, mut by_numbers) = (0, 0);
+    let of_the_family = |m: &&kb_devices::Model| {
+        m.modes.iter().any(|q| q.protocol.unwrap_or(m.protocol) == kb_devices::Protocol::AjazzAa)
+    };
+    for model in kb_devices::catalogue().unwrap().iter().filter(of_the_family) {
+        let t = AaTarget { record_id: model.id.clone(), usb: Sim::usb(), data_dir: None };
+        let d = AaDriver::new(AaPort::new(sim.command()), model, t).unwrap();
+        let shown = |work_mode: u8| {
+            let on = |&&(manufacturer, product): &&(u16, u16)| {
+                d.has_battery(&DeviceInfo { manufacturer, product, work_mode, ..i })
+            };
+            numbers.iter().filter(on).count()
+        };
+        // The HE80's work mode: no battery, whoever gives it.
+        assert_eq!(shown(15), 0, "{}", model.id);
+        let want = match model.wireless() {
+            Some(true) => numbers.len(),
+            Some(false) => {
+                never += 1;
+                0
+            }
+            None => {
+                by_numbers += 1;
+                known
+            }
+        };
+        assert_eq!(shown(0), want, "{}", model.id);
+    }
+    assert!(never > 180 && by_numbers > 700, "{never} {by_numbers}");
 }
 
 #[test]

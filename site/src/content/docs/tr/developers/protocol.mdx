@@ -358,7 +358,7 @@ Bu yüzden yalnızca üreticisinin listesinden bilinen bir klavyede Fn katmanı,
 
 Kapı ayrıca 4–5. baytlarda USB aygıtının kendi üretici kimliğini de kabul eder, çünkü birçok marka SONiX'in `0C45` kimliğini kullanmaz; web sürücüsünün bazı klavyelerde sunduğu 22–33 ve 254 efekt modlarını da. Keymotion bu efektleri sunmaz, ama yedekteki birini geri koyar.
 
-Pil düzeyi yalnızca kablosuz olduğu kendi model dosyasından ya da kodlarından bilinen klavyede gösterilir: üreticinin web sürücüsü her 2.4 GHz alıcıyı, klavyesinin üretici ve model koduyla adlandırır; bu çiftler `kb-devices/receivers.json` dosyasındadır.
+Pil düzeyi yalnızca kablosuz olduğu bilinen klavyede gösterilir; yalnızca kablosu olan klavye de o baytı doldurur. Önce klavyenin kendi kaydına bakılır: kendi model dosyası ya da `kb-devices/receivers.json` içindeki `cable_only`, yani üreticilerinin yalnızca kabloyla bildiği listeli klavyeler. Kayıt yoksa kodları belirler: üreticilerin web sürücüleri her 2.4 GHz alıcıyı, klavyesinin üretici ve model koduyla adlandırır; bu çiftler aynı dosyada `receivers` altındadır. Kodlar tek başına yetmez: Epomaker HE80'in yalnızca kablosu vardır, ama bir LANGTU alıcısının kodlarını (358, 4100) bildirir. Çalışma kipi de 0, yani kablo olmalıdır: kablosundan okunan her kablosuz klavye bunu bildirir, HE80 ise 15 der. Düzey 0 ise hiçbir şey gösterilmez: bir kullanıcının AK980 V2 PRO'su (klavye yazılımı 1.33) kabloda 0 bildiriyor, oysa cevap veren bir klavyenin pili kabloda boş olamaz.
 
 Keymotion'ın okuduğu şekliyle cihaz bilgisi:
 
@@ -507,6 +507,48 @@ Bu projede 769 yazılımlı hiçbir klavye ölçülmedi. Bir sahip 1.3.0 betalar
 - **Manyetik ayarlar** (`04 01`, `06 01`) yalnızca okunur, bir yazmadan önce ve sonra karşılaştırmak için. Onlar AJAZZ'ın kendi aracında kalır.
 
 Komutlar birbirine bir rakam uzaklıkta: `01 02` klavyenin kim olduğunu sorar, arkası sıfır olan `02 01` her şeyi siler. `02` grubunda sıfır bazen "oku" (`02 03 00`), bazen "yap" demektir (`02 06 00` kalibrasyonu başlatır). Bu yüzden bekçi paketin tamamını soru listesiyle karşılaştırır; bir test de ilk iki baytın 65.536 ikilisinin hepsini dener. Arkasından ne gelirse gelsin hiç gönderilmeyenler: `02 01` (fabrika ayarı), `02 02`, `02 05`–`02 07`, `02 09`, `02 0C`, `02 0F`–`02 12`, `03 02`, `03 03` (art arda sorulunca bir klavye USB'den düşmüş, K0), `04 02`, `04 03`, `05 05` (canlı renkler: sonuncular takılı kalıyor, K0), `05 06`, `06 02`, `08`'in tamamı (klavye yazılımı) ve `09`'dan sonraki bütün gruplar.
+
+## Shinetek kartları (USB `1A2C`)
+
+Bazı AJAZZ klavyelerinde başka bir üreticinin, Shinetek'in (SEMICO) yongası var ve bunlar yukarıdaki ailelerin hiçbirini konuşmuyor. Burada üçü biliniyor, tam ürün kimliğiyle:
+
+| | AK820 MAX | AK108 V2 | AK820 |
+|---|---|---|---|
+| Kablodaki USB kimliği | `1A2C:A036` | `1A2C:A143` | `1A2C:6E81` |
+| Komut koleksiyonu | `FF02` / `0002`, rapor kimliği yok | aynı | `FF01` / `0001`, rapor kimliği `07` |
+| Raporlar | 64 bayt giriş ve çıkış | aynı | 63 bayt çıkış, 63 baytlık özellik raporu |
+| Tuş | 82 | 108 | 81 |
+| Hazır efekt | 16 | 20 | 19, tek renk ışık |
+
+<Aside type="caution" title="Üreticinin kendi araçlarından yazıldı">
+Bu projede kimsede bu klavyelerden biri yok. Aşağıdakiler AJAZZ'ın her biri için yayımladığı web sayfalarından, Windows programı 1.0.4.6'dan (AK820 MAX) ve sahiplerinin raporlarından geliyor. Kod `kb_protocol::shinetek` ve `kb_core::shinetek` içinde; uygulama henüz kullanmıyor.
+</Aside>
+
+Bir `FF02` paketi `AA 55 CC 33`, bir komut, verisi ve 64 bayta kadar sıfırdan oluşur. Sağlama toplamı ve oturum yok; yalnız iki komut cevaplanıyor:
+
+| Komut | Veri | Ne yapıyor |
+|---|---|---|
+| `0E` | yok | Pili, bağlantıyı, USB kimliğini, yazılım sürümünü ve çalışan ışığı söyler. Bazı yazılımlar 8. bayttan sonrasını boş bırakıyor. Klavye bu raporu kendiliğinden de gönderiyor: birkaç saniyede bir ve ışığı kendi tuşlarıyla değiştirilince (o zaman 19. bayt 1). |
+| `12` | `F0`–`F5` | 18 LED'in o anki rengini söyler. |
+| `07` | efekt−1, parlaklık−1, hız−1, yön, renk numarası | Bir efekt kurar. `0E` aynı beş değeri **başka sırayla** bildirir: efekt, renk, parlaklık, hız, yön. |
+| `07` | `AA 00 00 00 00` (AK820 MAX), `7F 04 02 00 07` (AK108 V2) | Canlı kipi açar. Onu kesin olarak yalnız bir efekt kapatır. |
+| `F0`–`F5` | 54 bayt | Canlı karenin altıda biri: 18 LED, her biri üç bayt. |
+| `0B`, `F6`–`FB`, `0A` | tablo numarası; 54'er bayt; yok | Her tuş için bir renk saklar. AK820 MAX'te önce `07` ile `17 04 03 00 07` gider; Windows programı böyle yapıyor. |
+| `04` | katman, tuş, yeni tuş | Tek bir tuşu değiştirir. Tuşun kendi kodu, kendi işlevini geri verir. |
+
+AK108 V2'nin sayfası ışık paketlerini iki kez gönderiyor; Keymotion'ın kodu da öyle yapıyor. AK820'ye yalnız `07 FF FF`, efekt−1, parlaklık−1 ve hız−1 gidiyor; yazılım sürümü `07` numaralı özellik raporundan okunuyor.
+
+### Yalnız üreticinin aracının gönderdiği
+
+Buradaki kurallar öteki ailelerdekinden sıkı, çünkü bir hata başkasının klavyesinde olur:
+
+- **Yalnız komut değil, paketin tamamı denetleniyor.** Bir ışık, ancak üreticinin kendi menüsünden çıkabiliyorsa koruma katmanından geçiyor. Böylece paketler sayılabiliyor ve testler sayıyor: AK820 MAX'te 3.730, AK108 V2'de 3.490, AK820'de 455. Ayrıca kodu hiç görmemiş birinin üreticinin programlarından çıkardığı listelerle bayt bayt karşılaştırılıyorlar (`crates/kb-core/tests/golden`).
+- **Ürün kimliği belirliyor.** Kardeş kartların adı, koleksiyonları ve çerçevesi aynı, komut tablosu değil: `14` birinde saati, ötekinde nokta ekranın resmini kuruyor. Yukarıdaki tabloda olmayan bir ürüne ya da durum cevabında kendini başka bir klavye diye tanıtana hiçbir şey gönderilmiyor.
+- **Sıra önemli.** Son canlı parçadan sonraki numara olan `F6` belleğe yazar. Bu yüzden canlı kare `F5`'te biter ve açık bir canlı kip ister; saklanan renkler de yalnız ilk parçadan sonuncuya sırayla geçer.
+- **Cevap vermeyen klavyeye hiçbir şey gitmiyor.** Her yazma, son 0,7 saniyede cevaplanmış bir durum sorusu ister (canlı kareler arasında 2 saniye). Tek istisna, canlı kipi kapatan ışık.
+- **Açılan kapatılıyor.** Canlı kip ancak dönülecek ışıkla birlikte açılabiliyor. O ışık sonunda, her hatadan sonra ve bir çökmeden ya da kablo çekildikten sonra, diskteki nottan, bir sonraki bağlantıda gönderiliyor. Bu arada biri klavyeden başka bir ışık seçerse onunki kalıyor. Yarım kalan bir renk tablosu da aynı şekilde kapatılıyor.
+
+Hiç gönderilmeyenler: `00`–`02` (makrolar; komut baytı unutulan paket makro yazar), `05` (bir sayfada ışığı kapatıyor; bir klavyenin ona uyduğu görülmedi), `08` (Bluetooth eşleşmeleri dahil fabrika ayarları), `0F` (bütün tuş atamalarını unutur), `09`, `0C`, `0D`, `10`, `13`, `14`, ekran komutları, AK820'nin tuş tabloları ile sıfırlaması `F0 AA` ve güncelleyiciye ait her şey.
 
 ## Teşekkürler
 
