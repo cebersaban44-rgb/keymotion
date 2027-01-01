@@ -274,7 +274,7 @@ fn painted_keys_are_the_makers_packets_and_live_ones_have_none() {
         for (part, (lamps, packet)) in cells.chunks_exact(LAMPS_PER_PART).zip(packets).enumerate() {
             let packet = bytes(packet);
             closed(&packet);
-            assert!(!may_go(&packet, &[]), "not yet");
+            assert!(may_go(&packet, &[]), "part {part}");
             let write = Write::Lamps { area: 0, part: part as u8, lamps: lamps.try_into().unwrap() };
             assert_eq!(write.wire().unwrap()[..], on_windows(&packet), "part {part}");
         }

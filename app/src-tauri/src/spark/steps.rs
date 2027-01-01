@@ -12,7 +12,7 @@ use crate::guide::{GuideAnswer, GuideLight, LightChange, Steps, StopReason};
 use kb_core::keymap::LayerMap;
 use kb_core::spark::macros::free_slot;
 use kb_core::spark::snapshot::find_key;
-use kb_core::spark::{Light, NewMacro, Over};
+use kb_core::spark::{paint, Light, NewMacro, Over};
 use kb_protocol::sonix::macros::{MacroStep, StepKind};
 use kb_protocol::spark::keymap::Code;
 use kb_protocol::spark::light::{Base, Effect, MAX_LEVEL as FULL, SWATCHES};
@@ -23,6 +23,9 @@ use std::time::Duration;
 
 /// Page Down, and what it does in the key step.
 const PAGE_DOWN: Code = Code(0x004E);
+/// The key that is painted, and its colour.
+const ESC: Code = Code(0x0029);
+const ORANGE: Rgb = [255, 100, 0];
 const PAUSE: Code = Code(0x0048);
 /// What the macro types, and how long each of its steps takes.
 const WORD: &str = "keymotion";
@@ -38,6 +41,8 @@ pub enum Part {
     Key,
     /// The macro and the key that plays it.
     Macro,
+    /// Esc in a colour of its own.
+    Paint,
 }
 
 /// What the guide changed and hasn't put back, and how it was before the
@@ -82,6 +87,7 @@ pub fn stops(e: &SparkError) -> Option<StopReason> {
         SparkError::Changed
         | SparkError::OtherProfile { .. }
         | SparkError::OtherSystem
+        | SparkError::PaintedByOthers(_)
         | SparkError::MacroTaken(_)
         | SparkError::MacroPlayed { .. }
         | SparkError::MagneticByOthers(_)
@@ -191,7 +197,14 @@ impl SparkDriver {
     fn put_back(&mut self, part: Part, before: SparkSnapshot) -> Result<(), Error> {
         // The one key the guide changes, and nothing else of its owner's.
         let key = find_key(&before, PAGE_DOWN).map(|cell| BTreeMap::from([(cell, PAGE_DOWN)])).unwrap_or_default();
+        let esc = find_key(&before, ESC).map(|cell| paint::cells_of(&before, &[cell])).unwrap_or_default();
         self.save(move |kb, _| match part {
+            // Painted by somebody else since: a colour that couldn't be put
+            // back is not taken away.
+            Part::Paint => match kb.paint(&before, &esc, &BTreeMap::new()) {
+                Ok(_) | Err(SparkError::PaintedByOthers(_)) => Ok(()),
+                Err(e) => Err(e),
+            },
             Part::Light => kb.restore_light(&before, 0).map(drop),
             Part::Key => kb.set_keys(&before, &key).map(drop),
             // The key first, so that none plays a macro half gone. Another
@@ -313,8 +326,24 @@ impl Steps for SparkDriver {
         Ok(())
     }
 
+    /// Only where no key is painted: another one's colour couldn't be put
+    /// back for sure.
     fn paint_esc(&mut self) -> Result<(), Error> {
-        Err(Error::NotNow)
+        self.writable()?;
+        let before = self.before()?;
+        let cell = find_key(&before, ESC).ok_or(Error::NotNow)?;
+        if !paint::painted(&before).is_empty() {
+            return Err(Error::NotNow);
+        }
+        self.opens(Part::Paint)?;
+        let esc = BTreeMap::from([(cell, ORANGE)]);
+        self.save(move |kb, _| kb.paint(&before, &paint::cells_of(&before, esc.keys()), &esc)).map(drop)
+    }
+
+    fn paint_back(&mut self) -> Result<(), Error> {
+        self.writable()?;
+        let before = self.before()?;
+        self.put_back(Part::Paint, before)
     }
 
     /// The app's record isn't asked: the keyboard tells what the key does.

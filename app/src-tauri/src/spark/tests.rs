@@ -296,8 +296,7 @@ fn it_is_opened_through_the_ports_and_shows_its_keys() {
     let keys = s.snapshot().unwrap().keys_there().len();
     assert_eq!(s.mirror_colors().unwrap().len(), keys);
     assert!(ports.open_command("sim:elsewhere", &target).is_err());
-    // Nothing of the app's pages reaches it yet.
-    assert!(matches!(d.apply_per_key(Vec::new(), 3), Err(Error::Refused(_))));
+    // It shows no live lights.
     assert!(matches!(d.live_frame(Vec::new()), Err(Error::Waits(_))));
 }
 
@@ -528,6 +527,51 @@ mod saves {
     }
 
     #[test]
+    fn keys_get_colours_of_their_own_and_lose_them_with_the_next_effect() {
+        let (sim, dir) = (Sim::ak980_max(), TempDir::new("spark-painted"));
+        let mut d = driver(&sim, Some(&dir.0));
+        let keys = d.snapshot().unwrap().real_keys();
+        d.apply_per_key(vec![(Q, [1, 2, 3]), (20, [9, 9, 9])], 2).unwrap();
+        let painted = |sim: &Sim| sim.state().profile().areas[0].painted.clone();
+        let now = painted(&sim);
+        assert_eq!((now[usize::from(Q)], now[usize::from(W)], now[20]), (Some([3, 2, 1]), Some([0; 3]), None));
+        assert_eq!(now.iter().flatten().count(), keys.len(), "a key without a colour is dark");
+        assert_eq!(sim.state().profile().areas[0].base, [1, 3, 40, 50, 0, 0], "and the effect is as bright as asked");
+        assert!(d.status().read_back.per_key.is_some());
+
+        // Another design, also after the app was closed.
+        drop(d);
+        let mut d = driver(&sim, Some(&dir.0));
+        d.apply_per_key(vec![(W, [5, 5, 5])], 5).unwrap();
+        assert_eq!(painted(&sim)[usize::from(Q)], Some([0; 3]));
+        let effect = EffectSettings { mode: 70, color: [0; 3], rainbow: true, brightness: 5, speed: 2, direction: 0 };
+        d.apply_effect(&effect).unwrap();
+        assert!(painted(&sim).iter().all(Option::is_none), "the design would hide the effect");
+        assert_eq!(sim.state().profile().areas[0].base[1], 6);
+    }
+
+    #[test]
+    fn colours_of_another_program_stay() {
+        let (sim, dir) = (Sim::ak980_max(), TempDir::new("spark-painted-elsewhere"));
+        sim.state().profile_mut().areas[0].painted[usize::from(W)] = Some([5, 5, 5]);
+        let mut d = driver(&sim, Some(&dir.0));
+        for _ in 0..2 {
+            let r = d.apply_per_key(vec![(Q, [1, 2, 3])], 2);
+            assert!(matches!(r, Err(Error::Spark(SparkError::PaintedByOthers(_)))), "{r:?}");
+        }
+        // An effect runs under them.
+        let effect = EffectSettings { mode: 70, color: [0; 3], rainbow: true, brightness: 5, speed: 2, direction: 0 };
+        d.apply_effect(&effect).unwrap();
+        assert_eq!(sim.state().profile().areas[0].painted[usize::from(W)], Some([5, 5, 5]));
+        assert_eq!(sim.state().requests.iter().filter(|r| r[..2] == [5, 4]).count(), 0);
+        // Another profile has other keys painted.
+        sim.state().switch_profile(1);
+        d.apply_per_key(vec![(Q, [1, 2, 3])], 2).unwrap();
+        sim.state().switch_profile(0);
+        assert!(d.apply_per_key(vec![(Q, [1, 2, 3])], 2).is_err());
+    }
+
+    #[test]
     fn slots_nothing_was_ever_written_to_are_empty() {
         let (sim, dir) = (Sim::ak980_max(), TempDir::new("spark-erased"));
         sim.state().profile_mut().macros.iter_mut().for_each(|m| m.head = [0xFF; 6]);
@@ -628,8 +672,11 @@ mod guide {
         d.change_key(&Default::default()).unwrap();
         assert_eq!((page_down(&sim), sim.state().profile().macros[15].steps.len()), (0x48, 0));
         d.key_back().unwrap();
+        d.paint_esc().unwrap();
+        let painted = |sim: &Sim| sim.state().profile().areas[0].painted.iter().flatten().count();
+        assert_eq!((painted(&sim), light(&sim)), (1, [1, 3, 80, 50, 0, 0]), "Esc alone, over the light");
+        d.paint_back().unwrap();
         // Nothing it could answer with a light of its own.
-        assert!(matches!(d.paint_esc(), Err(Error::NotNow)));
         assert!(matches!(d.show(), Err(Error::Waits(_))));
         d.end_show().unwrap();
         d.undo().unwrap();
@@ -640,7 +687,8 @@ mod guide {
     #[test]
     fn what_an_interrupted_step_changed_goes_back_on_the_next_connection() {
         type Step = fn(&mut SparkDriver) -> Result<(), Error>;
-        let steps: [Step; 4] = [
+        let steps: [Step; 5] = [
+            |d| d.paint_esc(),
             |d| d.other_light().map(drop),
             |d| d.dimmer().map(drop),
             |d| d.change_key(&Default::default()),
@@ -734,6 +782,23 @@ mod guide {
         let mut d = driver(&sim, Some(&dir.0));
         assert_eq!(stopped(d.compare()), StopReason::SettingsChanged);
         assert_eq!(d.read_only(), None);
+    }
+
+    #[test]
+    fn esc_is_painted_only_where_no_key_is() {
+        let (sim, dir) = (Sim::ak820_v2(), TempDir::new("spark-esc"));
+        sim.state().profile_mut().areas[0].painted[usize::from(Q)] = Some([5, 5, 5]);
+        let mut d = driver(&sim, Some(&dir.0));
+        assert!(matches!(d.paint_esc(), Err(Error::NotNow)));
+        assert_eq!(writes(&sim), 0);
+        // Painted in another program while the step is open: that stays.
+        sim.state().profile_mut().areas[0].painted[usize::from(Q)] = None;
+        d.connect();
+        d.paint_esc().unwrap();
+        sim.state().profile_mut().areas[0].painted[usize::from(Q)] = Some([5, 5, 5]);
+        d.paint_back().unwrap();
+        assert_eq!(sim.state().profile().areas[0].painted[usize::from(Q)], Some([5, 5, 5]));
+        assert!(d.next_due().is_none());
     }
 
     #[test]

@@ -4,9 +4,9 @@
 
 use super::info::Version;
 use super::keymap::Code;
-use super::light::{Effect, Lamp, Palette, LAMPS_PER_PART};
+use super::light::{self, Effect, Lamp, Palette, LAMPS_PER_PART};
 use super::macros::{self, MacroHead, MacroStep, STEPS_PER_PART};
-use super::{frame, range, CodecError, System, COLS, LAYERS, ROWS};
+use super::{frame, range, CodecError, System, CELLS, COLS, LAYERS, ROWS};
 
 /// The profile names AJAZZ's program can list.
 const MAX_PROFILES: u8 = 10;
@@ -254,9 +254,9 @@ impl Read {
 /// AJAZZ's own tool. Nor has the live colour command (`05 05`), after which
 /// a keyboard keeps the last colours (K0).
 ///
-/// The guard for reads refuses all of them. The effect, the palette, a key of
-/// the base layer and the macros pass [`super::guard::guard_write`]; the
-/// lamps wait for the package that uses them.
+/// The guard for reads refuses all of them. The effect, the palette, the
+/// lamps of the keys, a key of the base layer and the macros pass
+/// [`super::guard::guard_write`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Write {
     /// `05 02 area 00 …`: the effect.
@@ -337,6 +337,20 @@ impl Write {
         let write = match *report.get(..4)? {
             [0x05, 0x02, area, 0x00] => Self::Effect { area, effect: Effect::as_read(report).ok()? },
             [0x05, 0x02, area, 0x01] => Self::Palette { area, palette: Palette::parse(report).ok()? },
+            // The keys' only. A lamp is painted or it isn't, and behind the
+            // last cell there is none.
+            [0x05, 0x04, 0, part] if part < parts(0) => {
+                let lamps = light::lamps(report).ok()?;
+                let first = usize::from(part) * LAMPS_PER_PART;
+                let fits = |(i, l): (usize, &Lamp)| match first + i {
+                    at if at < CELLS => matches!(l.mark, 0 | Lamp::PAINTED),
+                    _ => *l == Lamp::default(),
+                };
+                if !lamps.iter().enumerate().all(fits) {
+                    return None;
+                }
+                Self::Lamps { area: 0, part, lamps }
+            }
             // Never an Fn layer, never one of the keyboard's own functions.
             [0x03, 0x04, 0, row] => {
                 let &[col, low, high] = report.get(4..7)? else { return None };
@@ -504,8 +518,18 @@ mod tests {
         }
         let reset = Write::MacroSteps { slot: 1, part: 0, steps: vec![step(4), step(0xF200)] };
         assert_eq!(Write::parse(&reset.wire().unwrap()[1..]), None);
-        let lamps = Write::Lamps { area: 0, part: 0, lamps: [Lamp::default(); LAMPS_PER_PART] };
-        assert_eq!(Write::parse(&lamps.wire().unwrap()[1..]), None);
+        // Lamps are painted or not, on the keys alone, and there are 126.
+        let lamps = |area, part, at: usize, mark| {
+            let mut lamps = [Lamp::default(); LAMPS_PER_PART];
+            lamps[at] = Lamp { rgb: [1, 2, 3], mark };
+            Write::Lamps { area, part, lamps }
+        };
+        for good in [lamps(0, 0, 14, 0xFF), lamps(0, 3, 0, 0), lamps(0, 8, 5, 0xFF)] {
+            assert_eq!(Write::parse(&good.wire().unwrap()[1..]), Some(good));
+        }
+        for bad in [lamps(1, 0, 0, 0xFF), lamps(0, 0, 0, 0xF0), lamps(0, 8, 6, 0xFF), lamps(0, 8, 6, 0)] {
+            assert_eq!(Write::parse(&bad.wire().unwrap()[1..]), None, "{bad:?}");
+        }
     }
 
     #[test]
