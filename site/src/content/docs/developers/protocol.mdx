@@ -557,6 +557,7 @@ An `FF02` packet is `AA 55 CC 33`, a command, its data, and zeros up to 64 bytes
 | `F0`–`F5` | 54 bytes | One sixth of a live frame: 18 LEDs, three bytes each. |
 | `0B`, `F6`–`FB`, `0A` | table number; 54 bytes each; none | Stores a color for every key. On the AK820 MAX `07` with `17 04 03 00 07` goes first, as its Windows program does it. |
 | `04` | layer, key, new key | Changes one key. Its own key code gives it back its own function. |
+| `00`, `01`, `02` | 54 bytes each | Puts a macro on one key: layer, key, how often it plays (1–255), number of steps (1–60), then two bytes a step: the key code, and the wait after it (bit 7: the key is let go; bits 5–6: the unit, 10, 50, 100 or 1,000 ms; bits 0–4: how many). All three packets always go. |
 
 The AK108 V2's page sends its light packets twice, and so does Keymotion's code. The AK820 only gets `07 FF FF`, effect−1, brightness−1 and speed−1; its firmware version is read from feature report `07`.
 
@@ -566,11 +567,12 @@ These rules are stricter than for the other families, because a mistake would ha
 
 - **Whole packets are checked, not only commands.** A light passes the guard only if the maker's own menu can produce it. That makes the packets countable, and the tests count them: 3,730 on the AK820 MAX, 3,490 on the AK108 V2, 455 on the AK820. They are also compared, byte for byte, with lists taken from the maker's programs by somebody who never saw the code (`crates/kb-core/tests/golden`).
 - **The product ID decides.** Sister boards share the name, the collections and the frame, but not the command table: `14` sets the clock on one and the dot-matrix picture on another. Nothing is sent to a product that isn't in the table above, or to a keyboard whose status names another one.
+- **A macro is read whole before its first packet goes.** A packet whose command byte was forgotten is command `00`, so that one passes only as the start of a macro: on a key of the base layer, with known keys, and with every key it presses let go of again. The makers' tools would also send a macro that leaves a key down; here it is refused. A macro can't be read back, so one made in AJAZZ's program is lost when its key gets another. The way back is the key's own code (`04`). That was recorded on a real keyboard for a key that acted as another one; AJAZZ's pages send the same packet for a key with a macro, but nobody has recorded whether that removes it.
 - **Order matters.** `F6`, the number after the last live part, would write memory, so a live frame ends at `F5`, needs an open live mode, and stored colors pass only from the first part to the last.
 - **A keyboard that doesn't answer gets nothing.** Every write needs an answered status request from the last 0.7 seconds (2 seconds between live frames). The one exception is the light that closes the live mode.
 - **What is opened gets closed.** The live mode can only be opened together with the light to go back to. That light is sent at the end, after any error, and, from a note on disk, by the next connection after a crash or a pulled cable. If somebody picks another light on the keyboard meanwhile, theirs stays. A table of colors that wasn't finished is closed the same way.
 
-Never sent: `00`–`02` (macros; a packet without its command byte is a macro write), `05` (light off on one page; no keyboard was seen to take it), `08` (factory reset, Bluetooth pairings included), `0F` (forgets every key assignment), `09`, `0C`, `0D`, `10`, `13`, `14`, the screen commands, the AK820's key tables and its reset `F0 AA`, and anything of the updater's.
+Never sent: `05` (light off on one page; no keyboard was seen to take it), `08` (factory reset, Bluetooth pairings included), `0F` (forgets every key assignment), `09`, `0C`, `0D`, `10`, `13`, `14`, the screen commands, the AK820's key tables and its reset `F0 AA`, and anything of the updater's.
 
 ## Credits
 

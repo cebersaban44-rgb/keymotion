@@ -473,7 +473,8 @@ pub trait Steps {
     fn paint_back(&mut self) -> driver::Result<()> {
         no_such()
     }
-    fn put_macro(&mut self) -> driver::Result<()> {
+    /// `held`: as in [`Self::change_key`].
+    fn put_macro(&mut self, _held: &LayerMap) -> driver::Result<()> {
         no_such()
     }
     fn macro_back(&mut self) -> driver::Result<()> {
@@ -541,6 +542,14 @@ impl Session {
     pub fn goes_on(&mut self, after: Duration) {
         if let Some(r) = self.running.as_mut() {
             r.next = Instant::now() + after;
+        }
+    }
+
+    /// Its time is over now (the tests don't wait for it).
+    #[cfg(test)]
+    pub fn hurry(&mut self) {
+        if let Some(r) = self.running.as_mut() {
+            r.until = Instant::now();
         }
     }
 

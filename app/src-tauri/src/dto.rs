@@ -652,6 +652,9 @@ pub struct TrialInfo {
     /// Those open because owners saw them work: nothing to try. Not one the
     /// user said didn't work here: that one is the guide's again.
     pub proven: Vec<kb_features::UnlockStep>,
+    /// Those open only because this computer saved with them before: nobody
+    /// has answered, here or elsewhere, and the guide still asks.
+    pub used: Vec<kb_features::UnlockStep>,
     /// Steps answered "Didn't work" on this keyboard.
     pub failed: Vec<kb_features::UnlockStep>,
     /// The step the guide shows now, open for the session.
@@ -751,11 +754,12 @@ pub struct KeyboardFacts {
     /// The keyboard says itself how it stands (whether it charges, its
     /// screen); else its lights tell what they can.
     pub reports_itself: bool,
+    /// It shows live frames: a preview, music, gauges, reminders. Else its
+    /// light is one of its effects and nothing more.
+    pub live_lights: bool,
     /// The keyboard says what its own settings are (sleep time, key
     /// response); else the app's record is all there is of them.
     pub reports_settings: bool,
-    /// Live lights (music, games, gauges, previews) can show on it.
-    pub live_lights: bool,
     /// Its effects have numbers of their own (`KeyboardInfo.ownEffects`).
     pub own_effects: bool,
     /// The saved lighting comes back some seconds after a preview, and the
@@ -773,6 +777,14 @@ pub struct KeyboardFacts {
     /// AJAZZ's old driver knows its firmware and can put the factory
     /// animation back.
     pub known_to_old_driver: bool,
+    /// The test guide does each step itself (guide.rs), one small thing at a
+    /// time: nobody of the project has such a keyboard, and what one owner saw
+    /// work opens nothing for others. Else it opens the pages and watches what
+    /// is saved there.
+    pub guide_acts: bool,
+    /// AJAZZ's own page for its keyboards of this family, for whoever doesn't
+    /// want to try Keymotion on one (`open_makers_page`).
+    pub makers_page: Option<&'static str>,
 }
 
 impl From<&kb_devices::Facts> for KeyboardFacts {
@@ -782,8 +794,8 @@ impl From<&kb_devices::Facts> for KeyboardFacts {
             read_when_opened: f.read_when_opened,
             backups: f.backups,
             reports_itself: f.reports_itself,
-            reports_settings: f.reports_settings,
             live_lights: f.live_lights,
+            reports_settings: f.reports_settings,
             own_effects: f.own_effects,
             says_light_lingers: f.says_light_lingers,
             red_read_back_is_open: f.red_read_back_is_open,
@@ -791,6 +803,8 @@ impl From<&kb_devices::Facts> for KeyboardFacts {
             upload_replaces_clock: f.upload_replaces_clock,
             upload_stops: f.upload_stops,
             known_to_old_driver: f.known_to_old_driver,
+            guide_acts: !f.results_carry,
+            makers_page: f.makers_page,
         }
     }
 }
@@ -1569,6 +1583,15 @@ mod tests {
                 (0xFF68, 0x61, "06 68 ff 09 61 a1 01 75 08 95 40 09 62 81 02 09 63 91 02 c0"),
                 (0xFF67, 0x61, "06 67 ff 09 61 a1 01 75 08 95 40 09 64 81 02 96 08 10 09 63 91 02 c0"),
             ],
+            // One channel; the other is one they have for nothing of ours.
+            "shinetek-ff02" => [
+                (0xFF02, 0x02, "06 02 ff 09 02 a1 01 75 08 95 40 09 03 81 00 09 04 91 00 c0"),
+                (0xFF01, 0xFF01, "06 01 ff 0a 01 ff a1 01 85 06 09 2f 15 00 26 ff 00 75 08 95 03 81 00 c0"),
+            ],
+            "shinetek-ff01" => [
+                (0xFF01, 0x01, "06 01 ff 09 01 a1 01 85 07 75 08 95 3f 09 04 91 02 09 03 b1 02 c0"),
+                (0xFF00, 0x01, "06 00 ff 09 01 a1 01 85 03 19 f1 29 f8 15 00 25 01 75 01 95 08 81 02 c0"),
+            ],
             other => panic!("say here which channels a keyboard of the {other} family has"),
         };
         let product = mode.product_is.first().or(mode.product_contains.as_ref()).cloned();
@@ -1606,30 +1629,34 @@ mod tests {
                 let (suffix, battery, budget, proven_frames, actions) = match family {
                     "sonix-ff13" => ("", false, "ff13", 135, keys(true)),
                     "ajazz-aa" => (".aa", true, "aa", 0, keys(false)),
+                    "shinetek-ff02" => (".st", true, "unknown", 0, keys(false)),
+                    "shinetek-ff01" => (".st1", false, "unknown", 0, keys(false)),
                     other => panic!("say here what a keyboard of the {other} family is known for"),
                 };
-                let aa = family == "ajazz-aa";
+                let (ff13, aa) = (family == "sonix-ff13", family == "ajazz-aa");
                 assert_eq!(json["recordId"], format!("{}{suffix}", m.id));
                 assert_eq!(json["batteryOverUsb"], battery, "{}", m.id);
                 let facts = serde_json::json!({
-                    "writable": true,
+                    "writable": ff13 || aa,
                     "readWhenOpened": aa,
                     "backups": aa,
-                    "reportsItself": aa,
-                    "liveLights": true,
+                    "reportsItself": aa || family == "shinetek-ff02",
+                    "liveLights": family != "shinetek-ff01",
                     "reportsSettings": aa,
                     "ownEffects": false,
                     "saysLightLingers": aa,
-                    "redReadBackIsOpen": !aa,
-                    "clockTurnsTheScreen": !aa,
+                    "redReadBackIsOpen": ff13,
+                    "clockTurnsTheScreen": ff13,
                     "uploadReplacesClock": aa,
                     "uploadStops": aa,
-                    "knownToOldDriver": !aa,
+                    "knownToOldDriver": ff13,
+                    "guideActs": !ff13 && !aa,
+                    "makersPage": m.protocol_of(mode).facts().makers_page,
                 });
                 assert_eq!(json["facts"], facts);
-                // "AA" keyboards have no level 0, and one ends at 4.
+                // Only "04 xx" keyboards have a level 0, and one ends at 4.
                 let x87 = m.id == "board-x87pro-aa" && mode.pid == 0x80A1;
-                let levels = LevelRange { min: u8::from(aa), max: if x87 { 4 } else { 5 } };
+                let levels = LevelRange { min: u8::from(!ff13), max: if x87 { 4 } else { 5 } };
                 let limits = KeyboardLimits {
                     brightness: levels,
                     speed: levels,
