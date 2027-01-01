@@ -1209,6 +1209,14 @@ pub struct KeyboardInfo {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub link: Option<ReceiverLink>,
+    /// What the guide or a live light changed on the keyboard, by its steps,
+    /// and can't go back yet: Keymotion paused it, a second keyboard is on the
+    /// cable, another program talks to this one. It goes back later by
+    /// itself; what is chosen on the keyboard until then is replaced, unless
+    /// the keyboard tells (only the AK820 MAX does, its light).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub put_back_waits: Option<Vec<kb_features::UnlockStep>>,
     /// The last key code (HID usage, as in `KeyActionInfo.key.code`) the
     /// keyboard's own report carries in this connection: 0x65 or 0xFF on the
     /// keyboards seen so far. Windows drops a code past it, so F13–F24
@@ -1334,6 +1342,7 @@ impl KeyboardInfo {
             ble_connected: k.connection == ConnectionKind::Bluetooth
                 && k.ble.as_ref().map_or(k.standard_collections > 0, |b| b.connected),
             link: None,
+            put_back_waits: None,
             // Read by the device actor, from the report descriptors.
             top_key: None,
             top_media: None,

@@ -16,6 +16,7 @@ import type { SettingsCut } from "./SettingsCut";
 import type { SettingsOffer } from "./SettingsOffer";
 import type { TrialAsk } from "./TrialAsk";
 import type { TrialInfo } from "./TrialInfo";
+import type { UnlockStep } from "./UnlockStep";
 
 export type KeyboardInfo = { 
 /**
@@ -93,6 +94,14 @@ bleConnected: boolean,
  * 2.4 GHz receiver only: whether the keyboard behind it answers.
  */
 link?: ReceiverLink, 
+/**
+ * What the guide or a live light changed on the keyboard, by its steps,
+ * and can't go back yet: Keymotion paused it, a second keyboard is on the
+ * cable, another program talks to this one. It goes back later by
+ * itself; what is chosen on the keyboard until then is replaced, unless
+ * the keyboard tells (only the AK820 MAX does, its light).
+ */
+putBackWaits?: Array<UnlockStep>, 
 /**
  * The last key code (HID usage, as in `KeyActionInfo.key.code`) the
  * keyboard's own report carries in this connection: 0x65 or 0xFF on the
