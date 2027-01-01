@@ -408,8 +408,9 @@ impl SimBoard {
         let kind = Kind::named(name);
         let Some(board) = Board::named(name).or(kind.as_ref().map(|_| Board::Ak980)) else {
             return Err(format!(
-                "{ENV}={name}: the simulator knows `aa769`, `aa8802`, `aa-mk87`, `aa-sk98`, `aa-unknown`, `aa-nameless`, \
-                 `aa-he80`, `ff13-aks075`, `rx980`, `shinetek-ak820max`, `shinetek-ak820` and `sparklink-ak820v2`"
+                "{ENV}={name}: the simulator knows `aa769`, `aa8802`, `aa-mk87`, `aa-sk98`, `aa-unknown`, \
+                 `aa-nameless`, `aa-he80`, `ff13-aks075`, `rx980`, `shinetek-ak820max`, `shinetek-ak820` and \
+                 `sparklink-ak820v2`"
             ));
         };
         let sim = board.sim();
@@ -739,7 +740,8 @@ impl SimBoard {
             }
             Kind::Spark(sim, usb) => {
                 let fits = kb_core::spark::could_be(&iface, &usb.interfaces());
-                fits.then(|| crate::kinds::ask_spark(sim.open()).ok()).flatten()
+                let limit = crate::kinds::SPARK_ASKING;
+                fits.then(|| crate::kinds::ask_spark(sim.open_to_ask(limit)).ok()).flatten()
             }
         }
     }
