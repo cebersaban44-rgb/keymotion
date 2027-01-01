@@ -66,6 +66,16 @@ pub struct MacroHead {
 }
 
 impl MacroHead {
+    /// What AJAZZ's program writes to take a macro out of its slot.
+    pub const EMPTY: Self = Self { valid: 1, steps: 0, repeat: 1, play: 0 };
+    /// How memory reads that was never written to.
+    pub const ERASED: Self = Self { valid: 0xFF, steps: u16::MAX, repeat: u16::MAX, play: 0xFF };
+
+    /// There is no macro: none of its steps, or never anything.
+    pub fn is_empty(self) -> bool {
+        (self.valid <= 1 && self.steps == 0) || self == Self::ERASED
+    }
+
     pub fn parse(reply: &[u8]) -> Result<Self, CodecError> {
         let d = data(reply, 3, 6)?;
         Ok(Self { valid: d[0], steps: u16_at(d, 1), repeat: u16_at(d, 3), play: d[5] })
@@ -232,6 +242,13 @@ mod tests {
             (1, Play::Times(2), 1),
         ] {
             assert!(MacroHead::chosen(steps, play, times).is_err(), "{steps} {play:?} {times}");
+        }
+        for (empty, other) in [
+            (head(0, 0, 0, 0), head(0, 1, 0, 0)),
+            (MacroHead::EMPTY, head(7, 0, 1, 0)),
+            (MacroHead::ERASED, head(0xFF, 0xFFFF, 1, 0)),
+        ] {
+            assert!(empty.is_empty() && !other.is_empty(), "{empty:?} {other:?}");
         }
         for good in [head(1, 960, 9999, 0), head(1, 1, 0xFFFF, 5)] {
             assert!(good.can_be_chosen(), "{good:?}");

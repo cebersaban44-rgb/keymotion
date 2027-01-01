@@ -418,12 +418,13 @@ impl Spark {
         })
     }
 
-    fn read_macros(&mut self, space: MacroSpace) -> Result<Vec<MacroRecord>> {
+    /// Every slot that isn't empty.
+    pub(super) fn read_macros(&mut self, space: MacroSpace) -> Result<Vec<MacroRecord>> {
         let mut out = Vec::new();
         for slot in 0..space.slots {
             let reply = self.ask(Read::MacroHead { slot })?;
             let head = MacroHead::parse(&reply)?;
-            if head == MacroHead::default() {
+            if head.is_empty() && head != MacroHead::ERASED {
                 continue;
             }
             // A length no macro can have, as an erased slot could read: kept

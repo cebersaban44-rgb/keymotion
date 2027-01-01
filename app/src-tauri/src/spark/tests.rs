@@ -301,6 +301,36 @@ fn it_is_opened_through_the_ports_and_shows_its_keys() {
 }
 
 #[test]
+fn a_damaged_backup_is_none() {
+    let (sim, dir) = (Sim::ak980_max(), TempDir::new("spark-damaged"));
+    driver(&sim, Some(&dir.0));
+    let at = backups::dir(&dir.0);
+    let (file, backup) = backups_in(&dir).remove(0);
+    let text = std::fs::read_to_string(at.join(&file)).unwrap();
+    let steps = text.find("\"keys\"").unwrap();
+    let digit = steps + text[steps..].find("14").unwrap();
+    let mut other = text.clone();
+    other.replace_range(digit..digit + 2, "15");
+    let unchecked = text.replace("\"check\"", "\"note\"");
+    for damaged in [other, unchecked] {
+        assert_ne!(damaged, text);
+        std::fs::write(at.join(&file), damaged).unwrap();
+        let e = load::<SparkSnapshot>(&at, &file).unwrap_err();
+        assert!(e.contains("not what was saved"), "{e}");
+        assert!(backups_in(&dir).is_empty());
+    }
+    std::fs::write(at.join(&file), text).unwrap();
+    assert_eq!(load::<SparkSnapshot>(&at, &file).unwrap(), backup);
+}
+
+/// The hash doesn't go by the order a file, or a library, puts things in.
+#[test]
+fn a_backups_hash_stays_the_same() {
+    let snapshot = serde_json::json!({ "b": 1, "a": { "d": [1, 2], "c": "x" } });
+    assert_eq!(backups::check_of(&snapshot), "b8f50fee386dc590ac2097dc5baeecd6");
+}
+
+#[test]
 fn backups_of_two_families_lie_side_by_side() {
     let (sim, dir) = (Sim::ak980_max(), TempDir::new("spark-two"));
     driver(&sim, Some(&dir.0));
