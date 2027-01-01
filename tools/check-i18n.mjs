@@ -22,8 +22,10 @@
 //      no-break space before "%" and «» quotes (warnings), and no
 //      "пожалуйста"; a label without a full stop in English has none in the
 //      translation.
-//   7. Glossary: words the plan forbids (трей, донгл, 托盘, 您). TODO: the
-//      approved terms, once app/src/lib/i18n/glossary.json exists.
+//   7. Words: one name for one thing (tools/words.mjs: what not to write in
+//      Russian and Chinese, and what instead). Also on the site's pages, in
+//      the READMEs and under "Unreleased" in the changelogs; what a released
+//      version's notes say stays as it was.
 //   8. Length: a short English label (under 20 characters) whose Russian
 //      text is over 1.5 times as long, or whose Chinese text is wider (a
 //      Chinese character counts twice): warnings, listed with --details.
@@ -43,7 +45,7 @@
 //        node tools/check-i18n.mjs --stamp ru   record the English behind ru.ts
 
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
@@ -51,6 +53,7 @@ import { parseArgs } from "node:util";
 // Node loads the app's TypeScript as it is (type stripping), so the checks
 // use the parser the app uses.
 import { parseMessage, placeholderNames, plurals } from "../app/src/lib/i18n/plural.ts";
+import { wrongWords } from "./words.mjs";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 export const DICT_DIR = join(root, "app", "src", "lib", "i18n");
@@ -105,19 +108,6 @@ const SAME_IN_RUSSIAN = new Set(["conn.bluetooth"]);
 
 /** Stays in English, character for character (Riot's policy). */
 export const ENGLISH_ONLY = new Set(["games.lol.legal"]);
-
-/** Words the plan rules out (glossary: "yasak" column). */
-const FORBIDDEN = {
-  ru: [
-    { re: /трей/iu, why: "трей (say where the icon is: значок Keymotion рядом с часами)" },
-    { re: /донгл/iu, why: "донгл (USB-приёмник)" },
-    { re: /пожалуйста/iu, why: "пожалуйста (no 'please' in the interface)" },
-  ],
-  "zh-CN": [
-    { re: /托盘/u, why: "托盘 (say where the icon is: 任务栏时钟旁的 Keymotion 图标)" },
-    { re: /您/u, why: "您 (use 你, or no pronoun)" },
-  ],
-};
 
 const RUSSIAN_PLURAL_FORMS = ["one", "few", "many", "other"];
 const HAN = /\p{Script=Han}/u;
@@ -297,10 +287,8 @@ export function checkDictionaries(dicts, { release = false, meta = null } = {}) 
         if (/["“”„]/u.test(plain)) add("warning", lang, key, "punctuation", "quotes: «…» (the plan's choice, until the reviewer decides)");
       }
 
-      // 7. Forbidden words.
-      for (const f of FORBIDDEN[lang] ?? []) {
-        if (f.re.test(plain)) add("error", lang, key, "glossary", `uses ${f.why}`);
-      }
+      // 7. Words.
+      for (const why of wrongWords(lang, plain, { key })) add("error", lang, key, "glossary", why);
 
       // 8. Length.
       if (source.length < 20 && LETTER.test(source)) {
@@ -322,6 +310,45 @@ export function checkDictionaries(dicts, { release = false, meta = null } = {}) 
     }
   }
   return findings;
+}
+
+/** The pages and files in Russian and Chinese beside the dictionaries. */
+const PAGES = [
+  { lang: "ru", dir: "site/src/content/docs/ru", files: ["README.ru.md", "CHANGELOG.ru.md"] },
+  { lang: "zh-CN", dir: "site/src/content/docs/zh-cn", files: ["README.zh-CN.md", "CHANGELOG.zh-CN.md"] },
+];
+
+/**
+ * Wrong words (rule 7) in the text of a page or changelog: [{ line, message }].
+ * The notes of a released version ("## [1.4.2] - …", "## Keymotion 1.4.2")
+ * say what it said then, so they aren't looked at.
+ */
+export function checkPage(lang, text) {
+  const findings = [];
+  let released = false;
+  text.split("\n").forEach((line, i) => {
+    if (/^## /.test(line)) released = /^## (?:\[|Keymotion )\d/.test(line);
+    if (released) return;
+    for (const message of wrongWords(lang, line, { where: "page" })) findings.push({ line: i + 1, message });
+  });
+  return findings;
+}
+
+/** checkPage for every page: [{ file, line, message }]. */
+export function checkPages() {
+  return PAGES.flatMap(({ lang, dir, files }) => {
+    const pages = readdirSync(join(root, dir), { recursive: true })
+      .filter((f) => /\.mdx?$/.test(f))
+      .map((f) => `${dir}/${f.replace(/\\/g, "/")}`);
+    return [...pages, ...files].flatMap((file) =>
+      checkPage(lang, readFileSync(join(root, file), "utf8")).map((f) => ({ file, ...f })),
+    );
+  });
+}
+
+/** Lines of a dictionary file with a no-break space nobody can see (it is written \u00a0 there). */
+export function hiddenSpaces(source) {
+  return source.split("\n").flatMap((l, i) => (l.includes("\u00a0") ? [i + 1] : []));
 }
 
 /** The dictionaries in `dir`, and where each key is (file, line). */
@@ -380,8 +407,22 @@ function main() {
       if (ci) console.log(`::${f.level} file=${file},line=${line}::${text}`);
       else console.log(`${file}:${line}: ${f.level}: ${text}`);
     }
-    const errors = findings.filter((f) => f.level === "error").length;
-    const warnings = findings.length - errors;
+    const elsewhere = [
+      ...checkPages().map((f) => ({ ...f, message: `${f.message} [glossary]` })),
+      ...LANGUAGES.flatMap(({ file }) =>
+        hiddenSpaces(readFileSync(join(DICT_DIR, file), "utf8")).map((line) => ({
+          file: `app/src/lib/i18n/${file}`,
+          line,
+          message: "has a no-break space nobody can see: write \\u00a0 [punctuation]",
+        })),
+      ),
+    ];
+    for (const f of elsewhere) {
+      if (ci) console.log(`::error file=${f.file},line=${f.line}::${f.message}`);
+      else console.log(`${f.file}:${f.line}: error: ${f.message}`);
+    }
+    const errors = findings.filter((f) => f.level === "error").length + elsewhere.length;
+    const warnings = findings.filter((f) => f.level !== "error").length;
     const total = Object.keys(dicts.en).length;
     console.log("");
     for (const lang of PARTIAL) {
@@ -398,7 +439,7 @@ function main() {
           ".",
       );
     }
-    console.log(`Dictionaries: ${errors} error(s), ${warnings} warning(s)${meta ? "" : "; no meta.json yet, so no stale check"}.`);
+    console.log(`Dictionaries and pages: ${errors} error(s), ${warnings} warning(s)${meta ? "" : "; no meta.json yet, so no stale check"}.`);
     return errors ? 1 : 0;
   });
 }

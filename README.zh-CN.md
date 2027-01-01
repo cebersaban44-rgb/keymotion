@@ -7,7 +7,7 @@
 <p align="center">
   免费开源的 Windows 应用，适用于黑爵（AJAZZ）、狼蛛（AULA）、EPOMAKER 以及其他采用同一 SONiX 平台的品牌键盘，<br>
   例如黑爵 AK980 V2（带屏版）、AK820 Pro 和狼蛛 F75 Max：灯光、自定义按键、宏，还能在键盘屏幕上显示你自己的 GIF。无需官方驱动。<br>
-  还有音乐模式、带英雄联盟灯光的游戏时段、按应用切换配置文件，以及 AI 编程智能体的灯光提醒。
+  还有音乐律动、带英雄联盟灯光的游戏时段、按应用切换配置文件，以及 AI 编程智能体的灯光提醒。
 </p>
 
 <p align="center">
@@ -60,7 +60,7 @@
 | | |
 |---|---|
 | **是什么** | 黑爵（AJAZZ）、狼蛛（AULA）、EPOMAKER 以及同一 SONiX 平台上其他品牌键盘的设置应用，可代替品牌自己的软件：逐键 RGB 灯光和灯效、基础层和 Fn 层的自定义按键、宏，以及键盘屏幕上的图片、GIF 和视频 |
-| **键盘** | [支持哪些键盘？](#支持哪些键盘) · 还不认识你的键盘？Keymotion 不会向它发送任何内容，并在应用内提供**发送键盘信息** |
+| **键盘** | [支持哪些键盘？](#支持哪些键盘) · 暂时无法识别你的键盘？Keymotion 不会向它发送任何内容，并在应用内提供**发送键盘信息** |
 | **Windows** | 10 和 11，64 位 · 无需管理员权限 |
 | **价格、许可证** | 免费，无需账号 · MIT 或 Apache-2.0 |
 | **获取** | [Microsoft Store](https://apps.microsoft.com/detail/9NL03GDZZ0ZS)（由 Microsoft 签名）· [GitHub 安装程序](https://github.com/cebersaban44-rgb/keymotion/releases/latest) |
@@ -73,14 +73,14 @@
 
 Keymotion 专为黑爵（AJAZZ）、狼蛛（AULA）、EPOMAKER 以及其他采用同一 SONiX 平台的品牌键盘打造。
 <!-- keyboards:family -->
-这个家族包括黑爵 AK980 V2（带屏版）、AK980 V2 PRO、AK820 Pro、AK820 MAX、AK35I V3 MAX、AKS075、AK650 和 AK980；狼蛛 F75 Max、F108 Pro、NOVA75、EA75 Max、S75 Pro 和 F98 Pro；EPOMAKER TH108 PRO、TH99 PRO、TH85 MAX、TH80 V2 PRO、G84 Pro、EA75、x AULA F75 Max、x AULA F108 Pro 和 AK820 Pro；Womier SK80 PRO、WK75、M87 Pro 和 M90，以及狼途 LT-104。Attack Shark、LEOBOG、YUNZII、EWEADN、Fantech、WEIKAV、Redragon、Lenovo、ABKO、QSENN、CIDOO、XuanYuan、VOICSKY、Valkyrie 和 Marvo 等众多品牌的键盘也采用同一平台：[Keymotion 认识的所有名称](https://cebersaban44-rgb.github.io/keymotion/zh-cn/keyboards/all/)。
+这个家族包括黑爵 AK980 V2（带屏版）、AK980 V2 PRO、AK820 Pro、AK820 MAX、AK35I V3 MAX、AKS075、AK650 和 AK980；狼蛛 F75 Max、F108 Pro、NOVA75、EA75 Max、S75 Pro 和 F98 Pro；EPOMAKER TH108 PRO、TH99 PRO、TH85 MAX、TH80 V2 PRO、G84 Pro、EA75、x AULA F75 Max、x AULA F108 Pro 和 AK820 Pro；Womier SK80 PRO、WK75、M87 Pro 和 M90，以及狼途 LT-104。Attack Shark、LEOBOG、YUNZII、EWEADN、Fantech、WEIKAV、Redragon、Lenovo、ABKO、QSENN、CIDOO、XuanYuan、VOICSKY、Valkyrie 和 Marvo 等众多品牌的键盘也采用同一平台：[Keymotion 能识别的所有名称](https://cebersaban44-rgb.github.io/keymotion/zh-cn/keyboards/all/)。
 <!-- /keyboards:family -->
 
 插上键盘，Keymotion 会告诉你它能做什么：
 
-1. 从 Microsoft Store 或 GitHub [安装 Keymotion](https://cebersaban44-rgb.github.io/keymotion/zh-cn/guide/install/)，用 USB 数据线连接键盘。如果键盘有连接方式开关，请拨到 USB。
+1. 从 Microsoft Store 或 GitHub [安装 Keymotion](https://cebersaban44-rgb.github.io/keymotion/zh-cn/guide/install/)，用 USB 数据线连接键盘。如果键盘有连接模式开关，请拨到 USB。
 2. Keymotion 会识别键盘，并开启已为它准备好的功能。如果你的键盘上还有功能没有得到确认，简短的测试向导会一步一步开启它们。
-3. 如果 Keymotion 还不认识你的键盘，它会在应用内提供**发送键盘信息**，不需要 GitHub 账号。我们会添加支持；如果你勾选**我的键盘获得支持时通知我**，键盘获得支持时我们会通知你。
+3. 如果 Keymotion 暂时无法识别你的键盘，它会在应用内提供**发送键盘信息**，不需要 GitHub 账号。我们会添加支持；如果你勾选**我的键盘获得支持时通知我**，键盘获得支持时我们会通知你。
 
 我们根据厂商自己的软件，以及键盘主人发送的信息来添加键盘。在确认某项功能能在你的键盘上正常工作之前，Keymotion 不会向键盘写入任何内容，所以尝试不会给键盘带来任何风险。详见[你的键盘](https://cebersaban44-rgb.github.io/keymotion/zh-cn/help/keyboards/)页面。
 
@@ -96,7 +96,7 @@ Keymotion 专为黑爵（AJAZZ）、狼蛛（AULA）、EPOMAKER 以及其他采�
 | <img src="docs/images/features/screen.webp" width="240" alt="为键盘屏幕准备图片"> | **屏幕工作室**<br>把图片、GIF、视频和文字卡片放到键盘屏幕上。 |
 | <img src="docs/images/features/live-screen.webp" width="240" alt="屏幕上的实时卡片"> | **实时屏幕**<br>自动更新的卡片：正在播放的歌曲、你的下一个会议、专注计时器。 |
 | <img src="docs/images/features/focus.webp" width="240" alt="按键上的专注计时器"> | **专注与提醒**<br>专注计时器、提醒，以及在按键上亮起的系统指标。 |
-| <img src="docs/images/features/music.webp" width="240" alt="音乐模式：按键灯光以光柱、节拍、响度光带和波浪的形式随声音变化"> | **音乐模式**<br>随电脑播放的声音变化的按键灯光：从低音到高音的光柱、随每个节拍闪动的脉冲、一条表示响度的光带，或者波浪。不会录制声音，也不使用麦克风。 |
+| <img src="docs/images/features/music.webp" width="240" alt="音乐律动：按键灯光以光柱、节拍、响度光带和波浪的形式随声音变化"> | **音乐律动**<br>随电脑播放的声音变化的按键灯光：从低音到高音的光柱、随每个节拍的闪动、一条表示响度的光带，或者波浪。不会录制声音，也不使用麦克风。 |
 | <img src="docs/images/features/game-session.webp" width="240" alt="英雄联盟灯光：生命值在按键上逐渐消退，法力值在 F 键上逐渐耗尽"> | **游戏时段**<br>识别你何时在玩游戏：游戏开始时在屏幕上显示一张卡片，结束时显示结算卡片，并点亮游戏用到的按键。在英雄联盟（League of Legends）中，你的生命值、法力值和对局中的事件会显示在按键上。国服（腾讯）未测试。 |
 | <img src="docs/images/features/profiles.webp" width="240" alt="将所有游戏和一个程序分别关联到各自的配置文件"> | **按应用切换配置文件**<br>将灯光、按键和宏保存为配置文件。每个程序（或所有游戏）来到前台时，都会切换到各自的配置文件。 |
 | <img src="docs/images/features/ai-agents.webp" width="240" alt="键盘屏幕上的 AI 智能体卡片：Tests、All 214 passed、Ready to merge"> | **AI 编程智能体**<br>Claude Code 和 Codex 完成任务、等待你批准或出错时，用灯光告诉你；智能体还可以在按键上写字，或向屏幕发送卡片。[详见下文](#ai-编程智能体)。 |
@@ -125,13 +125,13 @@ Keymotion 有两种获取方式。两者是同一个应用，版本相同，发�
 **从 Microsoft Store 安装**
 
 1. 打开 [Microsoft Store 中的 Keymotion](https://apps.microsoft.com/detail/9NL03GDZZ0ZS?referrer=appbadge&mode=full)，选择**获取**。
-2. 用 USB 数据线连接键盘。如果键盘有连接方式开关，请拨到 USB。
+2. 用 USB 数据线连接键盘。如果键盘有连接模式开关，请拨到 USB。
 
 **从 GitHub 安装**
 
 1. 从[最新版本](https://github.com/cebersaban44-rgb/keymotion/releases/latest)页面下载安装程序 `Keymotion_<版本号>_x64-setup.exe`。该页面列有它的 SHA-256 校验值。
 2. 运行安装程序，按照步骤操作。
-3. 用 USB 数据线连接键盘。如果键盘有连接方式开关，请拨到 USB。
+3. 用 USB 数据线连接键盘。如果键盘有连接模式开关，请拨到 USB。
 
 > [!NOTE]
 > GitHub 上的安装程序尚未签名，因此 Windows 可能会显示“Windows 已保护你的电脑”。选择**更多信息**，然后选择**仍要运行**。如果开启了智能应用控制，Windows 可能会直接阻止它运行；安装 Microsoft Store 版时不会遇到这两种情况。参见[代码签名政策](#代码签名政策)。

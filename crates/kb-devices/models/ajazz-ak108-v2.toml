@@ -13,7 +13,9 @@ vendor = "AJAZZ"
 protocol = "shinetek-ff02"
 layout = "108"
 key_count = 108
-# Not known: no picture or report says, and nothing in the app drives one.
+# Not known: no picture or report says. The page also has a picture for a dot screen
+# (commands `13` and `14`), so this model, or another one of the page's, has one; the app
+# sends nothing to it.
 has_knob = false
 has_side_light = false
 

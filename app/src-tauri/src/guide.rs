@@ -99,13 +99,22 @@ impl GuideAction {
         }
     }
 
+    /// The steps it can be asked for on: one of them has to be open. The
+    /// light goes back on every step that showed another.
+    pub fn on_steps(&self) -> Vec<UnlockStep> {
+        match self {
+            Self::LightBack => vec![UnlockStep::Effect, UnlockStep::Live, UnlockStep::PerKey],
+            _ => self.step().into_iter().collect(),
+        }
+    }
+
     /// It changes something its owner can see or try out. Not what puts it
-    /// back: that alone says nothing about the step.
+    /// back, nor the light written as it was: those alone say nothing about
+    /// the step.
     pub fn shows(&self) -> bool {
         match self {
             Self::LightDimmer
             | Self::LightSteady
-            | Self::LightSame
             | Self::LightOther
             | Self::LiveShow
             | Self::PaintEsc
@@ -114,6 +123,7 @@ impl GuideAction {
             Self::Ask
             | Self::Listen
             | Self::OldLight { .. }
+            | Self::LightSame
             | Self::LightBack
             | Self::KeyBack
             | Self::Backup
@@ -492,6 +502,8 @@ struct Running {
     run: Run,
     until: Instant,
     next: Instant,
+    /// Something of it was on the keyboard to be seen.
+    seen: bool,
     reply: Reply,
 }
 
@@ -514,7 +526,7 @@ impl Session {
             Run::Listen => LISTEN_FOR,
             Run::Show => SHOW_FOR,
         };
-        self.running = Some(Running { run, until: now + time, next: now, reply });
+        self.running = Some(Running { run, until: now + time, next: now, seen: false, reply });
     }
 
     /// When the next piece of what runs is due; `None`: nothing runs.
@@ -540,6 +552,17 @@ impl Session {
         if let Some(r) = self.running.as_mut() {
             r.until = Instant::now();
         }
+    }
+
+    /// A piece of it was there to be seen.
+    pub fn saw(&mut self) {
+        if let Some(r) = self.running.as_mut() {
+            r.seen = true;
+        }
+    }
+
+    pub fn seen(&self) -> bool {
+        self.running.as_ref().is_some_and(|r| r.seen)
     }
 
     pub fn was_asked(&mut self, key: &str) {
