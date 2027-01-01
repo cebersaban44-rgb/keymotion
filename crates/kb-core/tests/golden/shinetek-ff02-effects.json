@@ -8,7 +8,7 @@
   "sets": [
     {"set": "a036-web", "count": 2690, "sha256": "eb61df55b81db0dc28ae18e1e853f07a6c7643e7966b120f48af30ab8fdc5081", "sent": "once, 50 ms", "src": "a036-page@13661", "second_method": "page text, lifted mechanically"},
     {"set": "a036-windows", "count": 3690, "sha256": "cd0e46a3d9319c944a0dbcae86355ded4af305aeb6dc71ecc56a69d003cbe2c6", "sent": "once", "src": "win@11130", "second_method": "machine code, lifted mechanically"},
-    {"set": "a143-web", "count": 3315, "sha256": "5a78025c706b5c497eb027a4bce2274964dfd440ae6d352af8ebb049697e74ec", "sent": "twice, 50 ms then 10 ms", "src": "a143-page@16222", "second_method": "page text, lifted mechanically"}
+    {"set": "a143-web", "count": 3490, "sha256": "0dd2edd40cfb12d0fef0e7895496f3b321f1b76e85e2b6bfb3f98bccc35c3b7b", "sent": "twice, 50 ms then 10 ms", "src": "a143-page@16222", "second_method": "page text, lifted mechanically"}
   ],
   "both_a036": {"in both": 2650, "in either": 3730, "difference": "the 40 web-only and 40 Windows-only packets are all mode 7 (static): speed byte 02 on the web, 03 in the Windows program; the Windows program also has direction 1 for modes 1, 3, 6, 9, 19"},
   "modes": [
@@ -53,7 +53,7 @@
     {"set": "a143-web", "mode": 7, "brightness": [1, 5], "speed": [3, 3], "direction": [0], "colour": [0, 7], "count": 40, "sha256": "0c246cc5b43a3914af28f44bff4c6b826cc57e06330774872ccbc5dd7d4564ca"},
     {"set": "a143-web", "mode": 8, "brightness": [1, 5], "speed": [1, 5], "direction": [0], "colour": [0, 7], "count": 200, "sha256": "a8f5b425a6a4050803cc80d70006f8c5083757ada667fe7732836d20ecf7f8dc"},
     {"set": "a143-web", "mode": 9, "brightness": [1, 5], "speed": [1, 5], "direction": [0], "colour": [0, 7], "count": 200, "sha256": "54ff9417834ee5ba9133b51b3775e897be8103f5fb193c14007b15b9f4c011d2"},
-    {"set": "a143-web", "mode": 10, "brightness": [1, 5], "speed": [1, 5], "direction": [0], "colour": [7, 7], "count": 25, "sha256": "82d8b75a160269372257c3276fa2f810b4a2227088c7b15c78c6833c068872a7"},
+    {"set": "a143-web", "mode": 10, "brightness": [1, 5], "speed": [1, 5], "direction": [0], "colour": [0, 7], "count": 200, "sha256": "bfb350c1692d002b3e06fbb11854406ae981bb14e4ce21bbbf98c1b483bc5828", "note": "colour = one of eight two-colour fades; the page sends its number in the same byte"},
     {"set": "a143-web", "mode": 11, "brightness": [1, 5], "speed": [1, 5], "direction": [0], "colour": [0, 7], "count": 200, "sha256": "63b7b9d6f2d212cf83e2e103cd97416ed8fc675f9cda7411551c6f8a02d84175"},
     {"set": "a143-web", "mode": 12, "brightness": [1, 5], "speed": [1, 5], "direction": [0], "colour": [0, 7], "count": 200, "sha256": "0f8a39369ac40af93e16b14c7f04b529f03bc6f9b5b338a325066f19d3f4e3a7"},
     {"set": "a143-web", "mode": 13, "brightness": [1, 5], "speed": [1, 5], "direction": [0], "colour": [0, 7], "count": 200, "sha256": "fabd0e389c76ef0e9ede4d7f9fd93e22a164524d49f4012fef13339cdc4cfdd3"},
@@ -148,7 +148,7 @@
     {"set": "a143-web", "which": "last", "mode": 8, "brightness": 5, "speed": 5, "direction": 0, "colour": 7, "hex": "aa55cc33070704040007000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000", "src": "a143-page@16222", "evidence": "K1"},
     {"set": "a143-web", "which": "first", "mode": 9, "brightness": 1, "speed": 1, "direction": 0, "colour": 0, "hex": "aa55cc33070800000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000", "src": "a143-page@16222", "evidence": "K1"},
     {"set": "a143-web", "which": "last", "mode": 9, "brightness": 5, "speed": 5, "direction": 0, "colour": 7, "hex": "aa55cc33070804040007000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000", "src": "a143-page@16222", "evidence": "K1"},
-    {"set": "a143-web", "which": "first", "mode": 10, "brightness": 1, "speed": 1, "direction": 0, "colour": 7, "hex": "aa55cc33070900000007000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000", "src": "a143-page@16222", "evidence": "K1"},
+    {"set": "a143-web", "which": "first", "mode": 10, "brightness": 1, "speed": 1, "direction": 0, "colour": 0, "hex": "aa55cc33070900000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000", "src": "a143-page@16222", "evidence": "K1"},
     {"set": "a143-web", "which": "last", "mode": 10, "brightness": 5, "speed": 5, "direction": 0, "colour": 7, "hex": "aa55cc33070904040007000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000", "src": "a143-page@16222", "evidence": "K1"},
     {"set": "a143-web", "which": "first", "mode": 11, "brightness": 1, "speed": 1, "direction": 0, "colour": 0, "hex": "aa55cc33070a00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000", "src": "a143-page@16222", "evidence": "K1"},
     {"set": "a143-web", "which": "last", "mode": 11, "brightness": 5, "speed": 5, "direction": 0, "colour": 7, "hex": "aa55cc33070a04040007000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000", "src": "a143-page@16222", "evidence": "K1"},
