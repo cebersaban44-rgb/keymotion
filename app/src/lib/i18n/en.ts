@@ -816,6 +816,8 @@ export const en = {
   "light.sentLast": "Sent last",
   "light.noPreview": "No preview for this effect: save it to see it on your keyboard",
   "light.swatches": "These are the keyboard's own colors; its effects take no others.",
+  "light.swatches.change": "The keyboard has room for these {n} colors. A color you change replaces the old one in every effect that uses it, also in those you choose with Fn. You can change one color per save.",
+  "light.swatch.change": "Change this color",
   "light.fades": "This effect fades between two colors.",
   "light.fade": "{from} – {to}",
   "light.swatch": "Color {n}",

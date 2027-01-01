@@ -808,6 +808,8 @@ export const tr: Messages = {
   "light.sentLast": "En son gönderilen",
   "light.noPreview": "Bu efektin önizlemesi yok: kaydedip klavyenizde görün",
   "light.swatches": "Klavyenin kendi renkleri; aralarında başka renk yok.",
+  "light.swatches.change": "Klavyede bu {n} rengin yeri var. Değiştirdiğiniz renk, onu kullanan bütün efektlerde eskisinin yerine geçer; Fn ile seçtiklerinizde de. Her kayıtta bir renk değiştirebilirsiniz.",
+  "light.swatch.change": "Bu rengi değiştir",
   "light.fades": "Bu efekt iki renk arasında geçiş yapar.",
   "light.fade": "{from} – {to}",
   "light.swatch": "{n}. renk",

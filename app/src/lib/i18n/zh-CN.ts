@@ -800,6 +800,8 @@ export const zhCN: Partial<Messages> = {
   "light.sentLast": "上次发送的灯效",
   "light.noPreview": "这个灯效没有预览：保存后在键盘上查看",
   "light.swatches": "这些是键盘自带的颜色，灯效不能使用其他颜色。",
+  "light.swatches.change": "键盘可存放这 {n} 种颜色。更改后的颜色会在所有使用它的灯效中取代原来的颜色，包括用 Fn 选择的灯效。每次保存可以更改一种颜色。",
+  "light.swatch.change": "更改这个颜色",
   "light.fades": "这个灯效在两种颜色之间渐变。",
   "light.fade": "{from} – {to}",
   "light.swatch": "颜色 {n}",
