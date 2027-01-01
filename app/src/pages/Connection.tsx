@@ -41,6 +41,7 @@ export function connectionSummary(kb: KeyboardInfo): MessageKey {
   if (kb.stalled) return "conn.summary.stalled";
   if (kb.connection === "usb") {
     if (isFamily(kb.modelId)) return "conn.summary.family";
+    if (!kb.facts.writable) return "err.noWriter";
     return kb.trial?.standing === "untested" ? "conn.summary.untried" : "conn.summary.usb";
   }
   if (kb.connection === "bluetooth") return "conn.summary.bluetooth";

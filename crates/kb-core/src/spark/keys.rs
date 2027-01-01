@@ -125,6 +125,24 @@ impl Spark {
         Ok(Tie { system: Some(system), ..tie })
     }
 
+    /// [`Self::belongs`], and the backup's system must be the active one: a
+    /// few questions, for a save that may have to wait for days.
+    pub fn belongs_now(&mut self, backup: &SparkSnapshot) -> Result<()> {
+        self.belongs(backup)?;
+        match self.system_now()?.byte() == backup.system {
+            true => Ok(()),
+            false => Err(SparkError::OtherSystem),
+        }
+    }
+
+    /// What the key in `cell` does now on the base layer, on the profile and
+    /// for the system of `backup`.
+    pub fn code_now(&mut self, backup: &SparkSnapshot, cell: u8) -> Result<Code> {
+        let tie = self.tied_keys(backup)?;
+        let (row, col) = row_col(cell).ok_or(SparkError::KeptKey { cell, why: Kept::NoKey })?;
+        Ok(self.base_row(tie, row)?[usize::from(col)])
+    }
+
     fn base_row(&mut self, tie: Tie, row: u8) -> Result<CodeRow> {
         self.steady(tie, |kb| Ok(keymap::parse_row(&kb.ask(Read::Keys { layer: 0, row })?)?))
     }

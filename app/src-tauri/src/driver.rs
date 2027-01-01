@@ -23,8 +23,8 @@
 //! * Shinetek's two ([`Protocol::ShinetekFf02`], [`Protocol::ShinetekFf01`],
 //!   `kb_core::shinetek`): their arm is [`crate::shinetek::StDriver`], which
 //!   remembers what the keyboard doesn't tell, the light to go back to
-//!   first. Nothing of it reaches a real keyboard while the family's
-//!   `Facts::writable` is false.
+//!   first. Nothing of it reaches a keyboard before its owner has the guide
+//!   do it.
 //!
 //! [`Ports`] is where channels come from: the HID subsystem, or in debug
 //! builds a simulated "AA" keyboard (`KEYMOTION_SIM`, sim.rs), in which
@@ -342,6 +342,17 @@ impl<C: FeaturePort> Driver<C> {
             Self::Aa(d) => d.apply_per_key(colors, brightness),
             Self::St(d) => d.apply_per_key(colors, brightness),
             Self::Spark(d) => d.apply_per_key(colors, brightness),
+        }
+    }
+
+    /// Take the keys' own colours off, whoever gave them. They can't be
+    /// brought back: only for an owner who said so. **Writes memory.**
+    pub fn remove_key_colors(&mut self) -> Result<()> {
+        match self {
+            Self::Spark(d) => d.remove_key_colors(),
+            Self::Ff13(_) | Self::Aa(_) | Self::St(_) => {
+                Err(Error::Refused("the next effect takes the key colors away on this keyboard".into()))
+            }
         }
     }
 

@@ -1387,6 +1387,7 @@ impl AaDriver {
             backup: self.backup.as_ref().and_then(|b| b.as_ref().ok().cloned()),
             effect_color_known: self.kb.current_effect().is_some_and(|e| e.color_known),
             below_top: self.kb.is_sane() && self.kb.below_top(),
+            painted_elsewhere: false,
             read_back: self.read_back,
         }
     }

@@ -17,7 +17,7 @@
     "makersPage": null
   },
   "shinetek-ff01": {
-    "writable": false,
+    "writable": true,
     "readWhenOpened": false,
     "backups": false,
     "reportsItself": false,
@@ -34,7 +34,7 @@
     "makersPage": "https://ajazz.shinetek-ic.net/"
   },
   "shinetek-ff02": {
-    "writable": false,
+    "writable": true,
     "readWhenOpened": false,
     "backups": false,
     "reportsItself": true,

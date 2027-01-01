@@ -143,10 +143,12 @@ const RULES: Rule[] = [
   // A model nobody tried: this way of writing waits for the test guide
   // (trial.rs). Its step is the backend's `UnlockStep`.
   [/not tried on this keyboard yet/i, "err.notTried"],
+  [/what this step changed is not back yet/i, "err.notBack"],
   [/nothing is written to this kind of keyboard yet/i, "err.noWriter"],
   [/the test guide is at work on this keyboard/i, "err.guide"],
   [/the test guide stopped on this keyboard/i, "err.guideStopped"],
   [/another program is using the keyboard \(ajazz-driver\)/i, "err.conflict.ajazz"],
+  [/another program is using the keyboard \(ajazz-music\)/i, "err.conflict.music"],
   [/another program is using the keyboard \(signalrgb\)/i, "err.conflict.signalrgb"],
   [/another program is using the keyboard \(openrgb\)/i, "err.conflict.openrgb"],
   [/another program is using the keyboard \(kb-cli\)/i, "err.conflict.kb"],
@@ -203,6 +205,7 @@ const RULES: Rule[] = [
  *  refused"), so real errors stand out in the diagnostics. */
 export const EXPECTED: ReadonlySet<MessageKey> = new Set<MessageKey>([
   "err.notTried",
+  "err.notBack",
   "err.guide",
   "err.guideStopped",
   "err.stuckKey",
@@ -241,6 +244,7 @@ export const EXPECTED: ReadonlySet<MessageKey> = new Set<MessageKey>([
   "err.sim.start",
   "err.several",
   "err.conflict.ajazz",
+  "err.conflict.music",
   "err.conflict.signalrgb",
   "err.conflict.openrgb",
   "err.conflict.kb",

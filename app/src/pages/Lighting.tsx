@@ -26,7 +26,7 @@ import { ActionBar } from "../components/ActionBar";
 import { ColorPicker, InfoBar, Row, Rows, Segmented, Steps, Tabs, Toggle } from "../components/controls";
 import { EffectThumb } from "../components/EffectThumb";
 import { KeyboardView, type KeyAction } from "../components/KeyboardView";
-import { KeyboardNotices, LiveLightsNotice } from "../components/KeyboardNotices";
+import { KeyboardNotices, LiveLightsNotice, PaintedNotice } from "../components/KeyboardNotices";
 import { useWriteBlock } from "../lib/aa";
 import { featureAvailable, lacks } from "../lib/features";
 import { getLightingCatalog, setLiveFrame } from "../lib/ipc";
@@ -135,6 +135,7 @@ export function Lighting({ kb }: { kb: KeyboardInfo }) {
         )
       )}
       <KeyboardNotices kb={kb} />
+      <PaintedNotice kb={kb} />
       <LiveLightsNotice />
       {usb && drawn && gaugesOn && (
         <InfoBar
