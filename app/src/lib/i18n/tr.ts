@@ -2571,6 +2571,7 @@ export const tr: Messages = {
   "data.section.trials.hint": "Deneme rehberinin {count} klavyede açtıklarını geri getirir. Yalnız kendi yedeğinizde seçin.",
   "data.section.trials.hint.one": "Deneme rehberinin {count} klavyede açtıklarını geri getirir. Yalnız kendi yedeğinizde seçin.",
   "err.notTried": "Bu özellik bu klavyede henüz denenmedi. Deneme rehberinde deneyin: çalışınca kilidi açılır.",
+  "err.noWriter": "Keymotion bu tür klavyelerde henüz hiçbir şeyi değiştiremiyor.",
   "feature.lighting.effect": "Işık efektleri",
   "feature.lighting.per-key": "Tuş başına renk",
   "feature.lighting.preview": "Canlı ışık önizlemesi",
