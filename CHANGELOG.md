@@ -16,27 +16,101 @@ are only on GitHub. A change that concerns only one of them says so.
 
 ### Added
 
-- **EPOMAKER TH99 with the German layout** (USB id 05AC:0250): its keys,
-  lights and macros open through the test guide.
+- **Quick actions:** a key can open a program, a file, a folder or a website,
+  type your saved text, or start the focus timer. Eleven ready-made Windows
+  shortcuts, such as locking the computer or taking a screenshot, work with
+  Keymotion closed too.
+- **Sleep time and key response on many more keyboards** by AJAZZ, AULA,
+  EPOMAKER and others, on the **Connection** page. The test guide tries them
+  with you once.
+- **More light effects:** about 180 keyboards have extra ones in their maker's
+  own program. The test guide opens them once you have seen one on your
+  keyboard.
+- **More keyboards known by name, with their own key layout:** AULA S98 Pro,
+  NOVA75, F98 Pro and F98X, EPOMAKER EK68, HE75 Tri, TH108 PRO JIS, TH108 V2
+  PRO JIS and the TH99 with the German layout, Marvo KG991W, INFI75, RECCAZR
+  KW75, Mechlands Vibe75, CD108 HBm and ORA Fortrek.
+- **Small keyboards and number pads as well:** AJAZZ AK029, AK038 and AK039,
+  Attack Shark M36-MAG and M36HE, DSM-135, HK30, WEIKAV NUT21 and TH20.
+- Pictures can go to the screen of the AULA S75 Pro, after its step in the
+  test guide.
+- **AJAZZ keyboards built another way are recognized,** such as the AK820 MAX,
+  the AK108 V2, the AK820 V2 and some AK820s, and other brands' keyboards on
+  the SparkLink platform. Keymotion can't change them yet; the details you
+  send help us get there.
+- **Help with connecting the cable:** with only a 2.4 GHz receiver or
+  Bluetooth connected, Keymotion shows each step and says when it found the
+  keyboard. It now notices the receivers of AULA, EPOMAKER and other brands
+  too.
+- **Windows notifications that lead somewhere:** a click opens the message,
+  also when Keymotion was closed. They wait while a game fills the screen or
+  you're away. Announcements come this way only if you say yes, at most once a
+  week.
+- **A short look when the computer starts:** if you don't keep Keymotion
+  running, it can look for our replies for a few seconds and tell you. It's
+  off until you turn it on.
+- In Russian and Chinese, **Settings** has a line for telling us about a
+  mistake in the translation.
+
+### Changed
+
+- **Brightness 5 is now really the brightest:** more than 300 keyboards could
+  go one level brighter. Yours does the next time you save, or when a profile
+  or a rule for a program sets it. The same goes for speed 5.
+- **A new drawing of your keyboard:** in its own proportions, with keys you
+  can tell apart when the lights are off and letters you can read on every
+  color. Its screen shows the picture you uploaded, and a small one stands in
+  the menu.
+- **The test guide goes by what you really tried:** **Worked** can be chosen
+  once something was saved on that step, and until then a line says what to
+  do. The Lighting page also says that an effect shows on the keyboard once
+  you save it.
+- **Russian and Chinese read better:** both were read from start to end and
+  corrected. DrPerryCoke, who speaks Russian, answered our questions. In
+  Chinese, the light effects have the names your keyboard's own program uses.
+- Keymotion uses much less of the processor while it shows your lights, the
+  effect previews and the live cards.
+- More wireless keyboards show their battery level over the cable, such as the
+  AULA F108 V2, the AULA F99 MAX and the VK99.
+- The icon next to the clock shows a green dot when a message waits for you.
+- The Key mapping page says that F13 to F24 don't go over the cable only on
+  keyboards where that is so.
+- Usage data, while it's on, also counts what became of updates and
+  notifications, never which message it was. If you agreed to it before,
+  Keymotion asks you once more first.
 
 ### Fixed
 
 - **Keyboards Keymotion recognized but only read:** if a keyboard didn't say
   which of its Fn shortcuts are built in, Keymotion changed nothing on it. Now
   only its Fn layer stays closed, and the rest works, as on the Epomaker HE80.
-  Found and measured by nqble.
-- The same could happen on keyboards that carry their brand's own USB id, such
-  as many AULA models, on keyboards without lights or macros, and while one of
-  the keyboard's own extra light effects was running.
-- A keyboard without a battery no longer shows a battery level.
+  The same goes for many AULA models and for keyboards without lights or
+  macros. Found and measured by nqble.
+- **Keyboards are no longer offered what they don't have,** such as lights on
+  models sold without them, or macros, colors and effects they lack. The keys
+  Home and End can be set on the K68, K980, SZ75 and Womier M98.
+- Pictures go to the screen in the size and the color order the keyboard
+  itself asks for, and are shown in your screen's own shape.
+- A keyboard without a battery no longer shows a battery level, and one that
+  doesn't report it over the cable no longer shows 0%.
+- On keyboards without an F row or a Delete key, the volume, League of Legends
+  mana, agents' progress and a muted microphone now show on other keys.
 - **The test guide's key mapping step** asked for F13, which many keyboards
-  can't send over the cable, so a key that worked looked as if it didn't. The
-  step now uses Pause, which every keyboard can send.
-- **News of a new version no longer gets lost** (the copy from GitHub): the
-  notification was used up while the window was in front, and a version found
-  was forgotten when Keymotion closed. It is now shown as soon as Keymotion
-  opens, the notification comes once the window isn't in front, and a click on
-  it works when Keymotion was closed.
+  can't send over the cable, so a key that worked looked as if it didn't. It
+  now uses Pause.
+- **News of a new version no longer gets lost** (the copy from GitHub): it is
+  shown as soon as Keymotion opens, and the notification comes once the window
+  isn't in front. When the inbox says a new version is out, Keymotion looks
+  for it right away.
+- A version that couldn't be installed by itself is tried again a day later,
+  not every hour.
+- When Keymotion learns the keys of a keyboard it knew only in part, your
+  profiles and what you opened in the test guide stay.
+- Changing another setting no longer turns Keymotion's start with the computer
+  on again after you turned it off in Task Manager.
+- The Overview shows the color of your saved light and no longer calls a
+  volume knob "brightness". Hints that are true only for the AK980 no longer
+  appear on other keyboards.
 
 ## [1.4.2] - 2026-12-31
 
