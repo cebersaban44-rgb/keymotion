@@ -11,7 +11,8 @@ export type OwnEffect = {
  */
 mode: number, 
 /**
- * As its maker calls it, in English; `null`: nobody gave it a name.
+ * As its maker calls it, in English; `null`: the app's texts have a name
+ * for its number, or nobody gave it one.
  */
 name: string | null, speed: boolean, 
 /**

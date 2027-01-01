@@ -23,14 +23,15 @@ import { isFamily } from "../lib/aaGuideRules";
 import type { KeyGeo } from "../bindings/KeyGeo";
 import { ConnectionNote } from "../components/ConnectionNote";
 import { ActionBar } from "../components/ActionBar";
-import { ColorPicker, InfoBar, Row, Rows, Segmented, Steps, Tabs, Toggle } from "../components/controls";
+import { ColorPicker, InfoBar, Row, Rows, Segmented, Steps, SwatchRow, Tabs, Toggle } from "../components/controls";
 import { EffectThumb } from "../components/EffectThumb";
 import { KeyboardView, type KeyAction } from "../components/KeyboardView";
 import { KeyboardNotices, LiveLightsNotice } from "../components/KeyboardNotices";
 import { useWriteBlock } from "../lib/aa";
 import { featureAvailable, lacks } from "../lib/features";
 import { getLightingCatalog, setLiveFrame } from "../lib/ipc";
-import { effectName, effectsOf } from "../lib/effects";
+import { hasPicture } from "../lib/effectPictures";
+import { choosing, effectName, effectsOf, standsStill, swatchAt, swatchesOf } from "../lib/effects";
 import { useT, type MessageKey } from "../lib/i18n";
 import {
   inRange,
@@ -245,17 +246,43 @@ function EffectsTab({ kb, canWrite, mirror }: { kb: KeyboardInfo; canWrite: bool
   const off = catalog.find((e) => e.id === 0);
   // Unknown until the app stores an effect once; then whatever differs.
   const changes = !appliedEffect ? t("bar.notSaved") : sameEffect(effect, appliedEffect) ? null : t("bar.effectChanged");
+  const row = current && swatchesOf(kb, current.id);
+  // The light it has now: what the keyboard says, else what was saved last.
+  const nowOn = (kb.effectNow ?? appliedEffect)?.mode;
+  // Of its own effects, those nobody has described go by their names: a
+  // list under the pictures, or all there is.
+  const unseen = kb.ownEffects ? effects.filter((e) => !hasPicture(e.id)) : [];
+  const pictured = effects.filter((e) => !unseen.includes(e));
+  const still = !!current && standsStill(kb, current.id);
+  // One that stands still can be drawn: every key in its one colour.
+  const stillColor = kb.oneColor ? ONE_COLOR : effect.rainbow ? null : effect.color;
+  const drawn: ColorMap | null =
+    !mirror && still && stillColor ? Object.fromEntries((kb.geometry?.keys ?? NO_KEYS).map((k) => [k.led, stillColor])) : null;
+
+  const byName = (fx: EffectInfo) => (
+    <button
+      key={fx.id}
+      type="button"
+      onClick={() => setEffect(choosing(kb, fx.id, effect))}
+      aria-pressed={fx.id === effect.mode}
+      className="gallery-item flex min-h-11 items-center gap-2 px-3 py-2 text-left text-[13px] leading-[17px]"
+      data-effect={fx.id}
+    >
+      <span className="min-w-0 flex-1">{effectName(fx.id, t)}</span>
+      {nowOn === fx.id && <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-ok" role="img" aria-label={t("light.onKeyboard")} />}
+    </button>
+  );
 
   const card = (fx: EffectInfo) => {
     const selected = fx.id === effect.mode;
-    const isApplied = appliedEffect?.mode === fx.id;
+    const isApplied = nowOn === fx.id;
     const unseen = kb.moreEffects.includes(fx.id);
     const notes = [unseen && t("light.unseen"), REACTIVE_EFFECTS.has(fx.id) && t("light.reactive"), fx.factoryDefault && t("light.factory")].filter(Boolean);
     return (
       <button
         key={fx.id}
         type="button"
-        onClick={() => setEffect({ mode: fx.id })}
+        onClick={() => setEffect(choosing(kb, fx.id, effect))}
         aria-pressed={selected}
         className="gallery-item group flex flex-col gap-2 p-2 pb-2.5 text-left"
         data-effect={fx.id}
@@ -263,7 +290,8 @@ function EffectsTab({ kb, canWrite, mirror }: { kb: KeyboardInfo; canWrite: bool
         <EffectThumb
           id={fx.id}
           color={kb.oneColor ? ONE_COLOR : effect.color}
-          rainbow={!kb.oneColor && selected && fx.color && fx.rainbow && effect.rainbow}
+          // Out of a row of colours "many at once" is one of them, for every effect.
+          rainbow={!kb.oneColor && (selected || !!kb.ownColors) && fx.color && fx.rainbow && effect.rainbow}
         />
         <span className="flex min-w-0 flex-col px-0.5">
           <span className="flex items-center gap-1.5">
@@ -286,9 +314,9 @@ function EffectsTab({ kb, canWrite, mirror }: { kb: KeyboardInfo; canWrite: bool
     <>
       <Plate
         kb={kb}
-        colors={mirror}
+        colors={mirror ?? drawn}
         caption={{
-          text: mirror ? t("light.mirror.on") : t("light.mirror.off"),
+          text: t(mirror ? "light.mirror.on" : kb.ownEffects && current && current.id !== 0 && !still ? "light.noPreview" : "light.mirror.off"),
           live: !!mirror,
           aside: current ? [effectName(current.id, t), rainbowOn ? t("light.rainbow") : null].filter(Boolean).join(" · ") : undefined,
         }}
@@ -302,10 +330,27 @@ function EffectsTab({ kb, canWrite, mirror }: { kb: KeyboardInfo; canWrite: bool
               <span className="count num">{catalog.length}</span>
             </span>
           </h2>
-          <div className="grid grid-cols-2 gap-2 @2xl:grid-cols-4">
-            {off && card(off)}
-            {effects.map(card)}
-          </div>
+          {pictured.length > 0 && (
+            <div className="grid grid-cols-2 gap-2 @2xl:grid-cols-4">
+              {off && card(off)}
+              {pictured.map(card)}
+            </div>
+          )}
+          {unseen.length > 0 && (
+            <div data-effects-by-name>
+              {pictured.length > 0 && <p className="mb-2 mt-4 text-[13px] text-ink-2">{t("light.unseen")}</p>}
+              <div className="grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-1.5">
+                {!pictured.length && off && byName(off)}
+                {unseen.map(byName)}
+              </div>
+            </div>
+          )}
+          {kb.ownEffects && (
+            <p className="mt-2.5 flex items-center gap-2 text-[12px] text-ink-2">
+              <span className="h-1.5 w-1.5 rounded-full bg-ok" aria-hidden />
+              {t("light.onKeyboard")}
+            </p>
+          )}
           {untried.length > 0 && !guideOpen && kb.connection === "usb" && (
             <div className="mt-3">
               <InfoBar
@@ -333,7 +378,17 @@ function EffectsTab({ kb, canWrite, mirror }: { kb: KeyboardInfo; canWrite: bool
             {!current && every.length > 0 && <Row title={t("light.pickEffect")} data="pick-effect" />}
             {current && current.id === 0 && <InfoBar tone="warn" title={t("light.offWarning")} />}
             {kb.oneColor && <Row title={t("light.oneColor")} data="one-color" />}
-            {current?.color && !kb.oneColor && (
+            {current && row && (
+              <div className="row row-tall">
+                <span className="row-title">{t("light.color")}</span>
+                <div className="mt-2">
+                  <SwatchRow row={row} chosen={swatchAt(row, effect)} onChange={(s) => setEffect(s.ask)} label={t("light.color")} />
+                </div>
+                <span className="row-desc mt-2">{t(row.some((s) => s.shows?.length === 2) ? "light.fades" : "light.swatches")}</span>
+              </div>
+            )}
+            {current && kb.ownColors && !row && current.id !== 0 && <Row title={t("light.ownColorsOnly")} data="own-colors-only" />}
+            {current?.color && !kb.oneColor && !row && (
               <div className="row row-tall">
                 <span className="row-title">{t("light.color")}</span>
                 {current.rainbow && <span className="row-desc">{t("light.color.rainbowNote")}</span>}
@@ -347,7 +402,7 @@ function EffectsTab({ kb, canWrite, mirror }: { kb: KeyboardInfo; canWrite: bool
                 </div>
               </div>
             )}
-            {current?.rainbow && current.color && !kb.oneColor && (
+            {current?.rainbow && current.color && !kb.oneColor && !row && (
               <Row title={t("light.rainbow")} desc={t("light.rainbow.desc")}>
                 <Toggle state label={t("light.rainbow")} checked={effect.rainbow} onChange={(rainbow) => setEffect({ rainbow })} />
               </Row>
@@ -415,6 +470,12 @@ function EffectsTab({ kb, canWrite, mirror }: { kb: KeyboardInfo; canWrite: bool
           )}
         </section>
       </div>
+
+      {kb.ownEffects && !kb.facts.confirmsSaves && (
+        <p className="max-w-[80ch] text-[12px] text-ink-2" data-light-back>
+          {t(kb.tellsLight ? "light.back.tells" : kb.facts.liveLights ? "light.back.silent" : "light.back.sent")}
+        </p>
+      )}
 
       <ActionBar
         changes={changes}
@@ -663,6 +724,13 @@ function PerKeyTab({ kb, usb, perKey }: { kb: KeyboardInfo; usb: boolean; perKey
           </div>
         </Row>
       </Rows>
+
+      {/* Nothing is read back from it: what it holds can't be shown or kept. */}
+      {!kb.facts.confirmsSaves && (
+        <p className="max-w-[80ch] text-[12px] text-ink-2" data-paint-replaces>
+          {t("light.paint.replaces")}
+        </p>
+      )}
 
       <ActionBar
         left={

@@ -122,6 +122,74 @@ fn a_color_is_one_of_the_eight_or_refused() {
     }
 }
 
+/// What the Lighting page offers can be saved: every effect with every colour
+/// of its row, and both ways where it has two.
+#[test]
+fn what_the_pages_offer_is_taken() {
+    for sim in boards() {
+        let dir = TempDir::new("st-own-effects");
+        let (mut d, board) = (connect(&sim, &dir), sim.state().board);
+        let row = d.own_colors();
+        assert_eq!(row.is_some(), board != Board::Ak820);
+        assert_eq!(d.own_effects().len(), board.effects().len());
+        for e in d.own_effects() {
+            let colors = match e.colors {
+                OwnColors::Row => row.as_ref().unwrap().colors.len() + 1,
+                OwnColors::Fades => row.as_ref().unwrap().fades.len(),
+                OwnColors::None => 1,
+                OwnColors::Any => panic!("{e:?}"),
+            };
+            for color in 0..colors {
+                // As lib/effects.ts `swatchesOf` asks for it.
+                let named = row.as_ref().and_then(|r| r.colors.get(color));
+                let r = EffectRequest {
+                    mode: e.mode,
+                    color: named.cloned().unwrap_or("#ffffff".into()),
+                    rainbow: named.is_none(),
+                    brightness: 4,
+                    speed: 2,
+                    direction: u8::from(e.direction),
+                };
+                d.apply_effect(&settings(&r)).unwrap();
+                let shown = sim.state().light;
+                assert_eq!((shown.effect, shown.reversed), (e.mode - effects_from(board), e.direction), "{board:?}");
+                if e.colors != OwnColors::None {
+                    assert_eq!(usize::from(shown.color), color, "{e:?}");
+                }
+            }
+        }
+    }
+}
+
+/// Which light is on is said only where the keyboard tells it, and not while
+/// it shows something else.
+#[test]
+fn the_page_knows_the_light_that_is_on_where_it_is_told() {
+    for sim in boards() {
+        let dir = TempDir::new("st-effect-now");
+        let (mut d, board) = (connect(&sim, &dir), sim.state().board);
+        assert_eq!(d.effect_now(), None, "nothing said yet");
+        let first = settings_of(board, board.effects().iter().map(|e| fitting(board, e.effect)).next().unwrap());
+        d.apply_effect(&first).unwrap();
+        let tells = board == Board::Ak820Max;
+        assert_eq!((d.tells_its_light(), d.effect_now()), (tells, tells.then_some(first)));
+        if !tells {
+            continue;
+        }
+        sim.wait(Duration::from_secs(5));
+        let theirs = Light { effect: 9, brightness: 2, speed: 4, reversed: true, color: 3 };
+        sim.state().press_light_keys(theirs);
+        d.hear().unwrap();
+        assert_eq!(d.effect_now(), Some(settings_of(board, theirs)));
+        d.apply_per_key(vec![(0, [1, 2, 3])], 5).unwrap();
+        assert_eq!(d.effect_now(), None, "its keys are painted");
+    }
+}
+
+fn fitting(board: Board, effect: u8) -> Light {
+    Light { effect, brightness: 3, speed: 3, reversed: false, color: 2 }.fitted(board).unwrap()
+}
+
 #[test]
 fn live_light_goes_back_to_the_light_that_was_chosen() {
     for sim in with_colors() {

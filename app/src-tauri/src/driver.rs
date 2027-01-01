@@ -32,7 +32,7 @@
 
 use crate::aa::{AaContents, AaDriver, AaPort, AaTarget, ReadOnly};
 use crate::device::{Expected, MirrorExpect};
-use crate::dto::{AaStatus, DeviceReport, OwnEffect};
+use crate::dto::{AaStatus, ColorRow, DeviceReport, OwnEffect};
 use crate::guide::{Steps, StopReason};
 use crate::keyboard_backups::Target;
 use crate::shinetek::StDriver;
@@ -420,15 +420,34 @@ impl<C: FeaturePort> Driver<C> {
     /// The effects of a keyboard whose own they are (`Facts::own_effects`).
     pub fn own_effects(&self) -> Option<Vec<OwnEffect>> {
         match self {
-            Self::Ff13(_) | Self::Aa(_) | Self::St(_) => None,
+            Self::Ff13(_) | Self::Aa(_) => None,
+            Self::St(d) => Some(d.own_effects()),
             Self::Spark(d) => d.own_effects(),
         }
     }
 
-    /// The effect such a keyboard shows now, in screen colours.
+    /// The colours they are chosen from, where they take no others.
+    pub fn own_colors(&self) -> Option<ColorRow> {
+        match self {
+            Self::Ff13(_) | Self::Aa(_) | Self::Spark(_) => None,
+            Self::St(d) => d.own_colors(),
+        }
+    }
+
+    /// It says by itself when another light is chosen on it.
+    pub fn tells_light(&self) -> bool {
+        match self {
+            Self::Ff13(_) | Self::Aa(_) | Self::Spark(_) => false,
+            Self::St(d) => d.tells_its_light(),
+        }
+    }
+
+    /// The effect such a keyboard shows now, as far as it says so, in screen
+    /// colours.
     pub fn own_effect_now(&self) -> Option<EffectSettings> {
         match self {
-            Self::Ff13(_) | Self::Aa(_) | Self::St(_) => None,
+            Self::Ff13(_) | Self::Aa(_) => None,
+            Self::St(d) => d.effect_now(),
             Self::Spark(d) => d.effect_now(),
         }
     }

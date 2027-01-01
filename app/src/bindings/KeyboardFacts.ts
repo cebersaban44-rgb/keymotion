@@ -37,9 +37,18 @@ liveLights: boolean,
  */
 reportsSettings: boolean, 
 /**
+ * Reminders, calendar, agents and other short lights show by themselves.
+ * Else they show only over a live light that is on, if at all.
+ */
+briefLights: boolean, 
+/**
  * Its effects have numbers of their own (`KeyboardInfo.ownEffects`).
  */
 ownEffects: boolean, 
+/**
+ * The keyboard says that a save arrived; else the page says it was sent.
+ */
+confirmsSaves: boolean, 
 /**
  * The saved lighting comes back some seconds after a preview, and the
  * page says so.

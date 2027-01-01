@@ -11,6 +11,7 @@ import type { Feature } from "../bindings/Feature";
 import type { GeometryInfo } from "../bindings/GeometryInfo";
 import type { KeyboardInfo } from "../bindings/KeyboardInfo";
 import type { KeyboardProtocol } from "../bindings/KeyboardProtocol";
+import type { ColorRow } from "../bindings/ColorRow";
 import type { OwnEffect } from "../bindings/OwnEffect";
 import type { RectGeo } from "../bindings/RectGeo";
 import type { SettingsOffer } from "../bindings/SettingsOffer";
@@ -44,10 +45,41 @@ export interface MockBoard {
   features: Feature[];
   /** Its own settings, as the backend offers them (dto.rs `SettingsOffer`). */
   settings?: SettingsOffer;
-  /** How many effects of its own it tells, where they are none of the app's
+  /** Its own effects, where they are none of the app's
    *  (`KeyboardFacts.ownEffects`). */
-  ownEffects?: number;
+  ownEffects?: OwnEffect[];
   geometry: GeometryInfo;
+}
+
+/** What SparkLink's tell: "off" and twenty numbers. */
+const SPARK_EFFECTS: OwnEffect[] = [
+  { mode: 0, name: null, speed: false, direction: false, colors: "none" },
+  ...Array.from({ length: 20 }, (_, n): OwnEffect => ({ mode: 64 + n, name: null, speed: true, direction: true, colors: "any" })),
+];
+
+/** Shinetek's effects (kb-protocol `shinetek::light`): the numbers, and which
+ *  of them have no speed, run two ways, or choose no colour or a fade. */
+function shinetek(from: number, numbers: number[], knobs: { still: number; ways?: number[]; plain: number[]; fade?: number }): OwnEffect[] {
+  const colors = (n: number): OwnEffect["colors"] => (knobs.plain.includes(n) ? "none" : n === knobs.fade ? "fades" : "row");
+  return numbers.map((n) => ({ mode: from + n, name: null, speed: n !== knobs.still, direction: !!knobs.ways?.includes(n), colors: colors(n) }));
+}
+const TWENTY = Array.from({ length: 20 }, (_, i) => i + 1);
+const SHINETEK_EFFECTS = {
+  "ajazz-ak820-max": shinetek(200, TWENTY.filter((n) => ![10, 13, 14, 20].includes(n)), { still: 7, ways: [1, 3, 6, 9, 19], plain: [2, 5] }),
+  "ajazz-ak108-v2": shinetek(200, TWENTY, { still: 7, plain: [2, 5], fade: 10 }),
+  "ajazz-ak820": shinetek(220, TWENTY.filter((n) => n !== 2), { still: 1, plain: TWENTY }),
+};
+const SHINETEK_COLORS: ColorRow = {
+  colors: ["#ff0000", "#00ff00", "#0000ff", "#ffff00", "#ff00ff", "#00ffff", "#ffffff"],
+  fades: [
+    ["#ffff00", "#ff0000"], ["#ffff00", "#00ff00"], ["#8800ff", "#0000ff"], ["#00ffff", "#00ff00"],
+    ["#00ffff", "#0000ff"], ["#ffffff", "#ff0000"], ["#ffffff", "#00ff00"], ["#ffffff", "#0000ff"],
+  ],
+  change: false,
+};
+function fnLight(own: OwnEffect[]): KeyboardInfo["effectNow"] {
+  const mode = Number(new URLSearchParams(location.search).get("fn"));
+  return own.some((e) => e.mode === mode) ? { mode, color: "#ffffff", rainbow: true, brightness: 5, speed: 3, direction: 0 } : undefined;
 }
 
 type UsbId = [vid: number, pid: number];
@@ -260,8 +292,12 @@ export const MODEL_FILES: Record<string, Omit<MockBoard, "id" | "geometry">> = O
       magnetic: false,
       byChoice: false,
       oneColor: id === "ajazz-ak820",
+      topLevel: 5,
+      noEffects: [],
+      moreEffects: [],
       screen: null,
       features: id === "ajazz-ak820" ? ["lighting"] : ["lighting", "per-key-rgb", "keymap", "battery"],
+      ownEffects: SHINETEK_EFFECTS[id],
     },
   ]),
   // SparkLink's (USB vendor 1CA6): magnetic, no screen, and they tell their
@@ -291,7 +327,7 @@ export const MODEL_FILES: Record<string, Omit<MockBoard, "id" | "geometry">> = O
       moreEffects: [],
       screen: null,
       features: ["lighting", "per-key-rgb", "keymap", "macros"],
-      ownEffects: 20,
+      ownEffects: SPARK_EFFECTS,
     },
   ]),
 ] as [string, Omit<MockBoard, "id" | "geometry">][]);
@@ -310,9 +346,23 @@ const RECORD_SUFFIX: Record<KeyboardProtocol, string> = {
 function told(b: MockBoard, kb: KeyboardInfo): Partial<KeyboardInfo> {
   if (!b.ownEffects) return {};
   const { limits } = kb;
-  const none: OwnEffect = { mode: 0, name: null, speed: false, direction: false, colors: "none" };
-  const numbered = Array.from({ length: b.ownEffects }, (_, n): OwnEffect => ({ mode: 64 + n, name: null, speed: true, direction: true, colors: "any" }));
-  const ownEffects = [none, ...numbered];
+  const { ownEffects } = b;
+  if (!familyFacts[b.protocol].confirmsSaves) {
+    const level = { min: 1, max: 5 };
+    return {
+      protocol: b.protocol,
+      facts: familyFacts[b.protocol],
+      ownEffects,
+      ownColors: b.oneColor ? undefined : SHINETEK_COLORS,
+      effects: ownEffects.map((e) => e.mode),
+      // `&fn=207`: that one was chosen on the keyboard since.
+      tellsLight: b.id === "ajazz-ak820-max",
+      effectNow: fnLight(ownEffects),
+      limits: { ...limits, brightness: level, speed: level, macroBudget: "unknown" },
+      batteryOverUsb: !b.oneColor,
+      aaStatus: undefined,
+    };
+  }
   const keyActions = {
     ...limits.keyActions, disabled: true, holdMacro: true, holdMacroBroken: false,
     doubleClick: false, toggleMacro: false, mouseInMacros: false, highFKeys: false,

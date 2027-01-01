@@ -31,7 +31,7 @@
 //! the other way round.
 
 use crate::driver::{Error, Result};
-use crate::dto::{parse_hex, DeviceReport, EffectRequest, ReportedScreen};
+use crate::dto::{parse_hex, ColorRow, DeviceReport, EffectRequest, OwnColors, OwnEffect, ReportedScreen};
 use crate::guide::{GuideAnswer, GuideLight, LightChange, Steps, Unread};
 use crate::settings;
 use kb_core::keymap::LayerMap;
@@ -40,7 +40,7 @@ use kb_core::shinetek::{
 };
 use kb_devices::Protocol;
 use kb_features::UnlockStep;
-use kb_protocol::shinetek::light::{MAX_STEP, PALETTE, RAINBOW};
+use kb_protocol::shinetek::light::{Colors, EffectSpec, GRADIENTS, MAX_STEP, PALETTE, RAINBOW};
 use kb_protocol::shinetek::{keys, paint, FN_KEY};
 use kb_protocol::sonix::keymap::{KeyAction, Layer};
 use kb_protocol::sonix::{scale_to_level, EffectSettings, Rgb, MAX_LEVEL};
@@ -227,20 +227,27 @@ fn light_of(board: Board, s: &EffectSettings) -> Result<Light> {
     // Whether it has colours at all is the board's to say.
     let light = wanted.fitted(board).map_err(StError::from)?;
     let colors = board.effects().iter().find(|e| e.effect == effect).map(|e| e.colors);
-    if s.rainbow || colors == Some(kb_core::shinetek::Colors::None) {
+    if s.rainbow || colors == Some(Colors::None) {
         return Ok(light);
     }
     let color = PALETTE.iter().position(|c| *c == s.color).ok_or_else(|| Error::Refused(OTHER_COLOR.into()))?;
     Ok(Light { color: color as u8, ..light })
 }
 
+fn hex([r, g, b]: Rgb) -> String {
+    format!("#{r:02x}{g:02x}{b:02x}")
+}
+
 /// `light` as the pages know it. A light without a colour of its own (the
 /// rainbow, an effect that has none) says white.
 fn request_of(board: Board, light: Light) -> EffectRequest {
-    let [r, g, b] = PALETTE.get(usize::from(light.color)).copied().unwrap_or([255; 3]);
-    EffectRequest {
+    settings_of(board, light).into()
+}
+
+fn settings_of(board: Board, light: Light) -> EffectSettings {
+    EffectSettings {
         mode: effects_from(board) + light.effect,
-        color: format!("#{r:02x}{g:02x}{b:02x}"),
+        color: PALETTE.get(usize::from(light.color)).copied().unwrap_or([255; 3]),
         rainbow: light.color == RAINBOW,
         brightness: light.brightness,
         speed: light.speed,
@@ -603,6 +610,39 @@ impl StDriver {
         r
     }
 
+    /// Its maker's effects and the knobs each of them has.
+    pub fn own_effects(&self) -> Vec<OwnEffect> {
+        let board = self.kb.board();
+        let effect = |e: &EffectSpec| OwnEffect {
+            mode: effects_from(board) + e.effect,
+            name: None,
+            speed: e.speed,
+            direction: e.direction,
+            colors: match e.colors {
+                Colors::None => OwnColors::None,
+                Colors::Palette => OwnColors::Row,
+                Colors::Gradients => OwnColors::Fades,
+            },
+        };
+        board.effects().iter().map(effect).collect()
+    }
+
+    /// The eight colours and the eight fades an effect takes; the eighth of
+    /// both is [`RAINBOW`]. `None` on the board with lights of one colour.
+    pub fn own_colors(&self) -> Option<ColorRow> {
+        let (colors, fades) = (PALETTE.map(hex).to_vec(), GRADIENTS.map(|ends| ends.map(hex)).to_vec());
+        (self.kb.board().dialect() == Dialect::Ff02).then_some(ColorRow { colors, fades, change: false })
+    }
+
+    /// The light it shows, on the board that tells it: one chosen with its
+    /// own keys too. `None` while single keys are painted, or the guide shows
+    /// one of its own.
+    pub fn effect_now(&self) -> Option<EffectSettings> {
+        let light = self.notes.light.filter(|l| l.exact && self.tells_its_light())?;
+        let other = self.notes.painted.is_some() || self.notes.painting.is_some() || self.notes.trying_light;
+        (!other).then(|| settings_of(self.kb.board(), light.light()))
+    }
+
     pub fn apply_effect(&mut self, s: &EffectSettings) -> Result<()> {
         let light = light_of(self.kb.board(), s)?;
         // What is saved here goes over everything.
@@ -905,7 +945,7 @@ impl Steps for StDriver {
         Some(GuideLight { effect: request_of(self.kb.board(), l.light()), exact, change: LightChange::Same })
     }
 
-    fn tells_its_light(&self) -> bool {
+    pub fn tells_its_light(&self) -> bool {
         kb_core::shinetek::tells_its_light(self.kb.board())
     }
 

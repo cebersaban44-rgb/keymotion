@@ -2659,8 +2659,13 @@ impl Actor {
     /// Nothing is sent.
     fn hear(&mut self) {
         self.next_hear = Instant::now() + HEAR_EVERY;
+        let before = self.open_driver().and_then(Driver::own_effect_now);
         if let Err(e) = self.with_command_background(Driver::hear) {
             tracing::debug!("not heard: {e}");
+        }
+        if self.open_driver().and_then(Driver::own_effect_now) != before {
+            // The Lighting page shows which one is on.
+            self.next_enumerate = Instant::now();
         }
     }
 
@@ -4088,6 +4093,9 @@ impl Actor {
                 if let Some(own) = self.open_driver().filter(|_| usb).and_then(Driver::own_effects) {
                     info.effects = own.iter().map(|e| e.mode).collect();
                     info.own_effects = Some(own);
+                    info.own_colors = self.open_driver().and_then(Driver::own_colors);
+                    info.tells_light = self.open_driver().is_some_and(Driver::tells_light);
+                    info.effect_now = self.open_driver().and_then(Driver::own_effect_now).map(Into::into);
                 }
                 if k.protocol().facts().reports_settings {
                     let own = self.aa_driver().filter(|d| d.record_id() == k.record_id());
