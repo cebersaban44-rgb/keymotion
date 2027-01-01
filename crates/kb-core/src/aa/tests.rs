@@ -265,6 +265,7 @@ fn no_odd_light_closes_the_keyboard() {
         let sim = Sim::he80();
         if !model.modes[0].effects_known {
             // There 25 may be an effect, so it has to say 0 for off.
+            sim.state().lights.effects_known = false;
             sim.state().extra_effects = true;
             sim.state().off_reads = 0;
         }
