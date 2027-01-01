@@ -67,7 +67,15 @@ function guide(h, kind, quiet = false) {
     press,
     shows: (screen) => see(`[data-guide-panel="${screen}"]`, `the guide at "${screen}"`),
     next: () => press("[data-guide-next]"),
+    /** The macro left on Page Down by a step given up is seen off first. */
+    ready: async () => {
+      if (await h.page(`return !document.querySelector("[data-kind-press]") && !!document.querySelector('[data-kind-off="ask"]');`)) {
+        await h.page(`document.querySelector("[data-kind-box]").dispatchEvent(new KeyboardEvent("keydown", { code: "PageDown", bubbles: true })); return true;`);
+        await see('[data-kind-press="0"]:not([disabled]), [data-kind-agree]', "the step from its beginning");
+      }
+    },
     button: async (i = 0) => {
+      await g.ready();
       // The macro on Page Down itself is accepted apart.
       if (await h.page(`return document.querySelector("[data-kind-agree]")?.checked === false;`)) await press("[data-kind-agree]");
       await press(Object.keys(BUTTONS[kind]).length && (await h.page(`return !!document.querySelector('[data-kind-press="0"]');`)) ? `[data-kind-press="${i}"]` : "[data-kind-press]");
@@ -294,7 +302,9 @@ export const KIND_GUIDE = Object.keys(BUTTONS).flatMap((kind) => [
           h.check(await h.page(`return document.querySelector("[data-guide-next]").disabled && !document.querySelector("[data-kind-press]");`), `${kind}, ${step}: no button without the keyboard`);
           await k.in();
           await g.gone('[data-kind-wait="cable"]');
-          if (buttons.length > 1) await g.see('[data-kind-hint="interrupted-cable"]', "the step starting over");
+          // A macro on Page Down itself: that it is off again has to be seen.
+          const unseen = step === "macros" && kind !== "v2";
+          if (buttons.length > 1) await g.see(unseen ? '[data-kind-off="ask"]' : '[data-kind-hint="interrupted-cable"]', "the step starting over");
           await g.arrives(step);
           h.check((await k.changed()).length === 0, `${kind}, ${step}: nothing is left changed by the cable`);
         }
@@ -303,6 +313,7 @@ export const KIND_GUIDE = Object.keys(BUTTONS).flatMap((kind) => [
         const asked = buttons.flatMap((b, i) => b.split(" ").map((a) => [a, i]));
         for (const [action, i] of asked) {
           await g.shows(step);
+          await g.ready();
           for (let n = 0; n < i; n++) await g.button(n);
           await k.fault(`${action}:wrong-answer`);
           await h.click(buttons.length > 1 ? `[data-kind-press="${i}"]` : "[data-kind-press]");
