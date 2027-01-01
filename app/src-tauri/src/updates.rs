@@ -517,7 +517,7 @@ impl AtSignIn {
     /// Where to ask for a new version; `None` when the app wouldn't ask now,
     /// or wouldn't tell ("by itself" installs while the app runs).
     pub fn question(&self) -> Option<String> {
-        let looks = !crate::simulated() && !crate::channel::store() && !is_test(CURRENT);
+        let looks = !crate::beside() && !crate::channel::store() && !is_test(CURRENT);
         (looks && self.asks(now_ms()))
             .then(|| format!("/v1/update/latest.json?bucket={}&version={CURRENT}", self.stored.bucket.unwrap_or(0)))
     }
@@ -607,7 +607,7 @@ impl Updates {
         if stored.waiting(&current).is_none() {
             stored.waiting = None;
         }
-        let looks = !crate::simulated() && !crate::channel::store();
+        let looks = !crate::beside() && !crate::channel::store();
         let status = start_status(&stored, &current, looks);
         let args: Vec<String> = std::env::args().collect();
         let (wake, woken) = std::sync::mpsc::channel();
@@ -643,7 +643,7 @@ impl Updates {
         // copy: it neither takes over the `keymotion:` link (the installed
         // copy's, or a later start of this debug program would drive a real
         // keyboard) nor looks for, downloads or installs an update.
-        if crate::simulated() {
+        if crate::beside() {
             tracing::info!("keyboard simulator: no update look, the keymotion: link left alone");
             return me;
         }
@@ -950,7 +950,7 @@ impl Updates {
     /// in front and needs no notification. `false`: no answer, try again
     /// later (only an answer counts as the day's look).
     async fn look(self: &Arc<Self>, by_hand: bool) -> bool {
-        if crate::simulated() {
+        if crate::beside() {
             return true;
         }
         let before = self.status();

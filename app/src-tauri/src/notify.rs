@@ -29,7 +29,7 @@ static REGISTERED: AtomicBool = AtomicBool::new(false);
 pub fn register(identifier: &str, dir: &Path) {
     // The keyboard simulator writes nothing outside its own folders (its
     // notifications keep the development name).
-    if crate::channel::store() || crate::simulated() {
+    if crate::channel::store() || crate::beside() {
         return;
     }
     let icon = dir.join(ICON_FILE);

@@ -15,6 +15,9 @@ pub const IDENTIFIER: &str = "dev.keymotion";
 pub fn move_old_data() {
     // The keyboard simulator (a debug build with `KEYMOTION_SIM`) has
     // folders of its own and moves nobody else's.
+    if cfg!(feature = "beside") {
+        return;
+    }
     if cfg!(debug_assertions) && std::env::var_os("KEYMOTION_SIM").is_some_and(|v| !v.is_empty()) {
         return;
     }

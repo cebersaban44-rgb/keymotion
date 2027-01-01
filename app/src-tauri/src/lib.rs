@@ -2664,6 +2664,17 @@ pub(crate) fn simulated() -> bool {
     SIMULATED.load(Ordering::Relaxed)
 }
 
+/// This copy runs beside an installed one and leaves alone what is that
+/// one's: the `keymotion:` address, starting with Windows, the agents' pipe
+/// and folders, updates. It talks to the staging Worker only.
+pub(crate) fn beside() -> bool {
+    simulated() || cfg!(feature = "beside")
+}
+
+/// The data folders of the build to try out.
+#[cfg(feature = "beside")]
+const TRY_IDENTIFIER: &str = "dev.keymotion.deneme";
+
 type PortsMaker = Box<dyn FnOnce() -> driver::Ports + Send>;
 
 /// Where the device actor finds keyboards: the HID subsystem, or in a
@@ -2697,7 +2708,7 @@ pub fn run() {
         }
     };
     SIMULATED.store(simulated, Ordering::Relaxed);
-    #[cfg_attr(not(feature = "sim"), allow(unused_mut))]
+    #[cfg_attr(not(any(feature = "sim", feature = "beside")), allow(unused_mut))]
     let mut context = tauri::generate_context!();
     if simulated {
         // Its own data and log folders and single-instance lock, beside an
@@ -2713,10 +2724,19 @@ pub fn run() {
         }
         tracing::warn!(identifier = %context.config().identifier, "keyboard simulator: no real keyboard is reached");
     }
+    // Two copies would both send commands to the keyboard.
+    #[cfg(feature = "beside")]
+    if !simulated {
+        if handoff::running() {
+            tracing::error!("the installed Keymotion runs: quit it first");
+            return;
+        }
+        context.config_mut().identifier = TRY_IDENTIFIER.to_string();
+    }
     // The GitHub copy steps aside for an installed Store copy; a second
     // start with Windows ends here, and so does a look for new messages at
     // sign-in. Not with the simulator.
-    if !simulated && (handoff::before_start() || handoff::news_off_while_closed() || look::run()) {
+    if !beside() && (handoff::before_start() || handoff::news_off_while_closed() || look::run()) {
         return;
     }
 
@@ -2886,6 +2906,24 @@ pub fn run() {
             ));
             if simulated {
                 let _ = window.set_title("Keymotion (keyboard simulator)");
+            }
+            #[cfg(feature = "beside")]
+            if !simulated {
+                let _ = window.set_title("Keymotion (deneme)");
+                // Something started the installed copy (an agent, the user):
+                // this one goes, once no write is under way.
+                let app = app.handle().clone();
+                std::thread::spawn(move || loop {
+                    std::thread::sleep(Duration::from_secs(1));
+                    if handoff::running() {
+                        while flash_busy(&app) {
+                            std::thread::sleep(Duration::from_millis(250));
+                        }
+                        tracing::warn!("the installed Keymotion started: closing");
+                        app.exit(0);
+                        return;
+                    }
+                });
             }
             let live = LiveHandle::spawn(app.handle().clone(), library.clone(), device.clone());
             app.manage(now_playing::spawn(app.handle().clone(), live.clone()));

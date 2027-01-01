@@ -406,7 +406,7 @@ fn tag_of(messages: &[Telling], now_ms: f64) -> String {
 /// `address`, but not with the keyboard simulator: `keymotion:` belongs to
 /// the installed copy, which drives a real keyboard.
 fn own(address: &str) -> Option<&str> {
-    (!crate::simulated()).then_some(address)
+    (!crate::beside()).then_some(address)
 }
 
 /// An update just installed, to tell about.

@@ -1556,7 +1556,7 @@ impl Core {
             // With the keyboard simulator the pipe has a name of its own:
             // the agents keep talking to the installed copy.
             let started = kb_agent::transport::current_pipe_name()
-                .map(|name| if crate::simulated() { format!("{name}-sim") } else { name })
+                .map(|name| if crate::beside() { format!("{name}-sim") } else { name })
                 .and_then(|name| self.serve(&name));
             let mut slot = lock(&self.server);
             match started {
@@ -2121,7 +2121,7 @@ pub fn homes() -> Option<kb_hooks::setup::Homes> {
     // With the keyboard simulator the user's own coding apps belong to the
     // installed copy: their folders are not touched (no skill refresh, no
     // "may hooks start Keymotion" note).
-    if crate::simulated() {
+    if crate::beside() {
         return None;
     }
     kb_hooks::setup::Homes::from_env()
