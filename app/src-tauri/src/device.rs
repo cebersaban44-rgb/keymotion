@@ -7281,11 +7281,14 @@ mod tests {
             light(&mut a, 7, FeatureId::ProfilesByApp).unwrap();
             // None of it is a proof that the light reads back: not for the
             // guide's own check, and not for what its results say of a save.
-            let read_back = info(&a).aa_status.unwrap().read_back;
-            assert!(read_back.effect.is_none() && a.written_steps.is_empty(), "{read_back:?}");
+            let read_back = |a: &mut Actor| {
+                a.enumerate();
+                info(a).aa_status.unwrap().read_back.effect.is_some()
+            };
+            assert!(!read_back(&mut a) && a.written_steps.is_empty());
             sim.state().faults.effect_reads = None;
             light(&mut a, 7, page).unwrap();
-            assert!(!a.written_steps.is_empty(), "as written: now it is");
+            assert!(read_back(&mut a) && !a.written_steps.is_empty(), "as written: now it is");
             drop(a);
             let (mut a, _sim) = actor(&dir.0, "odd-light");
             a.handle(Request::ConfirmFirmware("3.01".into()));
