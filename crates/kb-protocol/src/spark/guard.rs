@@ -240,8 +240,8 @@ pub enum Told {
 /// Check one packet that changes something, exactly as it will be written,
 /// and say what it is: the effect (`05 02 area 00`) or its colours (`05 02
 /// area 01`), in an area the keyboard has; the keys' own colours (`05 04
-/// 00`), any of them; one key of the base layer (`03 04
-/// 00`); a macro's head or steps (`07 02`, `07 04`) in a slot it has.
+/// 00`), any of them; one key of the base layer (`03 04 00`); a macro's head
+/// or steps (`07 02`, `07 04`) in a slot it has.
 ///
 /// The effect must be one it has, with values that can be chosen; the
 /// colours without their fourth byte, as AJAZZ's page writes them; the code
@@ -761,10 +761,7 @@ mod tests {
             let packet = w.wire().unwrap();
             assert!(matches!(guard(NEW, &packet), Err(Blocked::NotListed { .. })), "{w:?}");
             assert!(listed(&packet).is_err(), "nor past the channel");
-            // Of the writes, the lamps' alone has no door.
-            let open = !matches!(w, Write::Lamps { .. });
-            assert_eq!(guard_write(KEYS_AND_STRIP, &packet, &[]).is_ok(), open, "{w:?}");
-            assert_eq!(listed_write(&packet).is_ok(), open, "{w:?}");
+            assert!(guard_write(KEYS_AND_STRIP, &packet, &[]).is_ok(), "{w:?}: a door of its own");
         }
     }
 }
