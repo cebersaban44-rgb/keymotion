@@ -41,11 +41,12 @@ mod tests;
 pub use channel::command_board;
 pub use journal::{Journal, LeftOpen};
 pub use kb_protocol::shinetek::light::{Colors, EffectSpec, Light};
+pub use kb_protocol::shinetek::macros::MacroKey;
 pub use kb_protocol::shinetek::status::{tells_its_light, Event, Link, Shown, Status};
 pub use kb_protocol::shinetek::{Board, CodecError, Dialect};
 
 use kb_protocol::shinetek::guard::{Blocked, Packet, Talk};
-use kb_protocol::shinetek::{keys, light, live, paint, status, Step};
+use kb_protocol::shinetek::{keys, light, live, macros, paint, status, Step};
 use kb_protocol::sonix::Rgb;
 use kb_transport::hid::{Hid, HidInterface};
 use kb_transport::TransportError;
@@ -431,7 +432,14 @@ impl Keyboard {
         self.run(&steps)
     }
 
-    /// Give `key` its own function back.
+    /// Make `key` of the base layer play `steps`, `times` times over.
+    pub fn assign_macro(&mut self, key: u8, times: u8, steps: &[MacroKey]) -> Result<()> {
+        let steps = macros::assign(self.board(), key, times, steps)?;
+        self.ready(FRESH)?;
+        self.run(&steps)
+    }
+
+    /// Give `key` its own function back: no other key's code, no macro.
     pub fn reset_key(&mut self, key: u8) -> Result<()> {
         self.assign_key(key, key)
     }
@@ -464,8 +472,12 @@ impl Keyboard {
         self.journal.clear();
     }
 
-    /// Send a sequence, its silences kept.
+    /// Send a sequence, its silences kept. All of it passes the guard before
+    /// the first packet goes: nothing stops half-way for that.
     fn run(&mut self, steps: &[Step]) -> Result<()> {
+        self.usable()?;
+        let mut talk = self.talk.clone();
+        steps.iter().try_for_each(|s| talk.pass(&s.wire).map(|_| ()))?;
         steps.iter().try_for_each(|s| self.send(&s.wire, Duration::from_millis(s.pause_ms.into())).map(|_| ()))
     }
 

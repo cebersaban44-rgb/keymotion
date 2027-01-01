@@ -56,7 +56,7 @@ test("every keyboard of the list offers what the backend offers on it", () => {
 // boards.rs `the_screen_and_the_knob_are_drawn_where_they_are`.
 test("the screen and the knob go where the backend puts them", () => {
   const screens = { "ajazz-ak980-pro": [240, 135], "ajazz-ak980-v2-pro": [240, 135] };
-  for (const [id, m] of Object.entries(MODEL_FILES)) screens[id] = [m.screen.width, m.screen.height];
+  for (const [id, m] of Object.entries(MODEL_FILES)) if (m.screen) screens[id] = [m.screen.width, m.screen.height];
   for (const [id, [width, height]] of Object.entries(screens)) {
     const real = drawingOf(id);
     const drawn = furnish({ ...real, screen: null, knob: null }, { width, height }, !!real.knob);
@@ -75,8 +75,14 @@ test("a keyboard with a model file is shown as the file says", () => {
   for (const [id, m] of Object.entries(MODEL_FILES)) {
     const toml = read(`crates/kb-devices/models/${id}.toml`);
     const field = (key) => toml.match(new RegExp(`^${key} = (.+)$`, "m"))[1].replace(/^\["|"\]$|^"|"$/g, "");
-    const said = [field("name"), field("vendor"), field("protocol"), field("layout"), field("product_is"), `0x${m.pid}`, field("has_knob")];
-    assert.deepEqual([m.name, m.vendor, m.protocol, m.layout, m.product, field("pid"), String(m.hasKnob)], said, id);
+    const list = (key) => toml.match(new RegExp(`^${key} = \\[(.*)\\]$`, "m"))[1].split(", ").map((v) => v.replaceAll('"', ""));
+    assert.ok(list("product_is").includes(m.product), id);
+    assert.deepEqual(m.features, list("capabilities"), id);
+    assert.equal(m.oneColor, /^one_color = true$/m.test(toml), id);
+    const said = [field("name"), field("vendor"), field("protocol"), field("layout"), `0x${m.pid}`, field("has_knob")];
+    assert.deepEqual([m.name, m.vendor, m.protocol, m.layout, field("pid"), String(m.hasKnob)], said, id);
+    assert.equal(!!m.screen, /^\[screen\]$/m.test(toml), id);
+    if (!m.screen) continue;
     assert.deepEqual([m.screen.width, m.screen.height], [Number(field("width")), Number(field("height"))], id);
     assert.ok(m.maxFrames <= Number(field("max_frames")), id);
   }

@@ -1436,11 +1436,15 @@ async fn unsupported_read_identity(app: AppHandle, id: String) -> Result<dto::Id
     .map_err(|e| e.to_string())?
 }
 
-/// Open AJAZZ's own page for the unsupported keyboard `id` in the browser.
+/// Open AJAZZ's own page for a keyboard in the browser: an unsupported one by
+/// its `id`, a listed one by its key.
 #[tauri::command]
 fn open_makers_page(device: Device<'_>, id: String) -> Result<(), String> {
-    let list = device.snapshot.lock().map(|s| s.unsupported.clone()).unwrap_or_default();
-    let page = list.into_iter().find(|k| k.id == id).and_then(|k| k.makers_page);
+    let page = device.snapshot.lock().ok().and_then(|s| {
+        let unsupported = s.unsupported.iter().find(|k| k.id == id).and_then(|k| k.makers_page.clone());
+        unsupported
+            .or_else(|| s.keyboards.iter().find(|k| k.key == id).and_then(|k| k.facts.makers_page.map(str::to_string)))
+    });
     notify::open_makers_page(&page.ok_or("no page of its maker is known")?)
 }
 
