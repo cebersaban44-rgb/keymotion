@@ -11,9 +11,14 @@
 //! that ask it pass ([`Known`]): the platform makes mice too, and a
 //! keyboard in its bootloader answers the first of them. Afterwards a
 //! question passes only if the keyboard's protocol is new enough for it.
+//!
+//! Writes have a door of their own, [`guard_write`]: two commands of
+//! [`Write`] pass it, whole packets again, and only with values this very
+//! keyboard said it has ([`Room`]).
 
+use super::global::Area;
 use super::info::{DeviceInfo, Kind, Version};
-use super::{frame, Read};
+use super::{frame, Read, Write};
 
 /// What the keyboard has said about itself so far.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -73,6 +78,15 @@ pub enum Blocked {
     TooEarly,
     #[error("needs protocol {needs}; the keyboard has {has}")]
     TooOld { has: Version, needs: Version },
+    #[error("this keyboard has no such {0}")]
+    NoRoom(&'static str),
+}
+
+/// What the keyboard said it has, as far as a write depends on it.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Room {
+    pub areas: Vec<Area>,
+    pub double_lamps: bool,
 }
 
 /// Why a command is never sent, whatever comes after it. The lights'
@@ -105,9 +119,9 @@ pub fn never(group: u8, command: u8) -> Option<&'static str> {
     })
 }
 
-/// Check one packet exactly as it will be written (report ID included), and
-/// say which question it is.
-pub fn guard(known: Known, wire: &[u8]) -> Result<Read, Blocked> {
+/// What every packet has to pass: its length, no report ID, and no command
+/// that is never sent.
+fn packet(wire: &[u8]) -> Result<(u8, u8), Blocked> {
     if wire.len() != frame::WIRE_LEN {
         return Err(Blocked::Length(wire.len()));
     }
@@ -116,12 +130,47 @@ pub fn guard(known: Known, wire: &[u8]) -> Result<Read, Blocked> {
         return Err(Blocked::ReportId(wire[0]));
     }
     let (group, command) = (wire[1], wire[2]);
-    if let Some(why) = never(group, command) {
-        return Err(Blocked::Never { group, command, why });
+    match never(group, command) {
+        Some(why) => Err(Blocked::Never { group, command, why }),
+        None => Ok((group, command)),
     }
+}
+
+/// Check one packet exactly as it will be written (report ID included), and
+/// say which question it is.
+pub fn guard(known: Known, wire: &[u8]) -> Result<Read, Blocked> {
+    let (group, command) = packet(wire)?;
     let read = Read::parse(&wire[1..]).ok_or(Blocked::NotListed { group, command })?;
     known.allows(read)?;
     Ok(read)
+}
+
+/// Check one packet that changes something, exactly as it will be written,
+/// and say what it is. The effect (`05 02 area 00`) and its colours (`05 02
+/// area 01`) pass, in an area and with an effect the keyboard has.
+pub fn guard_write(known: Known, room: &Room, wire: &[u8]) -> Result<Write, Blocked> {
+    let (group, command) = packet(wire)?;
+    let write = Write::parse(&wire[1..]).ok_or(Blocked::NotListed { group, command })?;
+    if known.protocol().is_none() {
+        return Err(Blocked::TooEarly);
+    }
+    let the = |index: u8| room.areas.iter().find(|a| a.index == index).ok_or(Blocked::NoRoom("light area"));
+    match &write {
+        Write::Effect { area, base } => {
+            if base.effect >= the(*area)?.effects {
+                return Err(Blocked::NoRoom("effect"));
+            }
+            // Only the keys have two lamps, and only then is "on" more than 1.
+            if base.on > 1 && !(room.double_lamps && *area == 0) {
+                return Err(Blocked::NoRoom("second lamp"));
+            }
+        }
+        Write::Palette { area, .. } => {
+            the(*area)?;
+        }
+        _ => return Err(Blocked::NotListed { group, command }),
+    }
+    Ok(write)
 }
 
 #[cfg(test)]
@@ -308,9 +357,68 @@ mod tests {
         assert!(guard(old, &Read::Keys { layer: 0, row: 0 }.wire()).is_ok());
     }
 
+    fn room() -> Room {
+        let area = |index, effects| Area { index, effects, rows: 6, cols: 21 };
+        Room { areas: vec![area(0, 20), area(1, 5)], double_lamps: false }
+    }
+
+    const BASE: Base = Base { on: 1, effect: 1, brightness: 50, speed: 50, direction: 0, colour: 0 };
+
     #[test]
-    fn no_write_passes_yet() {
-        let base = Base { on: 1, effect: 1, brightness: 50, speed: 50, direction: 0, colour: 0 };
+    fn of_all_256_by_256_commands_only_the_lights_are_written() {
+        let mut passed = HashSet::new();
+        for group in 0..=255u8 {
+            for command in 0..=255u8 {
+                let mut w = wire(&[group, command]);
+                for third in 0..=255u8 {
+                    for fourth in [0, 1, 2, 0xFF] {
+                        (w[3], w[4]) = (third, fourth);
+                        if guard_write(NEW, &room(), &w).is_ok() {
+                            passed.insert((group, command, third, fourth));
+                        }
+                    }
+                }
+            }
+        }
+        // Zeros behind it are an effect too: number 0, dark and off.
+        assert_eq!(passed, HashSet::from([(5, 2, 0, 0), (5, 2, 1, 0), (5, 2, 0, 1), (5, 2, 1, 1)]));
+        // And no question is a write, nor a write a question.
+        for r in Read::all() {
+            assert!(guard_write(NEW, &room(), &r.wire()).is_err(), "{r:?}");
+        }
+        assert!(guard(NEW, &Write::Effect { area: 0, base: BASE }.wire().unwrap()).is_err());
+    }
+
+    #[test]
+    fn an_effect_is_one_this_keyboard_has() {
+        let try_it = |room: &Room, area, base| guard_write(NEW, room, &Write::Effect { area, base }.wire().unwrap());
+        for (area, effect, ok) in
+            [(0, 0, true), (0, 19, true), (0, 20, false), (1, 4, true), (1, 5, false), (2, 0, false)]
+        {
+            assert_eq!(try_it(&room(), area, Base { effect, ..BASE }).is_ok(), ok, "area {area}, effect {effect}");
+        }
+        // Two lamps to a key: only where there are, and only under keys.
+        let two = Room { double_lamps: true, ..room() };
+        for on in [2, 3] {
+            assert_eq!(try_it(&room(), 0, Base { on, ..BASE }), Err(Blocked::NoRoom("second lamp")));
+            assert_eq!(try_it(&two, 1, Base { on, ..BASE }), Err(Blocked::NoRoom("second lamp")));
+            assert!(try_it(&two, 0, Base { on, ..BASE }).is_ok());
+        }
+        // Values out of range, as raw bytes: no encoder would make them.
+        for (at, value) in [(5, 4), (7, 101), (8, 101), (9, 2), (10, 8), (11, 1), (64, 1)] {
+            let mut w = Write::Effect { area: 0, base: BASE }.wire().unwrap();
+            w[at] = value;
+            assert!(guard_write(NEW, &two, &w).is_err(), "byte {at}");
+        }
+        let w = Write::Effect { area: 0, base: BASE }.wire().unwrap();
+        assert_eq!(guard_write(Known::NOTHING, &room(), &w), Err(Blocked::TooEarly));
+        assert_eq!(guard_write(NEW, &Room::default(), &w), Err(Blocked::NoRoom("light area")));
+        assert_eq!(guard_write(NEW, &room(), &w[1..]), Err(Blocked::Length(64)));
+    }
+
+    #[test]
+    fn no_write_passes_as_a_question() {
+        let base = BASE;
         let head = MacroHead { valid: 1, steps: 1, repeat: 1, play: 0 };
         let step = MacroStep { down: true, delay_ms: 10, code: 4 };
         for w in [
@@ -324,6 +432,9 @@ mod tests {
         ] {
             let packet = w.wire().unwrap();
             assert!(matches!(guard(NEW, &packet), Err(Blocked::NotListed { .. })), "{w:?}");
+            // Of the writes, the lights' alone have a door.
+            let lights = matches!(w, Write::Effect { .. } | Write::Palette { .. });
+            assert_eq!(guard_write(NEW, &room(), &packet).is_ok(), lights, "{w:?}");
         }
     }
 }

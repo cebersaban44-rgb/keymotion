@@ -3,7 +3,7 @@
 //! [`kb_protocol::spark`]; this module moves them through a [`SparkPort`]:
 //! the HID channel, or the simulator ([`sim`]).
 //!
-//! It only reads. [`open`] asks the keyboard who it is, in the order AJAZZ's
+//! [`open`] asks the keyboard who it is, in the order AJAZZ's
 //! own program does (`01 01`, `01 02`, `01 03`), and stops there when a mouse
 //! or a bootloader answers. Everything else needs the [`Spark`] it returns.
 //!
@@ -16,12 +16,15 @@
 //!   a report comes in ([`receive`]): nothing behind that line ever holds
 //!   it.
 //! * A question that gets no answer is asked again, up to [`ATTEMPTS`]
-//!   times. That is right for questions only: a write is never repeated by
-//!   itself.
+//!   times. A write never is: it goes out once, and what the keyboard holds
+//!   afterwards is read back ([`lights`]).
+//! * Before anything is written, everything is read ([`Spark::read_all`]).
 
 mod channel;
+pub mod lights;
 #[cfg(any(test, feature = "sim"))]
 pub mod sim;
+pub mod snapshot;
 #[cfg(test)]
 mod tests;
 
@@ -29,6 +32,8 @@ pub use channel::{could_be, is_command_shape, open_channel, COMMAND_USAGE, COMMA
 pub use kb_protocol::spark::guard::{Known, Stop};
 pub use kb_protocol::spark::info::{DeviceInfo, Features, Kind, Version};
 pub use kb_protocol::spark::Read;
+pub use lights::Light;
+pub use snapshot::{check, check_drawing, magnetic_changes, KeyRecord, Reason, SparkSnapshot};
 
 use kb_protocol::spark::global::{self, Area};
 use kb_protocol::spark::guard::{guard, Blocked};
@@ -45,6 +50,9 @@ pub const ATTEMPTS: usize = 3;
 
 /// How long one try waits for its reply (as AJAZZ's program does).
 pub const TIMEOUT: Duration = Duration::from_secs(1);
+
+/// See [`SparkPort::settle`].
+pub const SETTLE: Duration = Duration::from_millis(120);
 
 #[derive(Debug, thiserror::Error)]
 pub enum SparkError {
@@ -65,6 +73,24 @@ pub enum SparkError {
     Reply(#[from] CodecError),
     #[error("channel not usable: {0}")]
     Channel(String),
+    /// A profile, the system or a setting changed while everything was being
+    /// read: what was read belongs together no longer.
+    #[error("the keyboard's settings changed while they were being read")]
+    Changed,
+    /// The keyboard answers, and the answers make no sense together.
+    #[error("the keyboard does not look as expected, so nothing is written: {}", .0.iter().map(ToString::to_string).collect::<Vec<_>>().join("; "))]
+    NotSane(Vec<Reason>),
+    #[error("the {0} read back differs from what was written")]
+    Readback(&'static str),
+    /// What is to be written belongs to another profile than the active one.
+    #[error("the keyboard is on profile {at}, and this belongs to profile {of}", at = .now + 1, of = .wanted + 1)]
+    OtherProfile { now: u8, wanted: u8 },
+    #[error("the backup is another keyboard's")]
+    OtherKeyboard,
+    /// Keys behave differently after a write of something else. Nothing is
+    /// ever written to this keyboard again.
+    #[error("the magnetic settings of {} keys changed after a write; nothing more is written", .0.len())]
+    MagneticChanged(Vec<u8>),
 }
 
 impl SparkError {
@@ -88,6 +114,11 @@ pub trait SparkPort {
     /// tests wait less).
     fn wait(&self) -> Duration {
         TIMEOUT
+    }
+    /// How long the keyboard is left alone after a write before it is asked
+    /// what it holds: asked at once, one still told the old value (K0).
+    fn settle(&self) -> Duration {
+        SETTLE
     }
 }
 
@@ -114,6 +145,9 @@ pub struct Watch {
     pub profile_changes: u32,
     /// The keyboard told of a change of the lights or of a mode by itself.
     pub notices: u32,
+    /// Answers to another program's writes: something on the keyboard is not
+    /// what it was.
+    pub changes: u32,
     /// Answers to questions this app didn't ask: another program is talking
     /// to the keyboard.
     pub foreign: u32,
@@ -136,11 +170,27 @@ impl Line {
             // A question asked again gets a second reply sometimes.
             _ if self.last.is_some_and(|l| frame::echoes(&l.bytes(), report)) => {}
             Some(_) => self.watch.notices += 1,
+            None if changes_something(report) => self.watch.changes += 1,
             None => self.watch.foreign += 1,
         }
         // The head names the command; what follows could be a person's text.
         tracing::debug!(head = ?report.get(..4), "a report that is not the awaited reply");
     }
+}
+
+/// A reply to a write of the maker's program: to the profile, the system,
+/// keys, magnetic settings, lights, advanced keys or macros.
+fn changes_something(report: &[u8]) -> bool {
+    matches!(
+        report,
+        [0x02, 0x01 | 0x06, ..]
+            | [0x02, 0x03 | 0x04, 0x02, ..]
+            | [0x03, 0x02 | 0x04, ..]
+            | [0x04, 0x02, ..]
+            | [0x05, 0x02 | 0x04 | 0x06, ..]
+            | [0x06, 0x02, ..]
+            | [0x07, 0x02 | 0x04, ..]
+    )
 }
 
 /// The one way a report comes in: without a report ID a backend may have
@@ -154,19 +204,24 @@ fn receive<P: SparkPort>(port: &mut P, timeout: Duration) -> Result<Option<Vec<u
     Ok(Some(report))
 }
 
-/// The one way a question goes out: guarded, written, and asked again when
-/// nothing answers. Returns the reply, all 64 bytes of it.
-fn ask<P: SparkPort>(port: &mut P, known: Known, read: Read, line: &mut Line) -> Result<Vec<u8>> {
-    let request = read.bytes();
-    let wire = read.wire();
-    guard(known, &wire)?;
-    // What is queued answers something older.
+/// Take note of what is queued: it answers something older.
+fn drain<P: SparkPort>(port: &mut P, line: &mut Line) -> Result<()> {
     for _ in 0..64 {
         match receive(port, Duration::ZERO)? {
             Some(r) => line.note(&r),
             None => break,
         }
     }
+    Ok(())
+}
+
+/// The one way a question goes out: guarded, written, and asked again when
+/// nothing answers. Returns the reply, all 64 bytes of it.
+fn ask<P: SparkPort>(port: &mut P, known: Known, read: Read, line: &mut Line) -> Result<Vec<u8>> {
+    let request = read.bytes();
+    let wire = read.wire();
+    guard(known, &wire)?;
+    drain(port, line)?;
     line.last = Some(read);
     for attempt in 0..ATTEMPTS {
         let written = port.write(&wire)?;
