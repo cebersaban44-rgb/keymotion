@@ -12,6 +12,7 @@ import { SHOTS } from "./screenshots/shots.mjs";
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
 const list = JSON.parse(read("crates/kb-devices/boards.json"));
+const familyFacts = JSON.parse(read("app/src/bindings/family-facts.json"));
 const drawingOf = (id) => JSON.parse(read(`app/src/bindings/geometry-${id}.json`));
 
 test("every keyboard of the list can be shown, nothing drawn over a key", () => {
@@ -71,7 +72,8 @@ test("the screen and the knob go where the backend puts them", () => {
 test("a keyboard with a model file is shown as the file says", () => {
   const files = readdirSync(new URL("../crates/kb-devices/models/", import.meta.url)).map((f) => f.replace(/\.toml$/, ""));
   // The two AK980s have stand-ins of their own.
-  assert.deepEqual(Object.keys(MODEL_FILES).sort(), files.filter((f) => !f.startsWith("ajazz-ak980")).sort());
+  const own = ["ajazz-ak980-pro", "ajazz-ak980-v2-pro"];
+  assert.deepEqual(Object.keys(MODEL_FILES).sort(), files.filter((f) => !own.includes(f)).sort());
   for (const [id, m] of Object.entries(MODEL_FILES)) {
     const toml = read(`crates/kb-devices/models/${id}.toml`);
     const field = (key) => toml.match(new RegExp(`^${key} = (.+)$`, "m"))[1].replace(/^\["|"\]$|^"|"$/g, "");
@@ -79,6 +81,8 @@ test("a keyboard with a model file is shown as the file says", () => {
     assert.ok(list("product_is").includes(m.product), id);
     assert.deepEqual(m.features, list("capabilities"), id);
     assert.equal(m.oneColor, /^one_color = true$/m.test(toml), id);
+    assert.equal(m.magnetic, /^magnetic = true$/m.test(toml), id);
+    assert.equal(!!m.ownEffects, familyFacts[m.protocol].ownEffects, id);
     const said = [field("name"), field("vendor"), field("protocol"), field("layout"), `0x${m.pid}`, field("has_knob")];
     assert.deepEqual([m.name, m.vendor, m.protocol, m.layout, field("pid"), String(m.hasKnob)], said, id);
     assert.equal(!!m.screen, /^\[screen\]$/m.test(toml), id);

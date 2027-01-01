@@ -80,7 +80,7 @@ const asks = (file, text) => {
 
 /** Those that ask for a family, and why each may. */
 const ALLOWED = {
-  "app/src/lib/ipc.ts": 4, // the browser's stand-ins, which are made per family, and a switch in its address
+  "app/src/lib/ipc.ts": 3, // the browser's stand-ins, which are made per family, and a switch in its address
   "app/src/lib/mockBoard.ts": 1, // the same, from the makers' list
   "app/src/lib/keyReach.ts": 1, // measured on one keyboard with one firmware
   "crates/kb-cli/src/main.rs": 1, // speaks "04 xx" only
