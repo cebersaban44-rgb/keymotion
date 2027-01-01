@@ -1,11 +1,11 @@
 //! Finding and opening a Shinetek keyboard's command collection. Opening
 //! sends nothing, and what is opened stays inside [`super::Keyboard`].
 
-use super::{Port, Result, StError};
-use kb_protocol::shinetek::guard::check;
+use super::{Port, Result, StError, TABLE_PACKET_WAIT};
+use kb_protocol::shinetek::guard::{check, Packet};
 use kb_protocol::shinetek::{Board, Dialect, FF01_REPORT_ID, FF01_WIRE_LEN, REPORT_LEN};
 use kb_transport::descriptor::{report_ids, report_shape};
-use kb_transport::hid::{Bus, Hid, HidChannel, HidInterface};
+use kb_transport::hid::{Bus, Hid, HidChannel, HidInterface, SlowOutput};
 use kb_transport::TransportError;
 use std::time::Duration;
 
@@ -55,12 +55,21 @@ pub(super) fn fits(board: Board, desc: &[u8]) -> bool {
 pub(super) struct Channel {
     hid: HidChannel,
     board: Board,
+    /// For the AK820's key table and nothing else, opened with its first
+    /// packet.
+    slow: Option<SlowOutput>,
 }
 
 impl Port for Channel {
     fn write(&mut self, wire: &[u8]) -> Result<usize> {
-        check(self.board, wire)?;
-        Ok(self.hid.write_output(wire)?)
+        if !matches!(check(self.board, wire)?, Packet::Table(_)) {
+            return Ok(self.hid.write_output(wire)?);
+        }
+        if self.slow.is_none() {
+            self.slow = Some(self.hid.slow_output()?);
+        }
+        let slow = self.slow.as_mut().expect("opened above");
+        Ok(slow.write(wire, TABLE_PACKET_WAIT)?)
     }
 
     fn read(&mut self, timeout: Duration) -> Result<Option<Vec<u8>>> {
@@ -95,5 +104,5 @@ pub(super) fn open_channel(hid: &Hid, iface: &HidInterface) -> Result<(Channel, 
     if !fits(board, &desc) || channel.output_limit() != board.dialect().wire_len() {
         return Err(StError::Channel(format!("report layout {:?} is not this board's", report_shape(&desc))));
     }
-    Ok((Channel { hid: channel, board }, board))
+    Ok((Channel { hid: channel, board, slow: None }, board))
 }

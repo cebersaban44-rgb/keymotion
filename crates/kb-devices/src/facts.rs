@@ -285,6 +285,9 @@ const SHINETEK_FF01: Facts = Facts {
     live_lights: false,
     battery_on_cable: false,
     reports_itself: false,
+    // Its key table: at the worst 22 packets that take just under two seconds
+    // each, and that four times over (kb_core::shinetek `write_table`).
+    saves_take: Some(Duration::from_secs(200)),
     ..SHINETEK_FF02
 };
 

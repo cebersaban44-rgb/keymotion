@@ -75,6 +75,8 @@ import {
   paintedBefore,
   pickedLight,
   unreadOf,
+  allKeysGo,
+  keysChangedBefore,
   staysText,
   waitingText,
   questionsOf,
@@ -92,6 +94,7 @@ import {
   type KindStep,
   type KindWay,
 } from "../lib/kindGuideRules";
+import { useKeymap } from "../lib/keymap";
 import { useReport } from "../lib/report";
 import { useApp } from "../lib/store";
 import { ErrorText } from "./ErrorText";
@@ -371,6 +374,21 @@ function Hint({ children, icon: Icon = Info, warn, data }: { children: ReactNode
   );
 }
 
+/** What its owner loses for good: a heading, the whole of it, and below it
+ *  what has to be ticked. */
+function Gone({ title, children, accept, data }: { title: string; children: ReactNode; accept?: ReactNode; data: string }) {
+  return (
+    <div className="mt-2.5 flex items-start gap-1.5 rounded-lg bg-warn/12 p-3 text-[13px]" data-kind-hint={data}>
+      <TriangleAlert size={15} className="mt-0.5 shrink-0 text-warn" aria-hidden />
+      <div className="flex min-w-0 flex-col gap-1.5">
+        <b className="font-semibold">{title}</b>
+        <p>{children}</p>
+        {accept}
+      </div>
+    </div>
+  );
+}
+
 function Waiting({ children, data }: { children: ReactNode; data: string }) {
   return (
     <p className="mt-2.5 flex items-center gap-2 text-[13px] text-ink-2" role="status" data-kind-wait={data}>
@@ -487,7 +505,7 @@ function Read({ p }: { p: KindProgress }) {
   const questions = questionsOf(p.steps);
   const light = useLightKeys();
   const manual = useKindGuide((s) => keysInManual(s.key));
-  const keys = p.questions.keys === "yes" || p.questions.keys === "unknown";
+  const keys = keysChangedBefore(p);
   return (
     <>
       <p className={BODY}>{t("kg.read.body")}</p>
@@ -501,7 +519,7 @@ function Read({ p }: { p: KindProgress }) {
         {t(manual ? "kg.read.last" : reads ? "kg.read.last.backup" : "kg.read.last.unknown")}
       </Hint>
       {reads && <Hint icon={LifeBuoy}>{t("kg.read.export")}</Hint>}
-      <h3 className="mt-5 text-[13px] font-semibold">{t(questions.length === 1 ? "kg.q.titleOne" : "kg.q.title")}</h3>
+      <h3 className="mt-5 text-[13px] font-semibold">{t(questions.length === 1 ? "kg.q.titleOne" : questions.length === 2 ? "kg.q.titleTwo" : "kg.q.title")}</h3>
       {questions.map((q) => (
         <div key={q} className="mt-2.5 flex flex-col gap-1.5" data-kind-question={q}>
           <span className="text-[13px] text-ink-2">{t(QUESTION[q])}</span>
@@ -514,7 +532,7 @@ function Read({ p }: { p: KindProgress }) {
         </div>
       ))}
       {paintedBefore(p) && <Hint warn={!reads} data="painted">{t(reads ? "kg.q.painted.then.reads" : "kg.q.painted.then")}</Hint>}
-      {keys && !reads && <Hint data="keys">{t("kg.q.keys.then")}</Hint>}
+      {keys && !reads && (allKeysGo(p) ? <Gone data="keys" title={t("kg.q.keys.all.title")}>{t("kg.q.keys.all")}</Gone> : <Hint data="keys">{t("kg.q.keys.then")}</Hint>)}
       <p className={`${BODY} !mt-4`}>{t("kg.read.choice")}</p>
       <Hint data="close">{t("kg.read.close")}</Hint>
       <label className="mt-3 flex cursor-pointer items-start gap-2.5 rounded-md border border-line px-3 py-2.5 text-[13px]">
@@ -943,12 +961,24 @@ function Way({ p, way }: { p: KindProgress; way: KindWay }) {
   const elsewhere = useApp((s) => s.keyboards.some((k) => k.trial?.key === key && aaStatusOf(k)?.paintedElsewhere));
   // Of the key and the macro: what arrived from the keyboard.
   const [came, setCame] = useState<"new" | "old" | null>(null);
+  // Of the key given back: what arrived then.
+  const [back, setBack] = useState<"own" | "still" | null>(null);
+  const pageDown = usePageDown();
   // Whether the macro came off again, where the keyboard can't be asked.
   const [off, setOff] = useState<MacroOffState>(null);
   useEffect(() => {
     if (pressed === 0) setCame(null);
-    if (pressed < 2) setOff(null);
+    if (pressed < 2) {
+      setOff(null);
+      setBack(null);
+    }
   }, [pressed]);
+  // What the key does before the step changes it is what has to arrive after.
+  const fresh = way === "keymap" && pressed === 0;
+  useEffect(() => {
+    const now = fresh && useApp.getState().keyboards.find((k) => k.trial?.key === key);
+    if (now) void readPageDown(now);
+  }, [fresh, key]);
   const apart = asksApart(way, p);
   // Left in the middle, or the app closed: first whether it is off again.
   const unseen = useApp((s) => s.keyboards.some((k) => k.trial?.key === key && !!k.macroUnseen));
@@ -958,6 +988,10 @@ function Way({ p, way }: { p: KindProgress; way: KindWay }) {
   const warns = apart && !unseenFirst && pressed === 0;
   const escStays = useKindGuide((s) => s.answer?.escStays === true);
   const typed = way === "keymap" || way === "macros";
+  // All its changed keys go with this step; who has some says yes to that.
+  const together = way === "keymap" && allKeysGo(p);
+  const [accepted, setAccepted] = useState(false);
+  const toAccept = together && keysChangedBefore(p);
   const reads = p.manner === "reads";
   const all = allPressed(p, way, pressed);
   const labels = labelsOf(way, p);
@@ -995,10 +1029,26 @@ function Way({ p, way }: { p: KindProgress; way: KindWay }) {
           {t("kg.paint.warn")}
         </Hint>
       )}
-      {(way === "keymap" || warns) && unreadOf(p, "keys") && (
+      {((way === "keymap" && !together) || warns) && unreadOf(p, "keys") && (
         <Hint warn icon={TriangleAlert} data="lost">
           {t(apart ? "kg.macro.lost" : "kg.key.lost")}
         </Hint>
+      )}
+      {together && pressed === 0 && (
+        <Gone
+          data="lost"
+          title={t("kg.key.all.title")}
+          accept={
+            toAccept && (
+              <label className="mt-1 flex cursor-pointer items-start gap-2.5">
+                <input type="checkbox" className="mt-0.5" checked={accepted} disabled={busy !== null} onChange={(e) => setAccepted(e.target.checked)} data-kind-keys-go />
+                <span>{t("kg.key.all.accept")}</span>
+              </label>
+            )
+          }
+        >
+          {t("kg.key.all")}
+        </Gone>
       )}
       {warns && (
         <>
@@ -1025,7 +1075,7 @@ function Way({ p, way }: { p: KindProgress; way: KindWay }) {
               <button
                 type="button"
                 className={`btn-sm ${pressed === i && !(way === "perKey" && i === 0 && paintedBefore(p)) ? "btn-primary" : "btn-secondary"}`}
-                disabled={busy !== null || pressed !== i || (apart && !p.agreed) || (way === "perKey" && pressed === 0 && elsewhere)}
+                disabled={busy !== null || pressed !== i || (apart && !p.agreed) || (pressed === 0 && ((way === "perKey" && elsewhere) || (toAccept && !accepted)))}
                 onClick={() => void pressKind()}
                 data-kind-press={i}
               >
@@ -1044,7 +1094,8 @@ function Way({ p, way }: { p: KindProgress; way: KindWay }) {
           </button>
         </div>
       )}
-      {way === "keymap" && pressed > 0 && <KeyCame back={all} came={came} setCame={setCame} />}
+      {together && busy !== null && <Waiting data="list">{t("kg.key.all.writing")}</Waiting>}
+      {way === "keymap" && pressed > 0 && <KeyCame back={all} came={came} setCame={setCame} returned={back} setReturned={setBack} own={pageDown} together={together} />}
       {way === "macros" && pressed > 0 && !(apart && all) && <MacroCame back={all} came={came} setCame={setCame} />}
       {apart && all && <MacroOff came={came === "new"} off={off} setOff={setOff} />}
       {/* By name: on one color, which effect comes depends on the owner's. */}
@@ -1061,7 +1112,7 @@ function Way({ p, way }: { p: KindProgress; way: KindWay }) {
           {t("kg.again")}
         </button>
       )}
-      <Result p={p} way={way} ready={all} seen={!typed || (came === "new" && (!apart || off === "gone"))} result={result} question={question} />
+      <Result p={p} way={way} ready={all} seen={!typed || (came === "new" && (way === "keymap" ? back === "own" || !pageDown.code : !apart || off === "gone"))} result={result} question={question} />
     </>
   );
 }
@@ -1096,24 +1147,68 @@ function PaintedElsewhere({ there, before }: { there: boolean; before: boolean }
   );
 }
 
-/** Page Down acts as Pause: which of the two arrives when it is pressed. */
-function KeyCame({ back, came, setCame }: { back: boolean; came: "new" | "old" | null; setCame: (c: "new" | "old") => void }) {
+/** What Page Down does where nobody is at it: a job given to it in Keymotion,
+ *  and the code that arrives from it. None: it can't be told here. */
+function usePageDown() {
+  const job = useKindGuide((s) => s.pageDown);
+  const code = !job ? "PageDown" : job.kind === "key" && !job.modifiers ? codeFromHid(job.code) : undefined;
+  return { job, code };
+}
+
+/** Page Down acts as Pause: which of the two arrives when it is pressed, and
+ *  after it was given back whether it is itself again. */
+function KeyCame({
+  back,
+  came,
+  setCame,
+  returned,
+  setReturned,
+  own,
+  together,
+}: {
+  back: boolean;
+  came: "new" | "old" | null;
+  setCame: (c: "new" | "old") => void;
+  returned: "own" | "still" | null;
+  setReturned: (r: "own" | "still") => void;
+  own: ReturnType<typeof usePageDown>;
+  together: boolean;
+}) {
   const t = useT();
+  const listens = !back || (came === "new" && !!own.code);
+  // Keys saved from here before come back with it.
+  const ownKeys = useKeymap((s) => Object.keys(s.saved?.base ?? {}).length > 0);
+  const done: MessageKey = together && !ownKeys ? "kg.key.all.done" : "kg.key.done";
   useEffect(() => {
-    if (back) return;
+    if (!listens) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.repeat) return;
-      if (e.code === "Pause") setCame("new");
+      if (back) {
+        if (e.code === own.code) setReturned("own");
+        else if (e.code === "Pause") setReturned("still");
+      } else if (e.code === "Pause") setCame("new");
       else if (e.code === "PageDown") setCame("old");
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [back, setCame]);
-  if (came === "new") return <Ok data="key">{t(back ? "kg.key.done" : "kg.key.came")}</Ok>;
+  }, [listens, back, own.code, setCame, setReturned]);
+  if (came === "new" && back) {
+    return (
+      <>
+        <Ok data="key">{t(done)}</Ok>
+        {returned === "own" ? (
+          <Ok data="key-back">{t(own.job ? "kg.macro.gone.job" : "kg.macro.gone")}</Ok>
+        ) : (
+          own.code && <Hint data={returned ? "key-still" : "key-press-back"}>{t(returned ? "kg.key.still" : "kg.key.press.back")}</Hint>
+        )}
+      </>
+    );
+  }
+  if (came === "new") return <Ok data="key">{t("kg.key.came")}</Ok>;
   if (back) {
     return (
       <>
-        <Ok data="key">{t("kg.key.done")}</Ok>
+        <Ok data="key">{t(done)}</Ok>
         <p className="mt-1.5 text-[13px] text-ink-2">{t("kg.key.unseen")}</p>
       </>
     );
@@ -1193,8 +1288,7 @@ function MacroOff({ came, off, setOff, resumed }: { came: boolean; off: MacroOff
   const kb = useApp((s) => s.keyboards.find((k) => k.trial?.key === key));
   // A job given to it in Keymotion: that one comes back. Only a single key
   // can be told here.
-  const job = useKindGuide((s) => s.pageDown);
-  const own = !job ? "PageDown" : job.kind === "key" && !job.modifiers ? codeFromHid(job.code) : undefined;
+  const { job, code: own } = usePageDown();
   const keys = useRef<string[]>([]);
   const manual = keysInManual(key);
   const tries = useRef(0);
@@ -1411,11 +1505,13 @@ function Stopped({ p, stop }: { p: KindProgress; stop: GuideAnswer }) {
   const keys = p.at === "keymap" || p.at === "macros";
   const own = why === "magnetic-changed" || why === "magnetic-differs";
   const light = useLightKeys();
+  // The list of changed keys got stuck on its way.
+  const list = p.at === "keymap" && allKeysGo(p) && why === "write-failed";
   return (
     <>
       <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-4" data-kind-stopped={why}>
         <Title id="stopped">{t("kg.stop.title")}</Title>
-        <p className={BODY}>{t(STOP[why] ?? "kg.stop.body")}</p>
+        <p className={BODY}>{t(list ? "kg.stop.keys.title" : (STOP[why] ?? "kg.stop.body"))}</p>
         {own && key && (
           <div className="mt-3 flex flex-col gap-2 rounded-lg bg-signal/10 p-3 text-[13px]" data-kind-own>
             <p>{t("kg.own.body")}</p>
@@ -1442,7 +1538,8 @@ function Stopped({ p, stop }: { p: KindProgress; stop: GuideAnswer }) {
             </li>
           )}
           <li>{t("kg.stop.light", { keys: light })}</li>
-          {keys && !forGood && <li>{t("kg.stop.key")}</li>}
+          {keys && !forGood && <li data-kind-stop-key>{t(list ? "kg.stop.keys" : "kg.stop.key")}</li>}
+          {list && <li data-kind-stop-page>{t("kg.stop.keys.page")}</li>}
           {!forGood && <li data-kind-again={why}>{why === "magnetic-differs" ? t("kg.stop.backup", { step: t("kg.backup.title") }) : t("kg.stop.again")}</li>}
           {!forGood && kb?.trial?.open.includes("restore") && <li data-kind-restore>{t("kg.stop.restore")}</li>}
           <li>{t("kg.stop.send")}</li>

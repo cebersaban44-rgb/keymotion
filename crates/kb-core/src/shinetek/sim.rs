@@ -23,7 +23,7 @@
 //!
 //! [`Faults`] make it misbehave further.
 
-use super::{Journal, Keyboard, Port, Result, StError};
+use super::{Journal, Keyboard, Port, Result, StError, TABLE_PACKET_WAIT};
 use kb_protocol::shinetek::guard::{check, Packet};
 use kb_protocol::shinetek::light::Light;
 use kb_protocol::shinetek::macros::{self, MacroKey};
@@ -156,14 +156,14 @@ pub struct Faults {
     pub echo_after: Option<usize>,
     /// The n-th packet finds this light just chosen with the keyboard's keys.
     pub light_before: Option<(usize, Light)>,
-    /// These packets are not taken: Windows still holds them after a second
+    /// These packets are not taken in the time there is for them
     /// ([`TransportError::WriteStalled`]). Counted over every try to write
     /// one (1-based, [`SimState::tried`]), on whichever connection.
     pub stuck: Vec<usize>,
     /// These packets, counted the same way, are taken and lost: the sender
     /// hears nothing of it.
     pub lost: Vec<usize>,
-    /// How long the keyboard takes for each packet.
+    /// How long the keyboard takes for each packet; too long is not taken.
     pub slow: Duration,
 }
 
@@ -202,6 +202,8 @@ pub struct SimState {
     pub packets: Vec<Vec<u8>>,
     /// Packets somebody tried to write, the stuck and the lost among them.
     pub tried: usize,
+    /// When the AK820's version was first read, by the simulator's clock.
+    pub version_read_at: Option<Duration>,
     /// The parts of a key table that came since its start, and its keys.
     incoming_table: (Vec<Part>, Vec<(u8, u8)>),
     pub faults: Faults,
@@ -240,6 +242,7 @@ impl SimState {
             macros: BTreeMap::new(),
             packets: Vec::new(),
             tried: 0,
+            version_read_at: None,
             incoming_table: Default::default(),
             faults: Faults::default(),
             incoming: [[0; 3]; LEDS],
@@ -334,8 +337,10 @@ impl SimState {
         let (until, why) = self.quiet_until;
         assert!(self.clock >= until, "a packet {:?} too soon after {why}: {packet:?}", until - self.clock);
         self.tried += 1;
-        if self.faults.stuck.contains(&self.tried) {
-            self.clock += Duration::from_secs(1);
+        // hidapi waits a second.
+        let wait = if matches!(packet, Packet::Table(_)) { TABLE_PACKET_WAIT } else { Duration::from_secs(1) };
+        if self.faults.stuck.contains(&self.tried) || self.faults.slow > wait {
+            self.clock += wait;
             return Err(StError::Transport(kb_transport::hid::stalled_write()));
         }
         self.clock += self.faults.slow;
@@ -611,8 +616,10 @@ impl Port for SimPort {
     }
 
     fn version_report(&mut self) -> Result<Vec<u8>> {
-        let s = self.0.state();
+        let mut s = self.0.state();
         assert_eq!(s.board, Board::Ak820, "a feature report of a board that has none");
+        let now = s.clock;
+        s.version_read_at.get_or_insert(now);
         if s.faults.silent {
             return Err(StError::Transport(TransportError::Refused("simulated read failure")));
         }

@@ -65,7 +65,9 @@ const DIFFERENCES: Record<KeyboardProtocol, readonly Difference[]> = {
   "shinetek-ff01": [
     { title: "diff.color.title", body: "diff.color" },
     { title: "diff.live.title", body: "diff.live.unknown", when: (kb) => !kb.facts.liveLights },
-    { title: "diff.keymap.title", body: "diff.keymap", when: lacks("keymap") },
+    { title: "nav.macros", body: "diff.macros.none", when: lacks("macros") },
+    { title: "diff.keys.title", body: "diff.keys.only", when: has("keymap") },
+    ACTIONS,
     { title: "diff.backup.title", body: "diff.backup.all" },
   ],
   sparklink: [
@@ -79,7 +81,3 @@ const DIFFERENCES: Record<KeyboardProtocol, readonly Difference[]> = {
 export function differencesOf(kb: Known): readonly Difference[] {
   return DIFFERENCES[kb.protocol].filter((d) => d.when?.(kb) ?? true);
 }
-
-/** Its keys could be changed, but only all of them at once, over whatever its
- *  owner has on them. */
-export const keysOnlyAsAWhole = (kb: Known) => differencesOf(kb).some((d) => d.body === "diff.keymap");
