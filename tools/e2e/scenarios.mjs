@@ -867,7 +867,7 @@ export const SCENARIOS = [
     // A keyboard of a family Keymotion recognizes and doesn't drive: asked what
     // it is only when its owner sends its details, and the answers are shown.
     name: "known-kind",
-    sim: "shinetek-ak820max",
+    sim: "shinetek-other",
     short: true,
     async run(h) {
       const tap = tapper(h);

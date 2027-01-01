@@ -8,17 +8,16 @@
 //!
 //! [`Talk`] looks at the order: frames only in a live mode that was opened,
 //! part after part; colours stored only from part one to six and closed
-//! only then; nothing but an effect in between. A packet has to pass both.
+//! only then; nothing but an effect in between; a macro in its three parts,
+//! with every key it presses let go of. A packet has to pass both.
 
-use super::{cmd, keys, light, live, paint, Board, Dialect, FF01_REPORT_ID, LEDS, MAGIC, MAX_LEVEL, PART_LEDS};
+use super::{cmd, keys, light, live, macros, paint, Board, Dialect};
+use super::{FF01_REPORT_ID, LEDS, MACRO_PART_LEN, MAGIC, MAX_LEVEL, PART_LEDS};
 
 /// What the makers' tools know besides [`super::cmd`], and why none of it is
 /// ever sent. [`check`] works from its own allow-list, not from this one: a
 /// command missing here is refused all the same.
-pub const NEVER: [(u8, &str); 17] = [
-    (0x00, "writes a macro; also what a packet without a command is"),
-    (0x01, "second part of a macro"),
-    (0x02, "third part of a macro"),
+pub const NEVER: [(u8, &str); 14] = [
     (0x05, "turns the light off on the AK820 MAX's page; nobody has seen a keyboard take it"),
     (0x08, "factory reset, Bluetooth pairings included"),
     (0x09, "goes before live and stored colours alike in the Windows program; meaning not known"),
@@ -73,6 +72,10 @@ pub enum Packet {
     PaintSave,
     /// Makes a key of the base layer act as another.
     Key { key: u8, code: u8 },
+    /// Starts a macro on a key of the base layer.
+    MacroStart { key: u8, times: u8 },
+    /// Part 1 or 2 of it.
+    MacroPart(u8),
 }
 
 impl Packet {
@@ -146,6 +149,16 @@ fn ff02(board: Board, wire: &[u8]) -> Result<Packet, Blocked> {
             }
             (3, Packet::Key { key, code })
         }
+        cmd::MACRO => {
+            let (key, times, _) = macros::Reading::begin(board, &data[..MACRO_PART_LEN]).ok_or(values)?;
+            (MACRO_PART_LEN, Packet::MacroStart { key, times })
+        }
+        cmd::MACRO_2 | cmd::MACRO_3 => {
+            if !macros::part_fits(&data[..MACRO_PART_LEN]) {
+                return Err(values);
+            }
+            (MACRO_PART_LEN, Packet::MacroPart(if command == cmd::MACRO_2 { 1 } else { 2 }))
+        }
         _ => {
             let part_of = |parts: [u8; 6]| parts.iter().position(|&p| p == command).map(|p| p as u8);
             let (part, packet) = match (part_of(cmd::LIVE_PARTS), part_of(cmd::PAINT_PARTS)) {
@@ -203,6 +216,8 @@ enum State {
     /// Table `table`, `passes` times begun, part `next` comes next (6: all
     /// were sent).
     Painting { table: u8, passes: u8, next: u8 },
+    /// Part `next` of a macro comes next.
+    Macro { next: u8, reading: macros::Reading },
 }
 
 /// The order of the packets of one conversation, for one open channel. Make
@@ -259,13 +274,29 @@ impl Talk {
         let refuse = |why| Err(Blocked::Order(command, why));
         // What has to come before a table of colours.
         let before_paint = if paint::mode_data(self.board).is_some() { State::PaintMode } else { State::Rest };
+        let steps = || &wire[6..6 + MACRO_PART_LEN];
         self.state = match (packet, self.state) {
-            // The way out of everything.
+            // Its parts follow each other, or the connection is over.
+            (Packet::MacroPart(part), State::Macro { next, reading }) if part == next => {
+                let last = part == cmd::MACRO_PARTS.len() as u8 - 1;
+                match reading.go_on(steps()) {
+                    Some(r) if last && r.done() => State::Rest,
+                    Some(reading) if !last => State::Macro { next: next + 1, reading },
+                    _ => return Err(Blocked::Values(command)),
+                }
+            }
+            (_, State::Macro { .. }) => return refuse("a macro is being written"),
+            (Packet::MacroPart(_), _) => return refuse("no macro was started"),
+            // The way out of everything else.
             (Packet::Effect(_), _) => State::Rest,
             (Packet::Status, State::Rest | State::Live { .. }) => self.state,
             (Packet::Status | Packet::ReadColors(_), State::LeftOpen) => State::LeftOpen,
             (_, State::LeftOpen) => return refuse("something was left open: an effect has to close it first"),
             (Packet::ReadColors(_) | Packet::Key { .. }, State::Rest) => State::Rest,
+            (Packet::MacroStart { .. }, State::Rest) => match macros::Reading::begin(self.board, steps()) {
+                Some((_, _, reading)) => State::Macro { next: 1, reading },
+                None => return Err(Blocked::Values(command)),
+            },
             (Packet::LiveStart, State::Rest) => State::Live { starts: 1, next: 0, framed: false },
             (Packet::LiveStart, State::Live { starts, framed: false, .. }) if starts < repeats => {
                 State::Live { starts: starts + 1, next: 0, framed: false }

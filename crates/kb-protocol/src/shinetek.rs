@@ -23,7 +23,8 @@
 //! * The command table belongs to the **exact product**, not to the dialect:
 //!   `14` sets the clock on one board and the dot-matrix picture on another.
 //! * A packet whose command byte was forgotten is not empty: command `00`
-//!   writes a macro.
+//!   writes a macro. It passes only as the start of a whole one
+//!   ([`macros`]).
 //! * `0E` (status) and `0F` (forget every key assignment), `07` (effect) and
 //!   `08` (factory reset) are one apart: every command is a constant of its
 //!   own, never "the one after".
@@ -31,12 +32,14 @@
 //!   one too high would write memory ([`cmd::LIVE_PARTS`]).
 //!
 //! What is written cannot be read back. The way back from everything here
-//! that touches the light is an effect packet ([`light`]).
+//! that touches the light is an effect packet ([`light`]), from a key's
+//! assignment or macro the key's own code ([`keys::reset`]).
 
 pub mod guard;
 pub mod keys;
 pub mod light;
 pub mod live;
+pub mod macros;
 pub mod paint;
 pub mod status;
 #[cfg(test)]
@@ -50,6 +53,13 @@ pub const VID: u16 = 0x1A2C;
 /// Commands of the `FF02` dialect that this project sends. The rest of what
 /// the makers' tools know, and why it stays out: [`guard::NEVER`].
 pub mod cmd {
+    /// The first part of a macro. A packet whose command was forgotten looks
+    /// like one: [`super::guard::check`] reads all of it.
+    pub const MACRO: u8 = 0x00;
+    pub const MACRO_2: u8 = 0x01;
+    pub const MACRO_3: u8 = 0x02;
+    /// The three parts of a macro. All of them always go.
+    pub const MACRO_PARTS: [u8; 3] = [MACRO, MACRO_2, MACRO_3];
     /// One key's assignment: layer, key, new key.
     pub const KEY: u8 = 0x04;
     /// The lighting effect, the live mode included.
@@ -84,6 +94,8 @@ pub const FF01_WIRE_LEN: usize = 64;
 pub const LEDS: usize = 108;
 /// Colours in one part.
 pub const PART_LEDS: usize = 18;
+/// Bytes of a macro in one part.
+pub const MACRO_PART_LEN: usize = 54;
 /// The highest value a colour byte is sent with. The makers' tools send 255
 /// too; one project reports firmware that garbles it, and nobody sees the
 /// difference.
@@ -218,6 +230,14 @@ pub enum CodecError {
     Key(u8),
     #[error("0x{0:02X} is not a key the maker's tool assigns")]
     Target(u8),
+    #[error("a macro has 1 to 60 steps on this keyboard, not {0}")]
+    MacroSteps(usize),
+    #[error("a macro waits 31 seconds at most on this keyboard, not {0} ms")]
+    MacroWait(u32),
+    #[error("the macro never lets go of key 0x{0:02X}")]
+    MacroHolds(u8),
+    #[error("the macro lets go of key 0x{0:02X} before pressing it")]
+    MacroLetsGo(u8),
     #[error("not on this keyboard: {0}")]
     Unsupported(&'static str),
 }
