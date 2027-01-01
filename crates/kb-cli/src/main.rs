@@ -16,6 +16,7 @@
 //! model file has not listed: measuring a new firmware is what it is for,
 //! and `--yes` is the confirmation for flash writes.
 
+mod live_keys;
 mod motion;
 mod png;
 
@@ -262,6 +263,24 @@ enum Cmd {
         #[arg(long)]
         yes: bool,
     },
+    /// The same for key maps (report 121): a live light, then the keyboard's
+    /// own key map (base layer, from Keymotion's record) after each of
+    /// `--gaps` milliseconds, and once more at the end. Without --yes it
+    /// says what it would write and sends nothing. WRITES FLASH.
+    LiveThenKeys {
+        #[arg(long, value_delimiter = ',', default_value = "0,700,3000,6000")]
+        gaps: Vec<u64>,
+        #[arg(long, default_value_t = 2.0)]
+        seconds: f32,
+        /// Keymotion's keymap.json (usual place when not given).
+        #[arg(long)]
+        record: Option<std::path::PathBuf>,
+        /// The keyboard has its factory keys and there is no record.
+        #[arg(long)]
+        factory: bool,
+        #[arg(long)]
+        yes: bool,
+    },
     /// Store the settings page (`04 17`, captured from AJAZZ's driver):
     /// sleep time, key response level and the Windows key / Alt+F4 /
     /// Alt+Tab locks. The whole page is written every time; unspecified
@@ -436,6 +455,9 @@ fn main() -> Result<()> {
         Cmd::LiveThenMacro { spec, seconds, gap_ms, prep, yes } => {
             anyhow::ensure!(yes, "Bu komut klavyenin flash belleğine yazar. Onaylamak için --yes ekleyin.");
             live_then_macro(&spec, seconds, gap_ms, &prep)
+        }
+        Cmd::LiveThenKeys { gaps, seconds, record, factory, yes } => {
+            live_keys::run(live_keys::Plan { record, factory, gaps, seconds, yes })
         }
         Cmd::Settings { sleep, response, lock_win, lock_alt_f4, lock_alt_tab, yes } => {
             use kb_protocol::sonix::settings::{KeyboardSettings, Sleep};

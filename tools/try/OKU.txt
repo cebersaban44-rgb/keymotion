@@ -1,0 +1,15 @@
+Canlı ışıktan sonra tuş atama ölçümü (rapor 121)
+
+1. Klavye kabloda, arkadaki anahtar ortada (USB). Keymotion'dan çıkın (saatin yanındaki simge > Çık).
+2. Bu klasörde:  kb.exe live-then-keys          Ne yazacağını söyler, hiçbir şey göndermez.
+3. Yazan tuşlar klavyedekilerse:  kb.exe live-then-keys --yes
+   Yaklaşık 80 saniye: dört kez 2 sn yeşil ışık, 0 / 700 / 3000 / 6000 ms sonra klavyenin KENDİ tuş
+   ataması yazılır, sonda 10 sn sessizlikten sonra bir kez daha. En çok 5 yazma; hiçbir tuş değişmez.
+4. Tablo ekranda ve live-then-keys-TARİH.txt içinde; Keymotion kaydının yedeği keymap-yedek-TARİH.json.
+
+Ne demek?
+- 0 ve 700 "HİÇ ALMADI", 6000 "ALDI": neden kesin, düzeltme (6 sn bekleme) doğru.
+- Hepsi "ALDI": canlı ışık engel değil, rapor 121'in nedeni başka.
+- 6000 de "HİÇ ALMADI" ya da "YARIM": 6 sn yetmiyor; --gaps 6000,8000,10000 ile yineleyin.
+- "geri koyma" satırı ALDI değilse: Keymotion > Tuş atama'da bir tuşu değiştirip kaydedin, geri alıp yeniden kaydedin.
+Klavye tuş atamasını geri okutmaz; tek kanıt, yazmanın sonunda söylediği bayt toplamıdır.

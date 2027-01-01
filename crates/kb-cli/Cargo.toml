@@ -20,6 +20,7 @@ kb-devices.workspace = true
 kb-protocol.workspace = true
 kb-transport.workspace = true
 kb-winsys.workspace = true
+serde_json.workspace = true
 tracing-subscriber.workspace = true
 
 [lints]

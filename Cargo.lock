@@ -2064,6 +2064,7 @@ dependencies = [
  "kb-protocol",
  "kb-transport",
  "kb-winsys",
+ "serde_json",
  "tracing-subscriber",
 ]
 
