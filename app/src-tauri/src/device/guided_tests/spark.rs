@@ -135,10 +135,8 @@ fn the_guide_goes_through_its_steps_and_the_pages_open() {
     worked(&mut a, &[UnlockStep::Effect, UnlockStep::Keymap, UnlockStep::PerKey]);
     let open = |a: &Actor| info(a).trial.unwrap().open;
     look(&mut a);
-    assert!(!open(&a).contains(&UnlockStep::Restore));
+    assert!(open(&a).contains(&UnlockStep::Restore), "since the guide took a backup");
     worked(&mut a, &[UnlockStep::Macros]);
-    look(&mut a);
-    assert!(open(&a).contains(&UnlockStep::Restore), "each step was one, in small");
     // Nothing goes on its own now either, but the question what the keys
     // show, while a page shows it.
     let (sent, written) = (asked(&sim), writes(&sim));
@@ -189,9 +187,10 @@ fn a_changed_magnetic_setting_closes_it_for_good() {
     let dir = TempDir::new("guided-spark-magnetic");
     let (mut a, sim) = backed_up(&dir);
     sim.state().faults.touched = Some(30);
+    assert_eq!(step(&mut a, GuideAction::OwnChange).state, GuideState::NotNow, "nothing to clear up");
     let answer = step(&mut a, GuideAction::LightOther);
     assert_eq!((answer.state, answer.why), (GuideState::Stopped, Some(StopReason::MagneticChanged)));
-    assert_eq!(answer.locked, Some(crate::guide::GuideLock::ForGood));
+    assert_eq!((answer.locked, answer.stays), (Some(crate::guide::GuideLock::ForGood), Some(vec![UnlockStep::Effect])));
     sim.state().faults.touched = None;
     // The pages say why, and not that the cable would help.
     let why = save(&mut a, 70).unwrap_err();
@@ -206,8 +205,50 @@ fn a_changed_magnetic_setting_closes_it_for_good() {
         assert_ne!(step(&mut a, action).state, GuideState::Done);
     }
     let mut a = started_again(a, &dir);
-    assert_eq!(step(&mut a, GuideAction::Ask).why, Some(StopReason::MagneticChanged));
+    let asked = step(&mut a, GuideAction::Ask);
+    assert_eq!((asked.why, asked.stays), (Some(StopReason::MagneticChanged), Some(vec![UnlockStep::Effect])));
     assert_eq!(writes(&sim), sent);
+    show_step(&mut a, None);
+    look(&mut a);
+    assert!(!info(&a).trial.unwrap().open.contains(&UnlockStep::Restore), "nothing is written there any more");
+
+    // Its owner made the difference, or it is another keyboard: with no guide
+    // open either.
+    let said = step(&mut a, GuideAction::OwnChange);
+    assert!(said.state == GuideState::Done && said.backup.is_some());
+    assert_eq!(writes(&sim), sent);
+    look(&mut a);
+    assert_eq!(sim.state().profile().areas[0].base, [1, 3, 80, 50, 0, 0], "what the guide left goes back");
+    assert!(info(&a).aa_status.unwrap().read_only.is_none());
+    assert!(info(&a).trial.unwrap().open.contains(&UnlockStep::Restore));
+    assert_eq!(step(&mut a, GuideAction::LightOther).state, GuideState::Done);
+}
+
+/// A switched profile is named, in the answer and for as long as something
+/// waits for it.
+#[test]
+fn what_waits_for_another_profile_says_which() {
+    let dir = TempDir::new("guided-spark-profile");
+    let (mut a, sim) = backed_up(&dir);
+    let before = held(&sim);
+    step(&mut a, GuideAction::LightOther);
+    sim.state().switch_profile(1);
+    let answer = step(&mut a, GuideAction::LightBack);
+    assert_eq!((answer.why, answer.profile), (Some(StopReason::SettingsChanged), Some(0)));
+    plug(&mut a, false);
+    plug(&mut a, true);
+    step(&mut a, GuideAction::Ask);
+    show_step(&mut a, None);
+    look(&mut a);
+    let k = info(&a);
+    assert_eq!((k.put_back_waits, k.put_back_profile), (Some(vec![UnlockStep::Effect]), Some(0)));
+    sim.state().switch_profile(0);
+    step(&mut a, GuideAction::Ask);
+    step(&mut a, GuideAction::LightBack);
+    look(&mut a);
+    let k = info(&a);
+    assert_eq!((k.put_back_waits, k.put_back_profile), (None, None));
+    assert_eq!(held(&sim), before);
 }
 
 #[test]

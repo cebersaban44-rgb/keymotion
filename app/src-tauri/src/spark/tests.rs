@@ -1010,6 +1010,8 @@ mod guide {
         drop(dir);
     }
 
+    /// It holds for days, and a difference only it finds stops the guide and
+    /// locks nothing.
     #[test]
     fn the_comparison_is_with_the_guides_backup() {
         let (sim, dir) = (Sim::ak820_v2(), TempDir::new("spark-compare"));
@@ -1017,17 +1019,95 @@ mod guide {
         assert!(matches!(d.compare(), Err(Error::NotNow)), "no backup yet");
         d.backup().unwrap();
         d.compare().unwrap();
-        // Changed by nobody anybody heard of, on the same connection.
-        sim.state().profile_mut().magnetic[30][1] ^= 1;
-        assert_eq!(stopped(d.compare()), StopReason::MagneticChanged);
-
-        // On a later one nobody can tell who it was: no lock.
-        let (sim, dir) = (Sim::ak820_v2(), TempDir::new("spark-compare-later"));
-        driver(&sim, Some(&dir.0)).backup().unwrap();
-        sim.state().profile_mut().magnetic[30][1] ^= 1;
+        // Left in the middle of the light step, and opened again the next day.
+        d.other_light().unwrap();
+        d.undo().unwrap();
+        drop(d);
         let mut d = driver(&sim, Some(&dir.0));
-        assert_eq!(stopped(d.compare()), StopReason::SettingsChanged);
-        assert_eq!(d.read_only(), None);
+        d.other_light().unwrap();
+        d.back().unwrap();
+        d.compare().unwrap();
+
+        sim.state().profile_mut().magnetic[30][1] ^= 1;
+        assert_eq!(stopped(d.compare()), StopReason::MagneticDiffers);
+        assert_eq!((StopReason::MagneticDiffers.lock(), d.read_only()), (crate::guide::GuideLock::UntilReplug, None));
+        drop(d);
+        let mut d = driver(&sim, Some(&dir.0));
+        assert_eq!(stopped(d.compare()), StopReason::MagneticDiffers);
+        // Its owner did it.
+        let n = writes(&sim);
+        assert!(d.own_change().unwrap().1.keys.len() == 82 && writes(&sim) == n);
+        d.compare().unwrap();
+    }
+
+    /// What one of our saves may have done locks it, and its owner can say
+    /// that it was them, or that it is another keyboard.
+    #[test]
+    fn its_owner_can_end_the_lock() {
+        let (sim, dir) = (macros_on(Sim::ak820_v2()), TempDir::new("spark-own-change"));
+        let before = holds(&sim);
+        let mut d = driver(&sim, Some(&dir.0));
+        d.backup().unwrap();
+        sim.state().faults.touched = Some(30);
+        assert_eq!(stopped(d.other_light()), StopReason::MagneticChanged);
+        sim.state().faults.touched = None;
+        for _ in 0..2 {
+            assert_eq!(stopped(d.ask()), StopReason::MagneticChanged);
+            assert_eq!(d.stays(), [UnlockStep::Effect]);
+            assert!(d.left().is_empty() && d.next_due().is_none());
+            // After a restart too.
+            d = driver(&sim, Some(&dir.0));
+        }
+        let n = writes(&sim);
+        d.own_change().unwrap();
+        assert_eq!((d.read_only(), writes(&sim)), (None, n));
+        assert!(d.stays().is_empty());
+        d.compare().unwrap();
+        // What the guide had changed goes back by itself now.
+        d.run_due().unwrap();
+        assert_eq!((light(&sim), &holds(&sim).keys), ([1, 3, 80, 50, 0, 0], &before.keys));
+        assert_eq!(driver(&sim, Some(&dir.0)).read_only(), None, "not in the file any more");
+
+        // Notes nobody can read are another matter.
+        std::fs::write(dir.0.join("spark-locked.json"), "{").unwrap();
+        let mut d = driver(&sim, Some(&dir.0));
+        assert!(matches!(d.own_change(), Err(Error::NotNow)));
+    }
+
+    /// The save broke off, and its way back has to wait: what its owner
+    /// chooses meanwhile stays all the same.
+    #[test]
+    fn a_light_chosen_while_the_way_back_waits_stays() {
+        let (sim, dir) = (Sim::ak820_v2(), TempDir::new("spark-wait-chose"));
+        let mut d = driver(&sim, Some(&dir.0));
+        sim.state().faults.gone_after_write = true;
+        d.other_light().unwrap_err();
+        drop(d);
+        sim.state().faults = Default::default();
+        // Read, and nothing may be written yet.
+        drop(driver(&sim, Some(&dir.0)));
+        sim.state().profile_mut().areas[0].base = [1, 9, 100, 50, 0, 0];
+        let mut d = driver(&sim, Some(&dir.0));
+        d.run_due().unwrap();
+        assert_eq!(light(&sim), [1, 9, 100, 50, 0, 0]);
+        assert!(d.next_due().is_none());
+    }
+
+    #[test]
+    fn painted_keys_go_in_the_guide_when_their_owner_says_so() {
+        let (sim, dir) = (Sim::ak820_v2(), TempDir::new("spark-colors-off"));
+        sim.state().profile_mut().areas[0].painted[usize::from(Q)] = Some([5, 5, 5]);
+        let mut d = driver(&sim, Some(&dir.0));
+        d.other_light().unwrap();
+        d.colors_off().unwrap();
+        assert!(sim.state().profile().areas[0].painted.iter().all(Option::is_none));
+        assert_eq!(light(&sim), [1, 3, 80, 50, 0, 0], "the guide's own light went back first");
+        d.paint_esc().unwrap();
+        assert!(d
+            .diagnostics()
+            .iter()
+            .any(|l| l.starts_with("key colors: 1 cells painted, 1 read, 0 of them otherwise")));
+        assert!(d.paint_back().unwrap());
     }
 
     #[test]

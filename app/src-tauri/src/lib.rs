@@ -2637,7 +2637,7 @@ impl profiles::Writer for DeviceWriter<'_> {
         // Profiles are not checked for held keys: the editors' save bars
         // are where the warning and "Save anyway" are.
         self.device
-            .call_saving(SAVE_WAIT, |reply| Request::ApplyKeymap {
+            .call_saving(KEYS_WAIT, |reply| Request::ApplyKeymap {
                 layer,
                 entries,
                 base: None,

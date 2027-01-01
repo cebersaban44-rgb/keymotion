@@ -118,6 +118,7 @@ export async function step(a: GuideAction): Promise<GuideAnswer> {
       });
     case "old-light":
       return done({ light: (state.old = shows(a.light, "same", false)) });
+    case "own-change":
     case "backup":
       return done({ backup: Date.now(), drawing: f75Geometry as GeometryInfo });
     case "light-dimmer": {
@@ -131,6 +132,8 @@ export async function step(a: GuideAction): Promise<GuideAnswer> {
     case "light-other":
       return show({ ...old!, mode: old!.mode + 1 });
     case "light-back":
+    case "colors-off":
+      return done();
     case "paint-back":
       return back();
     case "paint-esc":
