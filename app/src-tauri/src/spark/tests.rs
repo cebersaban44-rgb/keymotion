@@ -65,6 +65,10 @@ fn opening_reads_everything_and_backs_it_up_once() {
     sim.state().profile_mut().areas[0].base[1] = 7;
     driver(&sim, Some(&dir.0));
     assert_eq!(backups_in(&dir).len(), 2);
+    // Its eight colours are: only a program changes those.
+    sim.state().profile_mut().areas[0].palette[9] ^= 0xFF;
+    driver(&sim, Some(&dir.0));
+    assert_eq!(backups_in(&dir).len(), 3);
 }
 
 #[test]
@@ -301,6 +305,28 @@ fn it_is_opened_through_the_ports_and_shows_its_keys() {
     assert!(matches!(d.live_frame(Vec::new()), Err(Error::Refused(_))));
 }
 
+/// Which keyboards are closed is in two files: one that can't be read closes
+/// them all, and stays where it is.
+#[test]
+fn notes_that_cannot_be_read_close_the_keyboard() {
+    for file in ["spark-locked.json", "spark-unproven.json"] {
+        for text in ["{", r#"{"version":9,"keyboards":{}}"#] {
+            let (sim, dir) = (Sim::ak980_max(), TempDir::new("spark-notes"));
+            driver(&sim, Some(&dir.0));
+            let first = backups_in(&dir).remove(0).1.snapshot;
+            change_key(&sim, 0x05);
+            std::fs::write(dir.0.join(file), text).unwrap();
+            for _ in 0..2 {
+                let mut d = driver(&sim, Some(&dir.0));
+                assert_eq!(d.read_only(), Some(ReadOnly::NotesDamaged));
+                assert!(matches!(d.restore(&first, None), Err(Error::Refused(_))));
+                assert_eq!(std::fs::read_to_string(dir.0.join(file)).unwrap(), text);
+            }
+            assert_eq!(writes(&sim), 0);
+        }
+    }
+}
+
 #[test]
 fn a_damaged_backup_is_none() {
     let (sim, dir) = (Sim::ak980_max(), TempDir::new("spark-damaged"));
@@ -319,6 +345,10 @@ fn a_damaged_backup_is_none() {
         let e = load::<SparkSnapshot>(&at, &file).unwrap_err();
         assert!(e.contains("not what was saved"), "{e}");
         assert!(backups_in(&dir).is_empty());
+        // The list says that it is there and can't go back.
+        let shown = crate::device::list_keyboard_backups(&at, Some(USB));
+        assert_eq!((shown.len(), &shown[0].file), (1, &file));
+        assert!(shown[0].damaged && shown[0].matches && shown[0].saved_at_ms == backup.saved_at_ms);
     }
     std::fs::write(at.join(&file), text).unwrap();
     assert_eq!(load::<SparkSnapshot>(&at, &file).unwrap(), backup);

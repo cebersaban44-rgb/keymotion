@@ -1385,6 +1385,13 @@ fn somebodys_macro_is_left_alone() {
     taken(kb.set_macro_play(&s, theirs, Play::Times(0), 1));
     taken(kb.clear_macro(&s, theirs));
     assert!(!kb.take_back_macro(&s, 2, &made(2)).unwrap());
+    // As long as the caller's and played the same way, and other steps.
+    let mut others = made(2);
+    others.steps.iter_mut().for_each(|s| s.code = 0x1E);
+    kb.set_macro(&s, 0, None, &others).unwrap();
+    assert!(!kb.take_back_macro(&s, 0, &made(2)).unwrap() && kb.take_back_macro(&s, 0, &others).unwrap());
+    sim.state().requests.clear();
+    kb = opened(&sim);
     // An empty slot that a key plays already, on any layer.
     assert!(matches!(
         kb.set_macro(&s, 15, Over::Nothing, &made(2)),

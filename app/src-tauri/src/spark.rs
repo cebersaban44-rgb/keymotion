@@ -46,7 +46,7 @@ pub struct SparkDriver {
     profile_changes: u32,
     backup: Option<Result<String, String>>,
     /// Keys whose magnetic settings changed after a save, once.
-    locked: Option<usize>,
+    locked: Option<ReadOnly>,
     reopen: Option<SparkError>,
     conflict: ConflictWatch,
     errors: VecDeque<(u64, String)>,
@@ -58,10 +58,18 @@ impl SparkDriver {
     pub fn new(mut kb: Spark, target: Target) -> Self {
         let board = kb.info().board;
         let dir = target.data_dir.as_deref();
-        let locked = dir.and_then(|dir| kept::lock_of(dir, target.usb, board));
+        let (locked, proof) = match dir.map(|dir| kept::closed(dir, target.usb, board)) {
+            Some(Ok((lock, proof))) => (lock.map(ReadOnly::MagneticChanged), proof),
+            // It may be this keyboard that is in there.
+            Some(Err(e)) => {
+                tracing::error!("which keyboards are locked can't be read, so nothing is written: {e}");
+                (Some(ReadOnly::NotesDamaged), None)
+            }
+            None => (None, None),
+        };
         if locked.is_some() {
             kb.lock();
-        } else if let Some(proof) = dir.and_then(|dir| kept::proof_of(dir, target.usb, board)) {
+        } else if let Some(proof) = proof {
             let of_this = kb.owe(proof);
             tracing::warn!(of_this, "the last save to this keyboard was not compared; nothing is written before that");
         }
@@ -136,7 +144,11 @@ impl SparkDriver {
                 tracing::info!("the last save is compared now: the magnetic settings stayed as they were");
                 self.forget_proof();
             }
-            Err(SparkError::MagneticChanged(cells)) => self.lock(cells.len()),
+            Err(SparkError::MagneticChanged(cells)) => {
+                if self.lock(cells.len()).is_ok() {
+                    self.forget_proof();
+                }
+            }
             Err(e @ SparkError::OtherProfile { .. }) => tracing::debug!("the last save is not compared yet: {e}"),
             // No longer open: nobody can tell who changed what differs.
             Err(e) if self.kb.owes().is_none() => {
@@ -199,8 +211,8 @@ impl SparkDriver {
 
     /// Why nothing is written now, if so.
     pub fn read_only(&self) -> Option<ReadOnly> {
-        if let Some(keys) = self.locked {
-            return Some(ReadOnly::MagneticChanged(keys));
+        if self.locked.is_some() {
+            return self.locked.clone();
         }
         match (&self.read, &self.backup) {
             (LastRead::NotYet, _) => Some(ReadOnly::NotSane(Vec::new())),
@@ -251,11 +263,14 @@ impl SparkDriver {
         let keep = |p: &Proof| kept::put_proof(&dir, usb, board, p).map_err(|e| SparkError::NotKept(e.to_string()));
         let result = self.kb.proving(&now, keep, |kb| write(kb, &now));
         self.after_io();
-        if self.kb.owes().is_none() {
+        // The lock is on disk before the proof goes: whenever the app ends,
+        // one of them is there.
+        let locked = match &result {
+            Err(SparkError::MagneticChanged(cells)) => self.lock(cells.len()),
+            _ => Ok(()),
+        };
+        if self.kb.owes().is_none() && locked.is_ok() {
             self.forget_proof();
-        }
-        if let Err(SparkError::MagneticChanged(cells)) = &result {
-            self.lock(cells.len());
         }
         let result = self.check(result);
         // A channel that broke is opened again and read then.
@@ -294,14 +309,17 @@ impl SparkDriver {
         self.read_at = Some(Instant::now());
     }
 
-    fn lock(&mut self, keys: usize) {
+    /// Nothing is written to this keyboard any more; an error when that is
+    /// not on disk.
+    fn lock(&mut self, keys: usize) -> std::io::Result<()> {
         tracing::error!(keys, "magnetic settings changed after a save; this keyboard is locked");
-        self.locked = Some(keys);
-        if let Some(dir) = self.target.data_dir.as_deref() {
-            if let Err(e) = kept::add_lock(dir, self.target.usb, self.kb.info().board, keys) {
-                tracing::error!("the lock was not saved: {e}");
-            }
+        self.locked = Some(ReadOnly::MagneticChanged(keys));
+        let Some(dir) = self.target.data_dir.as_deref() else { return Ok(()) };
+        let stored = kept::add_lock(dir, self.target.usb, self.kb.info().board, keys);
+        if let Err(e) = &stored {
+            tracing::error!("the lock was not saved: {e}");
         }
+        stored
     }
 
     /// Put a backup back: what it differs in, on the same profile and system.
@@ -465,6 +483,7 @@ mod pages;
 mod kept {
     use kb_core::aa::UsbIdentity;
     use kb_core::spark::Proof;
+    use serde::de::DeserializeOwned;
     use serde::{Deserialize, Serialize};
     use std::collections::BTreeMap;
     use std::io;
@@ -498,30 +517,51 @@ mod kept {
         format!("{:04x}-{:04x}-{board:08x}", usb.vid, usb.pid)
     }
 
-    pub fn lock_of(dir: &Path, usb: UsbIdentity, board: u32) -> Option<usize> {
-        let all: Locks = crate::settings::load(dir, LOCKS, VERSION)?;
-        all.keyboards.get(&key(usb, board)).map(|l| l.keys)
+    /// What is in one of these files, nothing where there is none. One that is
+    /// there and can't be read is an error and stays where it is, unlike the
+    /// app's settings: nobody knows then which keyboards were in it.
+    fn read<T: Default + DeserializeOwned>(dir: &Path, file: &str) -> io::Result<T> {
+        #[derive(Deserialize)]
+        struct Stored<T> {
+            version: u32,
+            #[serde(flatten)]
+            value: T,
+        }
+        let text = match std::fs::read_to_string(dir.join(file)) {
+            Ok(text) => text,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(T::default()),
+            Err(e) => return Err(e),
+        };
+        let stored: Stored<T> = serde_json::from_str(&text).map_err(io::Error::other)?;
+        if stored.version == VERSION {
+            Ok(stored.value)
+        } else {
+            Err(io::Error::other(format!("{file}: version {} is not known", stored.version)))
+        }
+    }
+
+    /// What keeps this keyboard closed: how many keys had changed, or a save
+    /// that is not compared yet.
+    pub fn closed(dir: &Path, usb: UsbIdentity, board: u32) -> io::Result<(Option<usize>, Option<Proof>)> {
+        let (locks, mut proofs): (Locks, Proofs) = (read(dir, LOCKS)?, read(dir, PROOFS)?);
+        let key = key(usb, board);
+        Ok((locks.keyboards.get(&key).map(|l| l.keys), proofs.keyboards.remove(&key)))
     }
 
     pub fn add_lock(dir: &Path, usb: UsbIdentity, board: u32, keys: usize) -> io::Result<()> {
-        let mut all: Locks = crate::settings::load(dir, LOCKS, VERSION).unwrap_or_default();
+        let mut all: Locks = read(dir, LOCKS)?;
         all.keyboards.insert(key(usb, board), Lock { at_ms: super::now_ms(), keys });
         crate::settings::save(dir, LOCKS, VERSION, all)
     }
 
-    pub fn proof_of(dir: &Path, usb: UsbIdentity, board: u32) -> Option<Proof> {
-        let mut all: Proofs = crate::settings::load(dir, PROOFS, VERSION)?;
-        all.keyboards.remove(&key(usb, board))
-    }
-
     pub fn put_proof(dir: &Path, usb: UsbIdentity, board: u32, proof: &Proof) -> io::Result<()> {
-        let mut all: Proofs = crate::settings::load(dir, PROOFS, VERSION).unwrap_or_default();
+        let mut all: Proofs = read(dir, PROOFS)?;
         all.keyboards.insert(key(usb, board), proof.clone());
         crate::settings::save(dir, PROOFS, VERSION, all)
     }
 
     pub fn forget_proof(dir: &Path, usb: UsbIdentity, board: u32) -> io::Result<()> {
-        let Some(mut all) = crate::settings::load::<Proofs>(dir, PROOFS, VERSION) else { return Ok(()) };
+        let mut all: Proofs = read(dir, PROOFS)?;
         if all.keyboards.remove(&key(usb, board)).is_none() {
             return Ok(());
         }
