@@ -25,13 +25,16 @@
 //
 // The words name the keyboard and the firmware the progress is about (each
 // model keeps its own), never a fixed model. Nothing here writes to the
-// keyboard: the user saves on the pages.
+// keyboard but the last step, on the user's click: the user saves on the
+// pages. The keyboard's own settings (`SettingsStep`) are set to a value
+// that can be told, and put back when the step is answered or left.
 
 import { ArrowRight, Check, FlaskConical, Lock, MessageSquareWarning, Send, TriangleAlert, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { FeatureId } from "../bindings/FeatureId";
 import type { KeyboardInfo } from "../bindings/KeyboardInfo";
+import type { KeyboardSettingsState } from "../bindings/KeyboardSettingsState";
 import {
   answerStep,
   beginSteps,
@@ -46,6 +49,8 @@ import {
   restoreFromGuide,
   saveGuideBackup,
   showStep,
+  settingsTryOf,
+  trySettings,
   useGuide,
   useGuideInvite,
   GUIDE_WIDTH,
@@ -53,7 +58,9 @@ import {
 import { aaStatusOf } from "../lib/aa";
 import { sendUnknownDetails } from "./CatchCards";
 import { ChooseButton, chooseLine } from "./ChooseKeyboard";
+import { ErrorText } from "./ErrorText";
 import { useFamilyDetails } from "./FamilyNote";
+import { sleepLabel } from "./KeyboardSettingsCard";
 import {
   FAILED_HOW,
   GUIDE_CHECK,
@@ -92,7 +99,8 @@ import {
 import { featureReason, unlockStepOf, writingFeaturesOf } from "../lib/features";
 import { modelTitle, useT, type MessageKey, type Translate } from "../lib/i18n";
 import { codeFromHid, hidFromCode } from "../lib/hidCodes";
-import { getDiagnostics } from "../lib/ipc";
+import { inlineError, type InlineError } from "../lib/errors";
+import { getDiagnostics, getKeyboardSettings } from "../lib/ipc";
 import { useKeymap } from "../lib/keymap";
 import { useReport } from "../lib/report";
 import { noteFeatureOff } from "../lib/usage";
@@ -109,9 +117,11 @@ const TITLE: Record<GuideStep, MessageKey> = {
   screen: "guide.s.screen.title",
   clock: "guide.s.clock.title",
   restore: "guide.s.restore.title",
+  settings: "kbset.title",
 };
 
-const BODY: Record<GuideStep, MessageKey> = {
+/** What to do; the keyboard's own settings say it themselves. */
+const BODY: Record<Exclude<GuideStep, "settings">, MessageKey> = {
   prepare: "guide.s.prepare.body",
   effect: "guide.s.effect.body",
   live: "guide.s.live.body",
@@ -143,6 +153,7 @@ const UNLOCK_NAME: Record<UnlockingStep, MessageKey> = {
   screen: "guide.u.screen",
   clock: "guide.u.clock",
   restore: "guide.u.restore",
+  settings: "guide.u.settings",
 };
 
 const RESULTS: GuideResult[] = ["worked", "failed", "skipped"];
@@ -292,10 +303,11 @@ export function TrialLockNote({ feature, kb }: { feature: FeatureId; kb: Keyboar
 }
 
 /** Above a page whose writing features wait for the guide (the first
- *  that does; the registry's pages). Counted once a day as a feature
+ *  that does; the registry's pages; the keyboard's own settings say it on
+ *  their card). Counted once a day as a feature
  *  reached but not usable, while usage data is on. */
 export function PageTrialNote({ page, kb }: { page: string; kb: KeyboardInfo | null }) {
-  const first = writingFeaturesOf(page).find((f) => featureReason(kb, f) === "untested") ?? null;
+  const first = writingFeaturesOf(page).find((f) => f !== "keyboard.settings" && featureReason(kb, f) === "untested") ?? null;
   // With the guide open beside the page, the guide says what is locked
   // and what its step opens; a second note on the page would only repeat it.
   const guideOpen = useGuide((s) => s.open);
@@ -577,6 +589,113 @@ function KeyTry() {
   );
 }
 
+/** The last step: Keymotion sets the keyboard's shortest sleep time, or,
+ *  where its maker's program has none, the slowest key response; the user
+ *  tells what they saw, and what was there goes back. The sleep time shows
+ *  over the radio only, so the keyboard leaves the cable meanwhile. */
+function SettingsStep({ answered }: { answered: boolean }) {
+  const t = useT();
+  const kb = useActiveKeyboard();
+  const tried = useGuide(settingsTryOf);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<InlineError | null>(null);
+  const [record, setRecord] = useState<KeyboardSettingsState | null>(null);
+  const onCable = kb?.connection === "usb" && !!kb.settings;
+  const recordId = onCable ? kb.recordId : null;
+  const state = onCable ? (kb.trial?.settings ?? null) : null;
+  useEffect(() => {
+    if (!recordId) return;
+    let live = true;
+    getKeyboardSettings(recordId).then(
+      (r) => live && setRecord(r),
+      (e) => console.error(e),
+    );
+    return () => {
+      live = false;
+    };
+  }, [recordId, state]);
+  // Over: another try starts from the beginning.
+  const over = state === "back" || state === "default";
+  useEffect(() => {
+    if (over) useGuide.setState({ settingsTry: null });
+  }, [over]);
+  const sleep = (onCable && kb.settings?.sleep) || [];
+  const minutes = sleep[1] ?? null;
+  const level = 5;
+  const value = minutes === null ? String(level) : t(sleepLabel(minutes));
+  const start = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await trySettings(minutes);
+    } catch (e) {
+      setError(inlineError(e, t));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const p = "mt-1.5 text-[13.5px] leading-relaxed text-ink-2";
+  const waiting = state === "waiting" && (
+    <p className="mt-2.5 text-[13px] text-warn" role="status" data-guide-settings-waiting>
+      {t("kbset.waiting")}
+    </p>
+  );
+  // Written, and nothing put back yet: what to look for.
+  if (tried && (!onCable || state === "set" || state === "waiting")) {
+    const asked = tried.minutes === null ? "guide.s.response.confirmed" : tried.minutes === 2 ? "guide.s.sleep.body.2" : "guide.s.sleep.body";
+    return (
+      <>
+        <p className={p} data-guide-settings="set">
+          {t(asked, { level })}
+        </p>
+        {answered && !onCable && (
+          <p className="mt-2.5 text-[13px] text-ink-2" role="status" data-guide-settings-cable>
+            {t("guide.s.settings.cable")}
+          </p>
+        )}
+        {waiting}
+      </>
+    );
+  }
+  const makers = kb?.settings?.usual;
+  const usual = { min: t(sleepLabel(makers?.sleep ?? 0)), level: makers?.responseLevel ?? 2 };
+  // A record from a backup file says nothing about this keyboard.
+  const unknown = record !== null && record.source !== "written";
+  return (
+    <>
+      {over && answered && (
+        <p className="mt-2.5 flex items-start gap-1.5 text-[13px] text-ok" role="status" data-guide-settings={state}>
+          <Check size={15} strokeWidth={2.5} className="mt-0.5 shrink-0" aria-hidden />
+          <span>
+            {state === "back"
+              ? t(sleep.length ? "guide.s.sleep.back" : "guide.s.response.back")
+              : t(sleep.length ? "guide.s.settings.default" : "guide.s.settings.default.response", usual)}
+          </span>
+        </p>
+      )}
+      {onCable && !(over && answered) && (
+        <>
+          <p className={p} data-guide-settings-before>
+            {t(minutes === null ? "guide.s.settings.before.response" : "guide.s.settings.before.sleep", { min: value, level })}
+            {record && ` ${unknown ? t(sleep.length ? "guide.s.settings.unknown" : "guide.s.settings.unknown.response", usual) : t("guide.s.settings.known")}`}
+          </p>
+          <p className={p} data-guide-settings-together>
+            {t(sleep.length ? "kbset.together" : "kbset.together.response")}
+          </p>
+          {sleep.length > 0 && <p className={p}>{t("guide.s.settings.same")}</p>}
+          {waiting}
+        </>
+      )}
+      {onCable && (
+        <button type="button" className="btn-secondary btn-sm mt-3" disabled={busy} onClick={() => void start()} data-guide-settings-start>
+          {busy ? t("kbset.saving") : t("guide.s.settings.set", { value })}
+        </button>
+      )}
+      {error && <ErrorText className="mt-2 text-[13px] text-danger" error={error} />}
+    </>
+  );
+}
+
 function StepView({ step, at }: { step: GuideStep; at: number }) {
   const t = useT();
   const progress = useGuide((s) => s.progress);
@@ -600,10 +719,15 @@ function StepView({ step, at }: { step: GuideStep; at: number }) {
   const ticked = checkKey !== undefined && checkShown(progress, step, facts);
   const last = after(progress, at) === SUMMARY;
   const prepare = step === "prepare";
+  const own = step === "settings";
+  // Nothing can have worked before it was tried.
+  const tried = useGuide(settingsTryOf) !== null || result !== null;
   const backups = !!kb?.facts.backups;
   // Small keyboards have no Esc or F12 to try things on.
   const key = guideKey(step, kb?.geometry?.keys);
   const body = () => {
+    // `SettingsStep` has words of its own.
+    if (step === "settings") return null;
     if (prepare && family) return t("guide.s.prepare.body.family");
     if (prepare && !backups) return t("guide.s.prepare.body.file");
     if (step === "effect" && kb?.oneColor) return t("guide.s.effect.body.oneColor");
@@ -648,10 +772,14 @@ function StepView({ step, at }: { step: GuideStep; at: number }) {
         </h2>
         {unlocks(step) && (
           <p className="mt-1 text-[12.5px] text-signal" data-guide-hint>
-            {untested(kb) ? t("guide.hint.c", { what: t(UNLOCK_NAME[step]) }) : t("guide.hint.b")}
+            {own || untested(kb) ? t("guide.hint.c", { what: t(UNLOCK_NAME[step]) }) : t("guide.hint.b")}
           </p>
         )}
-        <p className="mt-1.5 text-[13.5px] leading-relaxed text-ink-2">{body()}</p>
+        {step === "settings" ? (
+          <SettingsStep answered={result !== null} />
+        ) : (
+          <p className="mt-1.5 text-[13.5px] leading-relaxed text-ink-2">{body()}</p>
+        )}
         {ticked && checkKey && (
           <p className="mt-2.5 flex items-start gap-1.5 text-[13px] text-ok" data-guide-check={step}>
             <Check size={15} strokeWidth={2.5} className="mt-0.5 shrink-0" aria-hidden />
@@ -697,6 +825,7 @@ function StepView({ step, at }: { step: GuideStep; at: number }) {
                   type="button"
                   role="radio"
                   aria-checked={result === r}
+                  disabled={own && !tried && r !== "skipped"}
                   onClick={() => {
                     answerStep(step, r, r === "failed" ? how : undefined);
                     setError(null);
@@ -730,7 +859,7 @@ function StepView({ step, at }: { step: GuideStep; at: number }) {
                     </button>
                   ))}
                 </div>
-                {restoreAfter(how) && (
+                {restoreAfter(how) && !own && (
                   <div className="mt-3 flex flex-col gap-2 rounded-lg bg-warn/12 p-3 text-[13px]" role="status" data-guide-restore-offer>
                     <span className="flex items-start gap-2">
                       <TriangleAlert size={15} className="mt-0.5 shrink-0 text-warn" aria-hidden />

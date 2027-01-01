@@ -449,7 +449,7 @@ fn main() -> Result<()> {
             };
             let (mut drv, model) = open_command()?;
             let started = std::time::Instant::now();
-            drv.write_settings(&settings)?;
+            drv.write_settings(&settings, || ())?;
             println!(
                 "{}: ayarlar kaydedildi (sağlama toplamı doğrulandı), {} ms: {settings:?}",
                 model.name,

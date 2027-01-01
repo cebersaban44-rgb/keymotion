@@ -766,6 +766,22 @@ export function getKeyboardSettings(recordId: string): Promise<KeyboardSettingsS
   return invoke<KeyboardSettingsState>("keyboard_settings_state", { recordId });
 }
 
+/** The guide tries the keyboard's own settings (flash write): what was last
+ *  saved from here is put aside and goes back when its step is answered or
+ *  left. */
+export function tryKeyboardSettings(): Promise<void> {
+  return flashWrite(async () => {
+    if (import.meta.env.DEV && !inTauri) {
+      await mockDelay(500);
+      if (new URLSearchParams(location.search).has("failSettings")) throw new Error("no echo after command 04 02");
+      mockTrial.settings = "set";
+      mockEmitKeyboards();
+      return;
+    }
+    return serial(() => invoke("try_keyboard_settings"));
+  });
+}
+
 /** Write the whole settings page (flash write); the keyboard confirms it by
  *  the byte sum it echoes. Resolves with the app's updated record. */
 export function writeKeyboardSettings(settings: KeyboardSettings): Promise<KeyboardSettingsState> {
@@ -1160,6 +1176,7 @@ export async function unchooseKeyboard(model: string): Promise<void> {
 export async function trialTry(key: string, step: UnlockStep | null): Promise<void> {
   if (import.meta.env.DEV && !inTauri) {
     mockTrial.trying = step;
+    if (step !== "settings") mockSettingsBack();
     mockEmitKeyboards();
     return;
   }
@@ -1178,6 +1195,7 @@ export async function trialAnswer(key: string, step: UnlockStep, answer: StepAns
       if (answer.result === "failed") mockTrial.failed.add(step);
       if (mockTrial.trying === step) mockTrial.trying = null;
     }
+    if (step === "settings") mockSettingsBack();
     mockEmitKeyboards();
     return;
   }
@@ -2065,8 +2083,18 @@ function mockReceiverWrite(): Promise<void> {
 /** Browser preview only: the stand-in keyboards' trial (`?mock=aa8802`, a
  *  model nobody tried: locked until its guide steps open; `?mock=aa769` and
  *  a 1.06 board on another firmware: a firmware nobody tried, no lock). */
-const mockTrial = { open: new Set<UnlockStep>(), failed: new Set<UnlockStep>(), trying: null as UnlockStep | null };
-const ALL_STEPS: UnlockStep[] = ["effect", "live", "perKey", "keymap", "macros", "screen", "clock", "restore"];
+const mockTrial = {
+  open: new Set<UnlockStep>(),
+  failed: new Set<UnlockStep>(),
+  trying: null as UnlockStep | null,
+  settings: null as TrialInfo["settings"],
+};
+const ALL_STEPS: UnlockStep[] = ["effect", "live", "perKey", "keymap", "macros", "screen", "clock", "restore", "settings"];
+
+/** The settings the guide put aside are back on the keyboard. */
+function mockSettingsBack() {
+  if (mockTrial.settings === "set") mockTrial.settings = mockKeyboardSettings.source === "default" ? "default" : "back";
+}
 
 function mockEmitKeyboards() {
   const list = mockKeyboards();
@@ -2084,15 +2112,20 @@ function withTrial(kb: KeyboardInfo): KeyboardInfo {
         : kb.protocol === "ajazz-aa" || (kb.firmware !== null && kb.firmware !== "1.06")
           ? "new-firmware"
           : null;
-  const trial: TrialInfo | undefined = standing
+  // Its own settings are its owner's to try, but on the keyboard they were
+  // tried on.
+  const waits = kb.connection === "usb" && kb.features.includes("options") && kb.modelId !== "ajazz-ak980-pro";
+  const but = (s: UnlockStep) => s !== "settings" || (waits ? mockTrial.open.has(s) : kb.features.includes("options"));
+  const trial: TrialInfo | undefined = standing || waits
     ? {
-        standing,
+        standing: standing ?? "verified",
         key: `${kb.modelId}@${kb.firmware ?? "-"}`,
         fingerprint: "0".repeat(64),
-        open: standing === "untested" ? ALL_STEPS.filter((s) => mockTrial.open.has(s)) : ALL_STEPS,
-        proven: [],
-        failed: standing === "untested" ? ALL_STEPS.filter((s) => mockTrial.failed.has(s)) : [],
-        trying: standing === "untested" ? mockTrial.trying : null,
+        open: standing === "untested" ? ALL_STEPS.filter((s) => mockTrial.open.has(s)) : ALL_STEPS.filter(but),
+        proven: standing ? [] : ALL_STEPS.filter((s) => s !== "settings"),
+        failed: ALL_STEPS.filter((s) => mockTrial.failed.has(s) && (standing === "untested" || s === "settings")),
+        trying: standing === "untested" || mockTrial.trying === "settings" ? mockTrial.trying : null,
+        settings: mockTrial.settings,
       }
     : undefined;
   const open = (s: UnlockStep) => !trial || trial.open.includes(s) || trial.trying === s;
@@ -2164,6 +2197,7 @@ function withBoard(kb: KeyboardInfo): KeyboardInfo {
     // Not in the list: nothing is said about its last key.
     topKey: undefined,
     topMedia: undefined,
+    settings: b.settings,
     geometry: b.geometry,
   };
 }
@@ -2230,7 +2264,7 @@ function mockKeyboardsBare(): KeyboardInfo[] {
     const [width, height] = (new URLSearchParams(location.search).get("panel") ?? "128x128").split("x").map(Number) as [number, number];
     const query = new URLSearchParams(location.search);
     const without: string[] = [...(query.has("noscreen") ? ["screen", "clock"] : []), ...(query.has("unlit") ? ["lighting", "per-key-rgb"] : []), ...(query.has("onecolor") ? ["per-key-rgb"] : [])];
-    const every: KeyboardInfo["features"] = ["lighting", "per-key-rgb", "keymap", "macros", "screen", "clock"];
+    const every: KeyboardInfo["features"] = ["lighting", "per-key-rgb", "keymap", "macros", "options", "screen", "clock"];
     const features = every.filter((f) => !without.includes(f));
     return [
       {
@@ -2263,6 +2297,8 @@ function mockKeyboardsBare(): KeyboardInfo[] {
         bleConnected: false,
         topKey: query.has("unread") ? undefined : 0xff,
         topMedia: query.has("unread") ? undefined : 0x33c,
+        // `&nosleep`: one whose maker's program has no sleep time.
+        settings: query.has("nosleep") ? { sleep: [], usual: { sleep: 0, responseLevel: 2 } } : { sleep: [0, 1, 5, 30], usual: { sleep: 5, responseLevel: 2 } },
         battery: null,
         geometry: query.has("nofrow") ? withoutTopRow(f75Geometry as GeometryInfo) : (f75Geometry as GeometryInfo),
         featureStates: [],
@@ -2330,6 +2366,7 @@ function mockKeyboardsBare(): KeyboardInfo[] {
         : usb || dongle
           ? null
           : { percent: mockBattery(), readAtMs: Date.now() - (away ? 12 * 60_000 : 40_000) },
+      settings: { sleep: [0, 1, 5, 30], usual: { sleep: 5, responseLevel: 2 } },
       geometry: ak980Geometry as GeometryInfo,
       featureStates: [],
     },
