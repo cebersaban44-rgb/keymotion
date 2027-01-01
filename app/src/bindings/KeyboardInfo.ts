@@ -113,7 +113,7 @@ link?: ReceiverLink,
  * the AK820 MAX tells of a light chosen on it: that one stays, if
  * Keymotion is running and the cable is in at that moment.
  */
-putBackWaits?: Array<UnlockStep>, 
+putBackWaits?: Array<UnlockStep>, putBackProfile?: number, 
 /**
  * The last key code (HID usage, as in `KeyActionInfo.key.code`) the
  * keyboard's own report carries in this connection: 0x65 or 0xFF on the

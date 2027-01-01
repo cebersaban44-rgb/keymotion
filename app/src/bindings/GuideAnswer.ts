@@ -4,6 +4,7 @@ import type { GuideLight } from "./GuideLight";
 import type { GuideLock } from "./GuideLock";
 import type { GuideState } from "./GuideState";
 import type { StopReason } from "./StopReason";
+import type { UnlockStep } from "./UnlockStep";
 import type { Unread } from "./Unread";
 
 /**

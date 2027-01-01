@@ -19,6 +19,7 @@ import { ArrowUpRight, Check, FlaskConical, Info, LifeBuoy, Loader2, Lock, Messa
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { EffectRequest } from "../bindings/EffectRequest";
+import type { GuideAnswer } from "../bindings/GuideAnswer";
 import type { KeyboardInfo } from "../bindings/KeyboardInfo";
 import { GUIDE_WIDTH } from "../lib/aaGuide";
 import { errorMessage, inlineError, unplacedError } from "../lib/errors";
@@ -38,6 +39,7 @@ import {
   markKindShared,
   nextKind,
   openKindGuide,
+  ownChange,
   pickLight,
   pressKind,
   progressOf,
@@ -62,6 +64,7 @@ import {
   pickedLight,
   undoOf,
   unreadOf,
+  staysText,
   waitingText,
   questionsOf,
   screenAfter,
@@ -97,7 +100,7 @@ const TITLE: Record<KindStep, MessageKey> = {
 const QUESTION: Record<KindQuestion, MessageKey> = { painted: "kg.q.painted", keys: "kg.q.keys", broken: "kg.q.broken" };
 const ANSWER: Record<KindAnswer, MessageKey> = { no: "kg.a.no", yes: "kg.a.yes", unknown: "kg.a.unknown" };
 const RESULT: Record<KindResult, MessageKey> = { worked: "guide.r.worked", failed: "guide.r.failed", skipped: "guide.r.skipped" };
-const STATE: Record<KindState, MessageKey> = { new: "kg.state.new", partial: "kg.state.partial", done: "kg.state.done", closed: "kg.state.closed" };
+const STATE: Record<KindState, MessageKey> = { new: "kg.state.new", partial: "kg.state.partial", done: "kg.state.done" };
 const CABLE: Record<KindCable, MessageKey> = { same: "kg.cable.same", other: "kg.cable.other", stayed: "kg.cable.stayed" };
 /** Stops with words of their own. */
 const STOP: Partial<Record<string, MessageKey>> = {
@@ -105,6 +108,7 @@ const STOP: Partial<Record<string, MessageKey>> = {
   "keyboard-reset": "kg.stop.keyboard-reset",
   "settings-changed": "kg.stop.settings-changed",
   "magnetic-changed": "kg.stop.magnetic-changed",
+  "magnetic-differs": "kg.stop.magnetic-differs",
 };
 
 /** Why the first button of a step may be answered "not now", by the step. */
@@ -243,9 +247,9 @@ export function KindEntry({ kb }: { kb: KeyboardInfo }) {
         <span className="text-[13px] text-ink-2" data-guide-open-steps={open.length}>
           {open.length ? t("trial.entry.open", { list: open.map((s) => t(`guide.u.${s}` as MessageKey)).join(", ") }) : t("trial.entry.none")}
         </span>
-        {waitingText(p, kb.putBackWaits).map((k) => (
+        {waitingText(p, kb.putBackWaits, kb.putBackProfile).map((k) => (
           <span key={k} className="max-w-[70ch] text-[13px] text-ink" data-guide-waits={k}>
-            {t(k)}
+            {t(k, { n: (kb.putBackProfile ?? 0) + 1 })}
           </span>
         ))}
       </div>
@@ -281,7 +285,6 @@ function Panel() {
     if (attention) box.current?.querySelector<HTMLElement>("[data-guide-step]")?.focus();
   }, [attention]);
   if (!p) return null;
-  const why = stopped?.why ?? p.closed;
   const away = !here && p.at !== "read" && p.at !== "done" && p.at !== "cable";
   return (
     <motion.aside
@@ -292,7 +295,7 @@ function Panel() {
       animate={{ opacity: 1, x: 0 }}
       exit={{ opacity: 0, x: 16 }}
       transition={{ duration: 0.18 }}
-      data-guide-panel={why ? "stopped" : p.at}
+      data-guide-panel={stopped ? "stopped" : p.at}
       data-kind-guide
     >
       <header className="flex items-center gap-2 px-5 pt-5 pb-2">
@@ -302,7 +305,7 @@ function Panel() {
       <p className="-mt-1 truncate pr-5 pb-2 pl-11 text-[12px] text-ink-3" data-guide-keyboard>
         {p.model} · {t("conn.firmware")} <span className="num">{p.firmware ?? "?"}</span>
       </p>
-      {why ? <Stopped p={p} why={why} /> : p.at === "done" ? <Done p={p} /> : <Step key={`${p.at}:${away}`} p={p} away={away} />}
+      {stopped ? <Stopped p={p} stop={stopped} /> : p.at === "done" ? <Done p={p} /> : <Step key={`${p.at}:${away}`} p={p} away={away} />}
     </motion.aside>
   );
 }
@@ -1054,22 +1057,54 @@ function CloseFooter({ cut, back }: { cut: boolean; back?: boolean }) {
 }
 
 /** Something unexpected. Nothing more is sent, and no button leads on. */
-function Stopped({ p, why }: { p: KindProgress; why: string }) {
+function Stopped({ p, stop }: { p: KindProgress; stop: GuideAnswer }) {
   const t = useT();
   const { send, busy, failed } = useSend(p);
-  const forGood = !!p.closed;
+  const key = useKindGuide((s) => s.key);
+  const kb = useApp((s) => s.keyboards.find((k) => k.trial?.key === key));
+  const asking = useKindGuide((s) => s.busy !== null);
+  const notNow = useKindGuide((s) => s.notNow);
+  const error = useKindGuide((s) => s.error);
+  const why = stop.why ?? "";
+  const forGood = stop.locked === "forGood";
+  const stays = staysText(stop.stays);
   const keys = p.at === "keymap" || p.at === "macros";
+  const own = why === "magnetic-changed" || why === "magnetic-differs";
   const light = useLightKeys();
   return (
     <>
       <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-4" data-kind-stopped={why}>
         <Title id="stopped">{t("kg.stop.title")}</Title>
         <p className={BODY}>{t(STOP[why] ?? "kg.stop.body")}</p>
+        {own && key && (
+          <div className="mt-3 flex flex-col gap-2 rounded-lg bg-signal/10 p-3 text-[13px]" data-kind-own>
+            <p>{t("kg.own.body")}</p>
+            <button type="button" className="btn-secondary btn-sm self-start" disabled={asking} onClick={() => void ownChange(key)} data-kind-own-change>
+              {asking && <Loader2 size={14} className="animate-spin" aria-hidden />}
+              {t("kg.own.button")}
+            </button>
+            {(error !== null || notNow) && (
+              <p role="alert" className="text-danger">
+                {error !== null ? errorMessage(error, t) : t("kg.notNow")}
+              </p>
+            )}
+          </div>
+        )}
         <h3 className="mt-4 text-[13px] font-semibold">{t("kg.stop.now")}</h3>
         <ul className="mt-1.5 flex list-disc flex-col gap-1.5 pl-4 text-[13.5px] leading-relaxed text-ink-2">
+          {why === "settings-changed" && p.manner === "reads" && (
+            <li data-kind-where={stop.profile === undefined ? "switch" : "profile"}>{t(stop.profile === undefined ? "kg.stop.switch" : "kg.stop.profile", { n: (stop.profile ?? 0) + 1 })}</li>
+          )}
+          {stays.length > 0 && (
+            <li data-kind-stays={stays.length}>
+              {t("kg.stop.stays", { what: stays.map((k) => t(k)).join(", ") })}
+              {kb && <MakersPage kb={kb} />}
+            </li>
+          )}
           <li>{t("kg.stop.light", { keys: light })}</li>
           {keys && !forGood && <li>{t("kg.stop.key")}</li>}
           {!forGood && <li>{t("kg.stop.again")}</li>}
+          {!forGood && kb?.trial?.open.includes("restore") && <li data-kind-restore>{t("kg.stop.restore")}</li>}
           <li>{t("kg.stop.send")}</li>
         </ul>
         <button type="button" className="btn-primary mt-4" disabled={busy} onClick={() => void send()} data-guide-send>
@@ -1090,6 +1125,8 @@ function Stopped({ p, why }: { p: KindProgress; why: string }) {
 /** What opened and what stays locked, and "Send results". */
 function Done({ p }: { p: KindProgress }) {
   const t = useT();
+  const key = useKindGuide((s) => s.key);
+  const kb = useApp((s) => s.keyboards.find((k) => k.trial?.key === key));
   const { send, busy, failed } = useSend(p);
   const ways = p.steps.filter(isWay);
   const opened = ways.filter((w) => p.results[w] === "worked");
@@ -1129,6 +1166,11 @@ function Done({ p }: { p: KindProgress }) {
         </div>
         {p.manner === "colors" && opened.includes("live") && <Hint>{t("kg.done.brief")}</Hint>}
         {p.manner === "reads" && <Hint>{t("kg.done.live")}</Hint>}
+        {kb?.trial?.open.includes("restore") && (
+          <Hint icon={LifeBuoy} data="restore">
+            {t("kg.done.restore")}
+          </Hint>
+        )}
         <p className="mt-4 text-[13px] text-ink-2">{t("kg.done.send")}</p>
         <button type="button" className="btn-primary mt-3" disabled={busy} onClick={() => void send()} data-guide-send>
           <Send size={14} aria-hidden />

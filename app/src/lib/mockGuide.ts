@@ -19,6 +19,7 @@ import type { GuideAnswer } from "../bindings/GuideAnswer";
 import type { GuideLight } from "../bindings/GuideLight";
 import type { LightChange } from "../bindings/LightChange";
 import type { StopReason } from "../bindings/StopReason";
+import type { UnlockStep } from "../bindings/UnlockStep";
 import type { Unread } from "../bindings/Unread";
 
 const q = new URLSearchParams(location.search);
@@ -39,6 +40,8 @@ const state = {
   asked: false,
   stopped: false,
   forGood: false,
+  /** What stays changed while it is locked. */
+  stays: undefined as UnlockStep[] | undefined,
   old: (q.has("noted") ? { effect: own, exact: kind === "max", change: "same" } : null) as GuideLight | null,
   now: null as EffectRequest | null,
   /** Ends what runs. */
@@ -75,6 +78,17 @@ function running(ms: number, answer: () => GuideAnswer): Promise<GuideAnswer> {
 }
 
 export async function step(a: GuideAction): Promise<GuideAnswer> {
+  // Said again after every cable: the lock is the backend's.
+  const locked = (): GuideAnswer => ({ state: "stopped", why: "magnetic-changed", locked: "forGood", stays: state.stays });
+  if (a.do === "own-change") {
+    if (!state.stopped) return notNow;
+    state.sent.push(a.do);
+    await wait(200);
+    Object.assign(state, { stopped: false, forGood: false, asked: true, stays: undefined });
+    state.changed.clear();
+    return done({ backup: Date.now() });
+  }
+  if (state.forGood && a.do === "ask") return locked();
   if (state.stopped || state.end || (!state.asked && a.do !== "ask")) return notNow;
   const [faulty, why, lock] = state.fault?.split(":") ?? [];
   if (faulty === a.do) {
@@ -85,8 +99,13 @@ export async function step(a: GuideAction): Promise<GuideAnswer> {
     if (why === "error") throw new Error("another program is talking to the keyboard: AJAZZ driver");
     state.stopped = true;
     state.forGood = lock === "forGood";
+    if (state.forGood) {
+      const ways = { light: "effect", key: "keymap", macro: "macros" } as const;
+      if (state.changed.size) state.stays = [...state.changed].map((c) => ways[c]);
+      return locked();
+    }
     state.changed.clear();
-    return { state: "stopped", why: why as StopReason, locked: lock === "forGood" ? "forGood" : "untilReplug", reports: why === "wrong-answer" ? ["AA55CC330E5E0300"] : undefined };
+    return { state: "stopped", profile: lock === "profile" ? 1 : undefined, why: why as StopReason, locked: "untilReplug", reports: why === "wrong-answer" ? ["AA55CC330E5E0300"] : undefined };
   }
   if (a.do !== "listen") state.sent.push(a.do);
   const old = state.old?.effect;

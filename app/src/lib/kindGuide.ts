@@ -23,6 +23,7 @@ import type { UnlockStep } from "../bindings/UnlockStep";
 import { focusWhenFree } from "./focus";
 import { guideStep, guideStop, trialAnswer, trialTry } from "./ipc";
 import {
+  STOPS_MAX,
   afterCable,
   allPressed,
   asksForLight,
@@ -455,7 +456,6 @@ export function openKindGuide(kb: KeyboardInfo, way?: UnlockStep) {
  *  says so; when it can't be done now, the backend does it later. */
 export async function closeKindGuide(cut: boolean): Promise<void> {
   const { key, here, stopped } = get();
-  const p = currentKind(get());
   const inStep = changed();
   const undone = !cut || !key || !here || !!stopped || !inStep || (await endKind(key));
   if (!undone && get().stopped) return;
