@@ -2717,7 +2717,7 @@ export const tr: Messages = {
   "kg.effect.ask": "Işık kısıldı, mavi oldu, sonra geri geldi mi?",
   "kg.effect.ask.changed": "Işık iki kez değişti, sonra geri geldi mi?",
   "kg.effect.ask.reads": "Işık kısıldı, başka bir efekte geçti, sonra geri geldi mi?",
-  "kg.effect.ask.oneColor": "Işık başka bir efekte geçti, karardı, sonra seçtiğiniz efekte döndü mü?",
+  "kg.effect.ask.oneColor": "Işık başka bir efekte geçti, kısıldı, sonra seçtiğiniz efekte döndü mü?",
   "kg.cable.title": "Kabloyu çıkarın, takın",
   "kg.cable.body": "Kabloyu çıkarın, 10 saniye bekleyin, yeniden takın.",
   "kg.cable.switch": "Klavyedeki bağlantı anahtarı USB'de olsun.",
