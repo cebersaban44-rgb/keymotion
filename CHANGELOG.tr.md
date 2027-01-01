@@ -40,10 +40,12 @@ ilgilendiren bir değişiklik bunu belirtir.
   gönderilebilir.
 - **AJAZZ'ın AK820 MAX ve AK108 V2 klavyeleri ile aynı üreticinin yongasını
   taşıyan AK820** için ayrı bir deneme rehberi var. Işığı, renkleri, tuşları
-  ve bir makroyu küçük adımlarla dener (AK820'de yalnız ışığı), her adımdan
-  önce neyin geri gelmeyeceğini söyler ve klavyenizde çalışanı açar. Işıklar
-  sayfası bu klavyelerin kendi efektlerini ve renklerini, Tuş atama sayfası da
-  yalnız kabul ettiklerini gösterir.
+  ve bir makroyu küçük adımlarla dener (AK820'de yalnız ışığı ve tuşları), her
+  adımdan önce neyin geri gelmeyeceğini söyler ve klavyenizde çalışanı açar.
+  AK820'de en çok on iki tuş başka bir tuş olabilir; AJAZZ'ın programında
+  ayarlanan tuşlar ve makrolar silinir. Işıklar sayfası bu klavyelerin kendi
+  efektlerini ve renklerini, Tuş atama sayfası da yalnız kabul ettiklerini
+  gösterir.
 - **AK820 MAX ve AK108 V2'de uyarı ışıkları:** hatırlatıcı, takvim ve ajan
   ışıkları, riski okuyup açarsanız kendiliğinden yanabilir. Günlük sınırı
   vardır; dolunca uyarılar bildirim olarak gelir. Deneme rehberindeki isteğe
@@ -118,6 +120,13 @@ ilgilendiren bir değişiklik bunu belirtir.
   görünmüyor; Fn katmanını sıfırlamak da onlara dokunmuyor.
 - Işık kapalıyken alınan bir yedeği geri yüklemek, ikisini ayırt eden
   klavyelerde artık tuş renklerini açmıyor.
+- Işıkla ilgili beklenmedik bir cevap artık bütün klavyeyi salt okunur
+  bırakmıyor; tanınmayan bir makro da yalnız makroları kapatıyor.
+- Klavye, seçilen efektte olmayan bir ayarı ya da kıl payı farklı bir rengi
+  bildirince kaydetme artık başarısız sayılmıyor. Başka bir beklenmedik cevap
+  gelirse Keymotion ışığın istediğiniz gibi olup olmadığını soruyor.
+- Klavye ışığı farklı bildirdiğinde programa göre profilin ışığı her program
+  değişiminde yeniden yazılmıyor; tuşları ve makroları yine yükleniyor.
 - Deneme rehberinde hızlı ilerleyince adım artık kaybolmuyor.
 - **Klavyelere artık sahip olmadıkları bir özellik sunulmuyor:** ışıksız
   satılan modelde ışık, klavyede olmayan makro, renk ya da efekt görünmüyor.

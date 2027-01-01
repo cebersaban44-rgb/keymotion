@@ -42,10 +42,11 @@ are only on GitHub. A change that concerns only one of them says so.
   test guide.
 - **AJAZZ's AK820 MAX and AK108 V2, and the AK820 on the same maker's chip,**
   have a test guide of their own. It tries light, colors, keys and a macro in
-  small steps (on the AK820 only the light), says before each what won't come
-  back, and opens what worked on your keyboard. The Lighting page shows these
-  keyboards' own effects and colors, and the Key mapping page only what they
-  take.
+  small steps (on the AK820 only light and keys), says before each what won't
+  come back, and opens what worked on your keyboard. On the AK820, up to
+  twelve keys can become other keys, and keys and macros set in AJAZZ's
+  program are deleted. The Lighting page shows these keyboards' own effects
+  and colors, and the Key mapping page only what they take.
 - **Alert lights on the AK820 MAX and AK108 V2:** reminder, calendar and agent
   lights can come on by themselves, if you turn that on after reading the
   risk. There is a daily limit, after which alerts come as notifications. Two
@@ -121,6 +122,14 @@ are only on GitHub. A change that concerns only one of them says so.
   you, and resetting the Fn layer leaves them alone.
 - Restoring a backup made while the light was off no longer turns key colors
   on, on keyboards that tell the two apart.
+- An unexpected answer about the light no longer keeps a whole keyboard
+  read-only, and an unknown macro closes only the macros.
+- Saving no longer fails when a keyboard reports a setting the chosen effect
+  doesn't have, or a color that is off by a hair. If it gives another answer
+  we don't expect, Keymotion asks whether the light is as you wanted it.
+- A per-app profile's light isn't written again at every program switch when
+  the keyboard reports it differently, and the profile's keys and macros load
+  all the same.
 - The test guide no longer loses a step when you click through it quickly.
 - **Keyboards are no longer offered what they don't have,** such as lights on
   models sold without them, or macros, colors and effects they lack. The keys
