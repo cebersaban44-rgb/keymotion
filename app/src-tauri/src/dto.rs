@@ -652,6 +652,9 @@ pub struct TrialInfo {
     /// Those open because owners saw them work: nothing to try. Not one the
     /// user said didn't work here: that one is the guide's again.
     pub proven: Vec<kb_features::UnlockStep>,
+    /// Those open only because this computer saved with them before: nobody
+    /// has answered, here or elsewhere, and the guide still asks.
+    pub used: Vec<kb_features::UnlockStep>,
     /// Steps answered "Didn't work" on this keyboard.
     pub failed: Vec<kb_features::UnlockStep>,
     /// The step the guide shows now, open for the session.
@@ -928,6 +931,17 @@ pub enum ReadOnlyReason {
     },
     /// The backup of its settings could not be saved (`error`: English).
     NoBackup { error: String },
+    /// After a save, the magnetic settings of this many keys were not what
+    /// they had been. Keymotion never writes those, so it writes nothing to
+    /// this keyboard any more, in later runs either.
+    MagneticChanged { keys: u32 },
+    /// The cable went, or the profile was switched, before those settings
+    /// could be compared after the last save. It is done as soon as the
+    /// keyboard is on that profile (from 0) again.
+    Unproven { profile: u8 },
+    /// Keymotion notes which keyboards it must not write to any more, and
+    /// that file can't be read: it may be this one.
+    NotesDamaged,
 }
 
 /// Why live lights (gauges, music, games, agents, previews) do not show on
@@ -1014,7 +1028,7 @@ pub enum KeyboardBackupReason {
     Changed,
 }
 
-/// A backup of an "AA" keyboard's settings (`keyboard_backups`).
+/// A backup of a keyboard's settings (`keyboard_backups`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
@@ -1033,8 +1047,15 @@ pub struct KeyboardBackupInfo {
     /// It knows its effect's colour. If not, a restore that changes the
     /// effect needs one (`color` of `keyboard_backup_restore`).
     pub color_known: bool,
-    /// The Fn layer is in it (the keyboard reported it then).
+    /// The Fn layer is in it (the keyboard reported it then) and goes back
+    /// with it.
     pub holds_fn: bool,
+    /// The keyboard's own profile it is of, from 1, on one that shows only
+    /// the active one: it goes back only while that profile is on.
+    pub profile: Option<u8>,
+    /// Its file can't be read, or isn't what was saved: it can't go back, and
+    /// nothing but its name is known (`reason` and the rest say nothing).
+    pub damaged: bool,
 }
 
 /// A key a restore left as the keyboard has it.
@@ -1067,6 +1088,27 @@ pub struct KeyboardRestoreResult {
     /// The backup's effect, left out because this keyboard doesn't have it
     /// (an earlier version offered it).
     pub effect_left: Option<u8>,
+}
+
+impl From<kb_core::spark::Restored> for KeyboardRestoreResult {
+    fn from(r: kb_core::spark::Restored) -> Self {
+        let parts = [("base layer", r.keys > 0), ("effect", !r.lights.is_empty()), ("macros", !r.macros.is_empty())];
+        Self {
+            written: parts.into_iter().filter(|(_, wrote)| *wrote).map(|(name, _)| name.to_string()).collect(),
+            kept: r
+                .kept
+                .into_iter()
+                .map(|cell| KeptKey {
+                    layer: KeymapLayer::Base,
+                    slot: cell,
+                    led: Some(cell),
+                    reason: "one of the keyboard's own functions, or an advanced one".into(),
+                })
+                .collect(),
+            effect: None,
+            effect_left: None,
+        }
+    }
 }
 
 impl From<kb_core::aa::RestoreReport> for KeyboardRestoreResult {

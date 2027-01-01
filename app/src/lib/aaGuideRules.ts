@@ -294,12 +294,15 @@ export function withCurrent(b: GuideBook, p: GuideProgress): GuideBook {
 }
 
 /** The steps the user opened on this keyboard, as the backend has them
- *  (`TrialInfo`): not those open because owners saw them work, and none on
- *  a keyboard where nothing was ever locked. */
-export function openedHere(t: { standing: string; open: readonly string[]; proven: readonly string[] } | null | undefined): UnlockingStep[] {
+ *  (`TrialInfo`): not those open because owners saw them work, or because
+ *  something was saved that way before, and none on a keyboard where nothing
+ *  was ever locked. */
+export function openedHere(
+  t: { standing: string; open: readonly string[]; proven: readonly string[]; used: readonly string[] } | null | undefined,
+): UnlockingStep[] {
   if (!t) return [];
   const locked = (s: UnlockingStep) => t.standing === "untested" || OWN_STEPS.includes(s);
-  return UNLOCK_STEPS.filter((s) => locked(s) && t.open.includes(s) && !t.proven.includes(s));
+  return UNLOCK_STEPS.filter((s) => locked(s) && t.open.includes(s) && !t.proven.includes(s) && !t.used.includes(s));
 }
 
 /** `p` with "worked" on each of `opened` it has no answer for: steps opened

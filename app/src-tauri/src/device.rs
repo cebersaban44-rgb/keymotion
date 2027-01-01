@@ -40,6 +40,7 @@ use crate::dto::{
     SettingsCut, SettingsOffer, StoredKeyboardSettings, UnsupportedKeyboard,
 };
 use crate::guide::{GuideAction, GuideAnswer, GuideLight, Run, Steps, Stop, StopReason, LISTEN_EVERY, LISTEN_SLICE};
+use crate::keyboard_backups::{self, Held, KeyboardBackup};
 use crate::on_keys::{self, Board, LightOrder, OnKeys, EVENT_ON_KEYS};
 use crate::settings::{
     self, ClockSettings, FixedMacro, KeyboardSettingsRecord, Keymaps, MacroRecord, StoredKeymap, StoredLayer,
@@ -50,6 +51,7 @@ use kb_core::color::LedCalibration;
 use kb_core::conflicts::Conflict;
 use kb_core::detect::BlePeer;
 use kb_core::receiver::Request as RxRequest;
+use kb_core::spark::SparkSnapshot;
 use kb_devices::{ConnectionKind, ModeSpec, Model, Protocol, SettingsSpec};
 use kb_features::{FeatureId, Reason, UnlockStep};
 use kb_protocol::sonix::keymap::{KeyAction, Layer};
@@ -120,6 +122,9 @@ pub enum WriteBlock {
     NotSane(Vec<String>),
     /// The backup of an "AA" keyboard could not be saved: read-only.
     NoBackup(String),
+    /// Its magnetic settings changed after a save, or could not be compared
+    /// yet (spark.rs).
+    Magnetic(ReadOnly),
     /// Keymotion's signed document pauses this feature on this keyboard
     /// (remote.rs): it can only turn writes off.
     Paused(FeatureId),
@@ -145,6 +150,7 @@ impl std::fmt::Display for WriteBlock {
             // The same texts the "AA" arm refuses with (aa.rs `ReadOnly`).
             Self::NotSane(why) => ReadOnly::NotSane(why.clone()).fmt(f),
             Self::NoBackup(e) => ReadOnly::NoBackup(e.clone()).fmt(f),
+            Self::Magnetic(r) => r.fmt(f),
             Self::Paused(by) => write!(f, "paused remotely for now: {}", by.as_str()),
             Self::Untested(step) => write!(f, "not tried on this keyboard yet: {}", step.as_str()),
             Self::NoWriter => f.write_str("nothing is written to this kind of keyboard yet"),
@@ -159,6 +165,7 @@ impl From<ReadOnly> for WriteBlock {
         match r {
             ReadOnly::NotSane(why) => Self::NotSane(why),
             ReadOnly::NoBackup(e) => Self::NoBackup(e),
+            r @ (ReadOnly::MagneticChanged(_) | ReadOnly::Unproven(_) | ReadOnly::NotesDamaged) => Self::Magnetic(r),
         }
     }
 }
@@ -263,7 +270,7 @@ fn note_block(app: &Ui, kind: WriteKind, by: Option<FeatureId>, block: &WriteBlo
         WriteBlock::Untested(_) => Some(Reason::Untested),
         WriteBlock::Paused(_) => Some(Reason::Paused),
         WriteBlock::Program(_) => Some(Reason::Conflict),
-        WriteBlock::NotSane(_) | WriteBlock::NoBackup(_) => Some(Reason::NoResponse),
+        WriteBlock::NotSane(_) | WriteBlock::NoBackup(_) | WriteBlock::Magnetic(_) => Some(Reason::NoResponse),
         WriteBlock::SeveralKeyboards
         | WriteBlock::UnverifiedFirmware(_)
         | WriteBlock::NoWriter
@@ -301,7 +308,7 @@ fn note_block(app: &Ui, kind: WriteKind, by: Option<FeatureId>, block: &WriteBlo
         WriteBlock::NoWriter | WriteBlock::Guide | WriteBlock::GuideStopped => {
             tracing::info!(?kind, feature, "write refused: {block}")
         }
-        WriteBlock::NoBackup(_) => {
+        WriteBlock::NoBackup(_) | WriteBlock::Magnetic(_) => {
             tracing::info!(?kind, feature, "write refused: {}", crate::diagnostics::cut(&block.to_string(), 300));
         }
     }
@@ -1247,12 +1254,17 @@ fn day_notes(
     }
 }
 
-/// The "AA" keyboard backups in `dir`, oldest first; those of the keyboard
-/// with `usb` marked as restorable. Only the files are read.
+/// The keyboard backups in `dir`, oldest first; those of the keyboard with
+/// `usb` marked as restorable. Only the files are read.
 pub fn list_keyboard_backups(dir: &std::path::Path, usb: Option<kb_core::aa::UsbIdentity>) -> Vec<KeyboardBackupInfo> {
-    backups::list(dir)
-        .into_iter()
-        .map(|(file, b)| KeyboardBackupInfo {
+    fn info<S: Held>(
+        (file, b): (String, KeyboardBackup<S>),
+        usb: Option<kb_core::aa::UsbIdentity>,
+        color_known: bool,
+        holds_fn: bool,
+        profile: Option<u8>,
+    ) -> KeyboardBackupInfo {
+        KeyboardBackupInfo {
             file,
             saved_at_ms: b.saved_at_ms,
             reason: match b.reason {
@@ -1263,10 +1275,42 @@ pub fn list_keyboard_backups(dir: &std::path::Path, usb: Option<kb_core::aa::Usb
             record_id: b.record_id.clone(),
             firmware: kb_devices::firmware_text(b.release),
             matches: usb.is_some_and(|u| b.is_of(u)),
-            color_known: b.snapshot.effect_color.is_some(),
-            holds_fn: !b.snapshot.fn_keymap.0.is_empty(),
+            color_known,
+            holds_fn,
+            profile,
+            damaged: false,
+        }
+    }
+    /// One that can't be read: there is more to say than that it is gone.
+    fn damaged<S: Held>(dir: &std::path::Path, usb: Option<kb_core::aa::UsbIdentity>) -> Vec<KeyboardBackupInfo> {
+        let list = keyboard_backups::damaged::<S>(dir).into_iter();
+        list.map(|(file, pid, release, saved_at_ms)| KeyboardBackupInfo {
+            file,
+            saved_at_ms,
+            reason: KeyboardBackupReason::Changed,
+            record_id: String::new(),
+            firmware: kb_devices::firmware_text(release),
+            matches: usb.is_some_and(|u| (u.pid, u.release) == (pid, release)),
+            color_known: false,
+            holds_fn: false,
+            profile: None,
+            damaged: true,
         })
         .collect()
+    }
+    let aa = backups::list(dir).into_iter().map(|b| {
+        let (color, holds_fn) = (b.1.snapshot.effect_color.is_some(), !b.1.snapshot.fn_keymap.0.is_empty());
+        info(b, usb, color, holds_fn, None)
+    });
+    // The Fn layers are in such a backup and never go back.
+    let spark = keyboard_backups::list::<SparkSnapshot>(dir).into_iter().map(|b| {
+        let profile = b.1.snapshot.profile + 1;
+        info(b, usb, true, false, Some(profile))
+    });
+    let unread = damaged::<kb_core::aa::AaSnapshot>(dir, usb).into_iter().chain(damaged::<SparkSnapshot>(dir, usb));
+    let mut all: Vec<KeyboardBackupInfo> = aa.chain(spark).chain(unread).collect();
+    all.sort_by_key(|b| b.saved_at_ms);
+    all
 }
 
 /// One step of a screen upload, in order (uploads run one at a time). The
@@ -2597,7 +2641,7 @@ impl Actor {
             }
         }
         let app_effect = self.app_effect_source();
-        let before = self.aa_driver().map(crate::aa::AaDriver::status);
+        let before = self.open_driver().and_then(Driver::status);
         if let Err(e) = self.with_open_background(|c| c.driver.run_due(&app_effect)) {
             tracing::debug!("driver work not done: {e}");
         }
@@ -2605,7 +2649,7 @@ impl Actor {
         let still = self.command.as_ref().and_then(|c| c.driver.next_due()).is_some_and(|d| d <= Instant::now());
         self.driver_rest_until = still.then(|| Instant::now() + Duration::from_secs(1));
         self.say_what_waits(false);
-        if self.aa_driver().map(crate::aa::AaDriver::status) != before {
+        if self.open_driver().and_then(Driver::status) != before {
             self.next_enumerate = Instant::now();
         }
     }
@@ -2629,11 +2673,11 @@ impl Actor {
         list_keyboard_backups(&dir, self.shared.lock().unwrap().aa_usb)
     }
 
-    /// The USB ids of the "AA" keyboard on the cable: the open driver's, or
-    /// the detected mode's and firmware.
+    /// The USB ids of the keyboard on the cable, when its family keeps
+    /// backups: the open driver's, or the detected mode's and firmware.
     fn aa_usb(&self) -> Option<kb_core::aa::UsbIdentity> {
-        self.aa_driver().map(crate::aa::AaDriver::usb).or_else(|| {
-            let k = self.usb.as_ref().filter(|k| k.protocol() == Protocol::AjazzAa)?;
+        self.open_driver().and_then(Driver::usb).or_else(|| {
+            let k = self.usb.as_ref().filter(|k| k.protocol().facts().backups)?;
             Some(kb_core::aa::UsbIdentity { vid: k.mode.vid, pid: k.mode.pid, release: self.usb_firmware? })
         })
     }
@@ -2704,6 +2748,9 @@ impl Actor {
     /// when its effect is the backup's.
     fn restore_keyboard(&mut self, file: &str, color: Option<(Rgb, bool)>) -> Result<KeyboardRestoreResult, String> {
         let dir = self.config_dir.as_deref().map(backups::dir).ok_or("the app has no data folder")?;
+        if keyboard_backups::is_name_of::<SparkSnapshot>(file) {
+            return self.restore_spark(&dir, file);
+        }
         let backup = backups::load(&dir, file)?;
         if self.command_path.is_none() {
             return Err(NO_USB.into());
@@ -2734,6 +2781,25 @@ impl Actor {
         let mut result = KeyboardRestoreResult::from(report);
         result.effect = self.aa_driver().and_then(|d| d.effect_now()).and_then(|e| self.effect_request(&e));
         Ok(result)
+    }
+
+    /// [`Self::restore_keyboard`] for a SparkLink backup.
+    fn restore_spark(&mut self, dir: &std::path::Path, file: &str) -> Result<KeyboardRestoreResult, String> {
+        let backup = keyboard_backups::load::<SparkSnapshot>(dir, file)?;
+        if self.command_path.is_none() {
+            return Err(NO_USB.into());
+        }
+        if self.open_driver().is_none() {
+            self.with_open(|_| Ok(())).map_err(|e| format!("{ERR_KEYBOARD_NOT_READ}: {e}"))?;
+        }
+        if !self.open_driver().and_then(Driver::usb).is_some_and(|u| backup.is_of(u)) {
+            return Err(ERR_BACKUP_OTHER_KEYBOARD.into());
+        }
+        self.may_write()?;
+        let back = self.with_command(|d| d.restore_spark(&backup.snapshot, Some(file)))?;
+        tracing::info!(keys = back.keys, macros = back.macros.len(), kept = back.kept.len(), %file, "keyboard backup restored");
+        self.next_enumerate = Instant::now();
+        Ok(back.into())
     }
 
     /// An effect the keyboard holds, as the Lighting page's record keeps
@@ -3193,6 +3259,8 @@ impl Actor {
         if let (Some(usb), Some(step)) = (&self.usb, step) {
             check.verified &= crate::trial::verified_steps(usb.mode).contains(&step);
             check.verified |= self.tried(usb).free().contains(&step);
+            // Nor one this computer saves with already.
+            check.verified |= self.tried(usb).used().contains(&step);
         }
         Some(check)
     }
@@ -3361,10 +3429,10 @@ impl Actor {
             if read_when_opened || !known_stalled {
                 self.channel_answers();
             }
-            if let Some(d) = driver.aa() {
-                let read_only = d.read_only();
+            if driver.status().is_some() {
+                let read_only = driver.read_only();
                 let read_only = read_only.as_ref().map_or("no", crate::aa::ReadOnly::kind);
-                tracing::info!(record = %usb.record_id, read_only, "\"AA\" keyboard opened");
+                tracing::info!(record = %usb.record_id, read_only, "keyboard opened and read");
                 // Show what the read found at once.
                 self.next_enumerate = Instant::now();
             }
@@ -3864,6 +3932,11 @@ impl Actor {
                 tracing::warn!("{e}");
             }
         }
+        if self.bring_used() {
+            if let Err(e) = self.store_trials() {
+                tracing::warn!("{e}");
+            }
+        }
         if self.trying.as_ref().is_some_and(|(k, _)| Some(k) != self.trial_key().as_ref()) {
             tracing::info!("guide: the keyboard changed; no step open");
             self.trying = None;
@@ -3940,9 +4013,10 @@ impl Actor {
             let reach = k.reach(|i| read_layout(ports, layouts, &i.path, i.release, i.usage_page));
             (info.top_key, info.top_media) = (reach.key, reach.media);
             if k.connection == ConnectionKind::Usb {
-                info.stalled = self.is_stalled() && self.usb.as_ref().is_some_and(|u| u.record_id == k.record_id());
-                info.aa_status =
-                    self.aa_driver().filter(|d| d.record_id() == k.record_id()).map(crate::aa::AaDriver::status);
+                // The open driver is this keyboard's ([`Self::open_driver`]).
+                let usb = self.usb.as_ref().is_some_and(|u| u.record_id == k.record_id());
+                info.stalled = usb && self.is_stalled();
+                info.aa_status = self.open_driver().filter(|_| usb).and_then(Driver::status);
                 if k.protocol().facts().reports_settings {
                     let own = self.aa_driver().filter(|d| d.record_id() == k.record_id());
                     info.settings = own
@@ -4016,8 +4090,7 @@ impl Actor {
                 crate::catch::feature_states(&info, |f| crate::remote::paused(f, &k.model.id, &firmware));
             infos.push(info);
         }
-        if let Some(d) = self.aa_driver() {
-            let lines = d.diagnostics();
+        if let Some(lines) = self.open_driver().map(Driver::diagnostics).filter(|l| !l.is_empty()) {
             if let Ok(mut s) = self.shared.lock() {
                 s.aa_diagnostics = lines;
             }
@@ -4869,7 +4942,7 @@ impl Actor {
                     GuideAction::AfterReplug => s.after_replug().map(light),
                     GuideAction::Compare => s.compare().map(|()| GuideAnswer::done()),
                     GuideAction::PaintBack => s.paint_back().map(|()| GuideAnswer::done()),
-                    GuideAction::MacroPut => s.put_macro().map(|()| GuideAnswer::done()),
+                    GuideAction::MacroPut => s.put_macro(&held).map(|()| GuideAnswer::done()),
                     GuideAction::MacroBack => s.macro_back().map(|()| GuideAnswer::done()),
                     // They run, and were started above.
                     GuideAction::Listen | GuideAction::LiveShow => Ok(GuideAnswer::not_now()),
@@ -5004,6 +5077,9 @@ impl Actor {
     /// looks at the keyboard for what a per-app rule or an agent saves.
     fn count_write(&mut self, well: bool) {
         let Some(step) = self.write_step else { return };
+        if well {
+            self.keep_used(step);
+        }
         if matches!(self.write_by, Some(FeatureId::ProfilesByApp | FeatureId::Agents)) {
             return;
         }
@@ -5012,6 +5088,58 @@ impl Actor {
         } else if self.went_out {
             self.step_failed(step);
         }
+    }
+
+    /// A save of `step` went well, whoever asked for it. Was it open without
+    /// the user's answer, it stays open here ([`Trials::used`]); on the step
+    /// the guide shows, the answer decides.
+    ///
+    /// [`Trials::used`]: crate::trial::Trials::used
+    fn keep_used(&mut self, step: UnlockStep) {
+        let Some(usb) = self.usb.as_ref().filter(|u| !u.model.tested() && !crate::trial::OWN.contains(&step)) else {
+            return;
+        };
+        let key = crate::trial::key(&usb.model.id, self.usb_firmware);
+        if self.trying.as_ref().is_some_and(|(k, s)| *k == key && *s == step) {
+            return;
+        }
+        if self.trials.used(&key, &[step]) {
+            if let Err(e) = self.store_trials() {
+                tracing::warn!("{e}");
+            }
+        }
+    }
+
+    /// The same for what was saved before [`Self::keep_used`] was: the app's
+    /// records of this keyboard's keys and macros say when it last wrote
+    /// them. Only for what owners' results open: on any other keyboard, a save
+    /// was the guide's, and its answer counts. They don't say on which
+    /// firmware, so they count for the first one seen: after an update of the
+    /// keyboard, its keys are asked about like anybody's. Whether anything
+    /// changed.
+    fn bring_used(&mut self) -> bool {
+        let Some(usb) = self.usb.as_ref().filter(|u| !u.model.tested() && self.usb_firmware.is_some()) else {
+            return false;
+        };
+        let first = self.trials.used_since_ms == 0;
+        if first {
+            self.trials.used_since_ms = now_ms();
+        }
+        let since = self.trials.used_since_ms;
+        let before = |at: Option<u64>| at.is_some_and(|ms| ms < since);
+        let keys = self.keymaps.models.get(&usb.record_id);
+        let macros = self.macros.models.get(&usb.record_id);
+        let mut steps = Vec::new();
+        if keys.is_some_and(|k| before(k.base.written_ms) || before(k.fn_layer.written_ms)) {
+            steps.push(UnlockStep::Keymap);
+        }
+        if macros.is_some_and(|m| before(m.written_ms)) {
+            steps.push(UnlockStep::Macros);
+        }
+        let key = crate::trial::key(&usb.model.id, self.usb_firmware);
+        let free = self.tried(usb).free();
+        steps.retain(|&s| free.contains(&s) && !self.trials.elsewhere(&key, &usb.model.id, s));
+        self.trials.used(&key, &steps) || first
     }
 
     /// Something was written, or shown, the way `step` is about.
@@ -7350,6 +7478,93 @@ mod tests {
             // The guide has that step again: it is the way back.
             let trial = info(&a).trial.unwrap();
             assert!(!trial.proven.contains(&UnlockStep::Effect) && trial.failed.contains(&UnlockStep::Effect));
+        }
+
+        /// What owners' results opened and somebody uses stays open for them
+        /// when a later version takes the results back. For saves from before,
+        /// the app's own records tell; not where only the guide can have made
+        /// them: there the answer counts.
+        #[test]
+        fn what_was_saved_before_stays_open_when_its_proof_goes() {
+            use crate::trial::{FailedHow, StepAnswer, NO_PROOFS};
+            let dir = TempDir::new("actor-used-before");
+            let (mut a, _) = actor_on("aa-he80", &dir.0, "", |_| {});
+            let usb = a.usb.as_ref().unwrap();
+            let (record, key) = (usb.record_id.clone(), crate::trial::key(&usb.model.id, a.usb_firmware));
+            let led = usb.model.geometry.as_ref().unwrap().keys.iter().find(|k| k.hid == 4).unwrap().led;
+            // A key saved by 1.4.2, which never heard whether it was right.
+            a.keymaps.models.entry(record).or_default().base.written_ms = Some(5);
+            let state = |a: &Actor| {
+                let t = info(a).trial.unwrap();
+                (t.open, t.used, t.proven)
+            };
+            // No owner saw this keyboard work (`actor_on`): the guide's save.
+            a.enumerate();
+            assert_eq!(state(&a), (vec![], vec![], vec![]), "never confirmed, so not opened");
+
+            NO_PROOFS.set(false);
+            a.enumerate();
+            assert_eq!(Trials::load(&dir.0).keyboards[&key].used, [UnlockStep::Keymap].into());
+            NO_PROOFS.set(true);
+            a.enumerate();
+            let key_step = vec![UnlockStep::Keymap];
+            assert_eq!(state(&a), (key_step.clone(), key_step.clone(), vec![]), "its keys alone");
+            call(&mut a, |reply| Request::ApplyKeymap {
+                layer: Layer::Base,
+                entries: vec![(led, KeyAction::key(0x05))],
+                base: None,
+                check_keys: false,
+                by: FeatureId::Keymap,
+                reply,
+            })
+            .expect("without the guide, and without the question about its firmware");
+
+            // "Skip" in the guide takes nothing away; "Didn't work" does.
+            a.trial_answer(&key, UnlockStep::Keymap, StepAnswer::Skipped).unwrap();
+            a.enumerate();
+            assert_eq!(state(&a).0, key_step);
+            a.trial_answer(&key, UnlockStep::Keymap, StepAnswer::Failed(FailedHow::Wrong)).unwrap();
+            a.enumerate();
+            assert!(state(&a).0.is_empty());
+            drop(a);
+            let (a, _) = actor_on("aa-he80", &dir.0, "", |_| {});
+            assert!(state(&a).0.is_empty(), "after a restart too");
+        }
+
+        /// From now on each save tells, but for those of the guide's step and
+        /// of what the user answered for: there the answer alone counts.
+        #[test]
+        fn what_is_saved_here_stays_open_when_its_proof_goes() {
+            use crate::trial::{StepAnswer, NO_PROOFS};
+            const EFFECT: UnlockStep = UnlockStep::Effect;
+            let dir = TempDir::new("actor-used");
+            let (mut a, _) = actor_on("aa8802", &dir.0, "", |_| {});
+            let key = info(&a).trial.unwrap().key;
+            let open = |a: &Actor| info(a).trial.unwrap().open;
+            let save = |a: &mut Actor, by| call(a, |r| Request::ApplyEffect(settings(), by, r));
+            a.handle(Request::ConfirmFirmware("1.29".into()));
+            a.trial_try(key.clone(), Some(EFFECT)).unwrap();
+            save(&mut a, FeatureId::LightingEffect).unwrap();
+            a.trial_answer(&key, EFFECT, StepAnswer::Worked).unwrap();
+            a.trial_try(key.clone(), None).unwrap();
+            save(&mut a, FeatureId::LightingEffect).unwrap();
+            a.enumerate();
+            assert_eq!(open(&a), [EFFECT]);
+            a.trial_answer(&key, EFFECT, StepAnswer::Skipped).unwrap();
+            a.enumerate();
+            assert!(open(&a).is_empty(), "\"Skip\" closes what only the answer opened");
+
+            // Open because owners saw it work, and saved, whoever asked.
+            NO_PROOFS.set(false);
+            a.enumerate();
+            save(&mut a, FeatureId::ProfilesByApp).unwrap();
+            let kept = Trials::load(&dir.0).keyboards[&key].clone();
+            assert!(kept.used == [EFFECT].into() && kept.unlocked.is_empty());
+            a.enumerate();
+            assert!(info(&a).trial.unwrap().used.is_empty(), "owners' results open it, as long as they stand");
+            drop(a);
+            let (a, _) = actor_on("aa8802", &dir.0, "", |_| {});
+            assert_eq!(open(&a), [EFFECT]);
         }
 
         #[test]

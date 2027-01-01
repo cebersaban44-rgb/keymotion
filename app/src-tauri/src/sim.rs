@@ -806,6 +806,15 @@ impl SimBoard {
         }
     }
 
+    /// The simulated SparkLink keyboard whose command channel is at `path`.
+    pub fn spark(&self, path: &str) -> Result<(&kb_core::spark::sim::Sim, UsbIdentity), String> {
+        let Some(Kind::Spark(sim, usb)) = &self.kind else { return Err("keyboard disconnected".into()) };
+        let all = usb.interfaces();
+        let iface = all.iter().find(|i| i.path == path && kb_core::spark::could_be(i, &all));
+        let i = iface.filter(|_| self.radio.cable).ok_or("keyboard disconnected")?;
+        Ok((sim, UsbIdentity { vid: i.vid, pid: i.pid, release: i.release }))
+    }
+
     pub fn display_port(&self, path: &str) -> Result<AaPort, String> {
         if matches!(self.board, Board::Receiver | Board::Aks075) || self.kind.is_some() {
             return Err("keyboard disconnected".into());

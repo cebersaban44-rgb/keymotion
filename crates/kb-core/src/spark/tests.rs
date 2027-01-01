@@ -1380,6 +1380,13 @@ fn somebodys_macro_is_left_alone() {
     taken(kb.set_macro_play(&s, theirs, Play::Times(0), 1));
     taken(kb.clear_macro(&s, theirs));
     assert!(!kb.take_back_macro(&s, 2, &made(2)).unwrap());
+    // As long as the caller's and played the same way, and other steps.
+    let mut others = made(2);
+    others.steps.iter_mut().for_each(|s| s.code = 0x1E);
+    kb.set_macro(&s, 0, None, &others).unwrap();
+    assert!(!kb.take_back_macro(&s, 0, &made(2)).unwrap() && kb.take_back_macro(&s, 0, &others).unwrap());
+    sim.state().requests.clear();
+    kb = opened(&sim);
     // An empty slot that a key plays already, on any layer.
     assert!(matches!(kb.set_macro(&s, 15, None, &made(2)), Err(SparkError::MacroPlayed { slot: 15, cell: Q })));
     // W on the first Fn layer.
@@ -1527,4 +1534,71 @@ fn a_macro_never_reaches_another_profile() {
     }
     assert!(ended);
     assert_eq!(landed, 4, "a packet that was on its way: the head, and each part");
+}
+
+#[test]
+fn a_backup_goes_back_whole_and_writes_only_what_differs() {
+    let sim = with_macro();
+    let (mut kb, s, old) = read(&sim);
+    kb.set_macro(&s, 2, in_slot(&s, 2), &made(4)).unwrap();
+    kb.set_macro(&s, 7, None, &made(4)).unwrap();
+    kb.set_keys(&s, &keys(&[(W, 0x05), (A, 0xF507)])).unwrap();
+    kb.set_light(&s, 0, &with(old, |b| b.brightness = 10)).unwrap();
+    let back = kb.restore(&s).unwrap();
+    assert_eq!(back, Restored { macros: vec![7, 2], keys: 2, kept: vec![], lights: vec![0] });
+    assert_eq!(kb.read_all().unwrap(), s);
+
+    // Nothing differs: nothing is written.
+    let before = (writes(&sim).len(), key_writes(&sim).len(), macro_writes(&sim).len());
+    assert_eq!(kb.restore(&s).unwrap(), Restored::default());
+    assert_eq!((writes(&sim).len(), key_writes(&sim).len(), macro_writes(&sim).len()), before);
+
+    // Another profile or system: nothing at all.
+    kb.set_light(&s, 0, &with(old, |b| b.brightness = 10)).unwrap();
+    let before = writes(&sim).len();
+    sim.state().system = 1;
+    assert!(matches!(kb.restore(&s), Err(SparkError::OtherSystem)));
+    sim.state().system = 0;
+    sim.state().switch_profile(3);
+    assert!(matches!(kb.restore(&s), Err(SparkError::OtherProfile { .. })));
+    assert_eq!(writes(&sim).len(), before);
+}
+
+#[test]
+fn a_restore_goes_on_after_a_macro_that_does_not_take() {
+    let sim = with_macro();
+    // An erased slot is in the backup, and stays as it is.
+    sim.state().profile_mut().macros[9].head = [0xFF; 6];
+    let (mut kb, s, old) = read(&sim);
+    kb.set_macro(&s, 2, in_slot(&s, 2), &made(4)).unwrap();
+    kb.set_keys(&s, &keys(&[(W, 0x05)])).unwrap();
+    kb.set_light(&s, 0, &with(old, |b| b.brightness = 10)).unwrap();
+    sim.state().faults.lost_part = Some(0);
+    assert!(matches!(kb.restore(&s), Err(SparkError::Readback("macro"))));
+    assert_eq!((held(&sim, W), sim.state().profile().areas[0].base[2]), (0x1A, 80));
+    sim.state().faults.lost_part = None;
+    assert_eq!(kb.restore(&s).unwrap().macros, [2]);
+    assert_eq!(kb.read_all().unwrap(), s);
+}
+
+#[test]
+fn a_profile_switched_in_the_middle_of_a_restore_is_no_refusal() {
+    // A refusal means that nothing was written.
+    for after in (1..).step_by(3) {
+        let sim = with_macro();
+        let (mut kb, s, old) = read(&sim);
+        kb.set_macro(&s, 2, in_slot(&s, 2), &made(4)).unwrap();
+        kb.set_light(&s, 0, &with(old, |b| b.brightness = 10)).unwrap();
+        let wrote = |sim: &Sim| writes(sim).len() + key_writes(sim).len() + macro_writes(sim).len();
+        let (before, at) = (wrote(&sim), sim.state().requests.len() + after);
+        sim.state().faults.switched_silently = Some((at, 1));
+        let r = kb.restore(&s);
+        if sim.state().requests.len() < at {
+            r.unwrap();
+            break;
+        }
+        let e = r.unwrap_err();
+        assert!(matches!(e, SparkError::Changed | SparkError::OtherProfile { .. }), "before request {after}: {e}");
+        assert!(!e.is_refusal() || wrote(&sim) == before, "before request {after}: {e}");
+    }
 }

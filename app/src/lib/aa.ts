@@ -45,6 +45,9 @@ export function aaStatusOf(kb: KeyboardInfo | null | undefined): AaStatus | null
 const READ_ONLY_SHORT: Record<ReadOnlyReason["kind"], MessageKey> = {
   "not-sane": "aa.ro.notSane.short",
   "no-backup": "aa.ro.backup.short",
+  "magnetic-changed": "aa.ro.magnetic.short",
+  unproven: "aa.ro.unproven.short",
+  "notes-damaged": "aa.ro.notes.short",
 };
 
 /** Why nothing can be written to `kb` now, in one sentence; `null` when it
@@ -214,6 +217,8 @@ function mockBackups(): KeyboardBackupInfo[] {
         matches: false,
         colorKnown: true,
         holdsFn: true,
+        damaged: false,
+        profile: null,
       },
       {
         file: mockAaBackupFile(own),
@@ -224,6 +229,8 @@ function mockBackups(): KeyboardBackupInfo[] {
         matches: true,
         colorKnown: !flags.has("nocolor"),
         holdsFn: true,
+        damaged: false,
+        profile: null,
       },
     ];
   }
@@ -253,6 +260,8 @@ async function mockRestore(file: string, color?: { color: string; rainbow: boole
       matches: true,
       colorKnown: false,
       holdsFn: true,
+      damaged: false,
+      profile: null,
     },
   ];
   mockSaved("restore");

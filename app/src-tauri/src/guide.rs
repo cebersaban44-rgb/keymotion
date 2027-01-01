@@ -475,7 +475,8 @@ pub trait Steps {
     fn paint_back(&mut self) -> driver::Result<()> {
         no_such()
     }
-    fn put_macro(&mut self) -> driver::Result<()> {
+    /// `held`: as in [`Self::change_key`].
+    fn put_macro(&mut self, _held: &LayerMap) -> driver::Result<()> {
         no_such()
     }
     fn macro_back(&mut self) -> driver::Result<()> {

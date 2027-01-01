@@ -472,7 +472,16 @@ function ReadOnlyNote() {
   const openReport = useReport((s) => s.openReport);
   const ro = kb ? aaStatusOf(kb)?.readOnly : null;
   if (!kb || !ro) return null;
-  const reasons = ro.kind === "not-sane" ? ro.reasons : [ro.error];
+  const reasons =
+    ro.kind === "not-sane"
+      ? ro.reasons
+      : ro.kind === "no-backup"
+        ? [ro.error]
+        : ro.kind === "unproven"
+          ? [`last save to profile ${ro.profile + 1} not compared`]
+          : ro.kind === "notes-damaged"
+            ? ["Keymotion's own notes can't be read"]
+            : [`magnetic settings of ${ro.keys} keys changed after a save`];
   return (
     <div className="mx-5 mb-2 flex flex-col gap-2 rounded-lg bg-warn/12 p-3 text-[13px]" role="status" data-guide-read-only>
       <span className="flex items-start gap-2">
