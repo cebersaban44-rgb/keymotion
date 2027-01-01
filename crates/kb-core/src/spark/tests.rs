@@ -847,3 +847,31 @@ fn a_macro_half_written_is_an_error() {
     assert!(matches!(kb.set_macro(0, &made(31)), Err(SparkError::Changed)));
     assert_eq!(macro_writes(&sim).len(), 4 + 1 + 1);
 }
+
+#[test]
+fn a_backup_goes_back_whole_and_writes_only_what_differs() {
+    let sim = with_macro();
+    let (mut kb, s, old) = read(&sim);
+    kb.set_macro(2, &made(4)).unwrap();
+    kb.set_macro(7, &made(3)).unwrap();
+    kb.set_keys(System::Windows, &keys(&[(W, 0x05), (A, 0xF507)])).unwrap();
+    kb.set_light(0, &with(old, |b| b.brightness = 10)).unwrap();
+    let back = kb.restore(&s).unwrap();
+    assert_eq!(back, Restored { macros: vec![2, 7], keys: 2, kept: vec![], lights: vec![0] });
+    assert_eq!(kb.read_all().unwrap(), s);
+
+    // Nothing differs: nothing is written.
+    let before = (writes(&sim).len(), key_writes(&sim).len(), macro_writes(&sim).len());
+    assert_eq!(kb.restore(&s).unwrap(), Restored::default());
+    assert_eq!((writes(&sim).len(), key_writes(&sim).len(), macro_writes(&sim).len()), before);
+
+    // Another profile or system: nothing at all.
+    kb.set_light(0, &with(old, |b| b.brightness = 10)).unwrap();
+    let before = writes(&sim).len();
+    sim.state().system = 1;
+    assert!(matches!(kb.restore(&s), Err(SparkError::OtherSystem)));
+    sim.state().system = 0;
+    sim.state().switch_profile(3);
+    assert!(matches!(kb.restore(&s), Err(SparkError::OtherProfile { .. })));
+    assert_eq!(writes(&sim).len(), before);
+}

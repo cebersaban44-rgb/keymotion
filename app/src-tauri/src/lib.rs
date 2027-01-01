@@ -56,6 +56,7 @@ mod settings;
 mod shortcuts;
 #[cfg(any(test, feature = "sim"))]
 mod sim;
+mod spark;
 mod spectrum;
 mod tray;
 mod tray_icon;

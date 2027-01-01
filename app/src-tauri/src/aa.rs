@@ -39,19 +39,18 @@ use kb_protocol::sonix::keymap::{KeyAction, Layer};
 use kb_protocol::sonix::macros::MacroStep;
 use kb_protocol::sonix::screen::ScreenAnimation;
 use kb_protocol::sonix::{ClockTime, EffectSettings, Rgb};
-use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, VecDeque};
 use std::fmt;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::atomic::AtomicBool;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
 /// Why live lights are held back while the keyboard ignores writes (just
 /// switched on or reset: [`kb_core::aa::SETTLE`]).
 pub const LIVE_SETTLING: &str = "the keyboard was just switched on or reset and ignores live lights for a moment";
 /// A full read that did not finish (no answer, a reset) is tried again in
 /// the background after this long; a write tries it at once.
-const REREAD_EVERY: Duration = Duration::from_secs(30);
+pub(crate) const REREAD_EVERY: Duration = Duration::from_secs(30);
 /// Full reads in a row that a reset notice may spoil before the keyboard
 /// stays read-only. Some keyboards say they were reset as the cable goes in
 /// or as they are first asked, and nothing is wrong with them.
@@ -61,7 +60,7 @@ const RESET_READS: u8 = 3;
 pub const CONFLICT_THRESHOLD: u64 = 10;
 pub const CONFLICT_WINDOW: Duration = Duration::from_secs(60);
 /// Driver errors kept for the diagnostics report.
-const ERRORS_KEPT: usize = 10;
+pub(crate) const ERRORS_KEPT: usize = 10;
 /// Beta.1 kept a note here, in the app's data folder, while live lights had
 /// switched a keyboard to its per-key mode (the effect to put back).
 /// Nothing switches or puts back any more, and nothing reads it.
@@ -130,6 +129,9 @@ pub enum ReadOnly {
     NotSane(Vec<String>),
     /// The backup of its settings could not be saved.
     NoBackup(String),
+    /// After a save, this many keys' magnetic settings were not what they had
+    /// been: for good ([`crate::spark`]).
+    MagneticChanged(usize),
 }
 
 impl fmt::Display for ReadOnly {
@@ -145,6 +147,9 @@ impl fmt::Display for ReadOnly {
                 }
             },
             Self::NoBackup(e) => write!(f, "no backup of the keyboard could be saved, so nothing is written: {e}"),
+            Self::MagneticChanged(keys) => {
+                write!(f, "the magnetic settings of {keys} keys changed after a save, so nothing more is written")
+            }
         }
     }
 }
@@ -156,6 +161,7 @@ impl ReadOnly {
         match self {
             Self::NotSane(_) => "not as expected",
             Self::NoBackup(_) => "no backup",
+            Self::MagneticChanged(_) => "magnetic settings changed",
         }
     }
 }
@@ -167,6 +173,7 @@ impl From<&ReadOnly> for ReadOnlyReason {
                 Self::NotSane { reasons: crate::diagnostics::summarize_reasons(reasons), read_failed: false }
             }
             ReadOnly::NoBackup(error) => Self::NoBackup { error: error.clone() },
+            ReadOnly::MagneticChanged(keys) => Self::MagneticChanged { keys: *keys as u32 },
         }
     }
 }
@@ -211,9 +218,9 @@ enum Read {
 
 /// Unexpected replies over time.
 #[derive(Debug, Default)]
-struct ConflictWatch {
+pub(crate) struct ConflictWatch {
     samples: VecDeque<(Instant, u64)>,
-    suspected: bool,
+    pub(crate) suspected: bool,
 }
 
 impl ConflictWatch {
@@ -221,7 +228,7 @@ impl ConflictWatch {
     /// sample from before the window stays as the base: an idle keyboard is
     /// asked something only every minute or so, and the replies another
     /// program caused meanwhile all arrive with that one exchange.
-    fn note(&mut self, now: Instant, count: u64) -> bool {
+    pub(crate) fn note(&mut self, now: Instant, count: u64) -> bool {
         self.samples.push_back((now, count));
         while self.samples.get(1).is_some_and(|(t, _)| now.duration_since(*t) >= CONFLICT_WINDOW) {
             self.samples.pop_front();
@@ -234,6 +241,7 @@ impl ConflictWatch {
     }
 }
 
+use crate::keyboard_backups::now_ms;
 pub use crate::keyboard_backups::Target as AaTarget;
 
 /// One "AA" keyboard on its FF68 command channel, as the app drives it.

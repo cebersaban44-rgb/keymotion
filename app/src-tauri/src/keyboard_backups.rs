@@ -340,3 +340,36 @@ pub fn prune<S: Held>(dir: &Path, usb: UsbIdentity, part: &str, protect: &[&str]
         }
     }
 }
+
+/// Make sure that what the keyboard holds now is in a backup before anything
+/// is written over it, and return the first backup's file: the one a restore
+/// offers first. A new one is saved for a keyboard (or a part of it) never
+/// seen, and when it holds something else than Keymotion last saw on it.
+pub fn ensure<S: Held + Clone>(target: &Target, now: &S) -> Result<String, String> {
+    let dir = target.data_dir.as_deref().map(dir).ok_or("the app has no data folder")?;
+    let (usb, part, print) = (target.usb, now.part(), now.fingerprint());
+    let first = first_of::<S>(&dir, usb, &part);
+    // Nothing noted (the note was not saved): the newest backup is the last
+    // the keyboard is known to have held.
+    let last = seen::<S>(&dir, usb, &part).or_else(|| Some(newest_of::<S>(&dir, usb, &part)?.snapshot.fingerprint()));
+    let reason = match (&first, last) {
+        (None, _) => Reason::FirstConnect,
+        (Some(file), Some(last)) if last == print => {
+            note::<S>(&dir, usb, &part, &print);
+            return Ok(file.clone());
+        }
+        _ => Reason::Changed,
+    };
+    let file = save(&dir, &KeyboardBackup::new(target, reason, now.clone())).map_err(|e| e.to_string())?;
+    tracing::info!(%file, ?reason, "keyboard backed up before anything is written over it");
+    prune::<S>(&dir, usb, &part, &[&file]);
+    note::<S>(&dir, usb, &part, &print);
+    Ok(first.unwrap_or(file))
+}
+
+/// [`note_seen`]; a note that can't be saved only costs a backup too many.
+pub fn note<S: Held>(dir: &Path, usb: UsbIdentity, part: &str, print: &str) {
+    if let Err(e) = note_seen::<S>(dir, usb, part, print) {
+        tracing::warn!("what the keyboard holds was not noted: {e}");
+    }
+}

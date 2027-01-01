@@ -29,6 +29,17 @@ pub fn free_slot(s: &SparkSnapshot) -> Option<u8> {
     (0..s.macro_slots).rev().find(|&slot| !s.macros.iter().any(|m| m.slot == slot) && !played(slot))
 }
 
+/// What the backup has in `slot`.
+fn held(backup: &SparkSnapshot, slot: u8) -> Result<(MacroHead, Vec<MacroStep>)> {
+    match backup.macros.iter().find(|m| m.slot == slot) {
+        Some(record) => {
+            let head = record.head().ok_or(SparkError::Readback("backup"))?;
+            Ok((head, super::snapshot::steps(record)))
+        }
+        None => Ok((MacroHead::default(), Vec::new())),
+    }
+}
+
 impl Spark {
     /// Put `new` into `slot`, whatever the slot holds. An error if its steps
     /// don't fit beside the other macros', and for a slot whose macro
@@ -44,12 +55,13 @@ impl Spark {
     /// keyboard's memory.**
     pub fn restore_macro(&mut self, backup: &SparkSnapshot, slot: u8) -> Result<()> {
         self.belongs(backup)?;
-        let (mut head, mut steps) = (MacroHead::default(), Vec::new());
-        if let Some(record) = backup.macros.iter().find(|m| m.slot == slot) {
-            head = record.head().ok_or(SparkError::Readback("backup"))?;
-            steps = super::snapshot::steps(record);
-        }
+        let (head, steps) = held(backup, slot)?;
         self.change_macro(slot, head, &steps, Some(Told::Macro(head)))
+    }
+
+    /// Whether `slot` holds something else than the backup says.
+    pub(super) fn macro_differs(&mut self, backup: &SparkSnapshot, slot: u8) -> Result<bool> {
+        Ok(self.macro_in(slot)? != held(backup, slot)?)
     }
 
     fn change_macro(&mut self, slot: u8, head: MacroHead, steps: &[MacroStep], told: Option<Told>) -> Result<()> {

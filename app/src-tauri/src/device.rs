@@ -39,6 +39,7 @@ use crate::dto::{
     KeyboardInfo, KeyboardRestoreResult, KeyboardSettings, LedColor, ReportedScreen, StoredKeyboardSettings,
     UnsupportedKeyboard,
 };
+use crate::keyboard_backups::{self, Held, KeyboardBackup};
 use crate::on_keys::{self, Board, LightOrder, OnKeys, EVENT_ON_KEYS};
 use crate::settings::{
     self, ClockSettings, FixedMacro, KeyboardSettingsRecord, Keymaps, MacroRecord, StoredKeymap, StoredLayer,
@@ -49,6 +50,7 @@ use kb_core::color::LedCalibration;
 use kb_core::conflicts::Conflict;
 use kb_core::detect::BlePeer;
 use kb_core::receiver::Request as RxRequest;
+use kb_core::spark::SparkSnapshot;
 use kb_devices::{ConnectionKind, ModeSpec, Model, Protocol, SettingsSpec};
 use kb_features::{FeatureId, Reason, UnlockStep};
 use kb_protocol::sonix::keymap::{KeyAction, Layer};
@@ -1135,12 +1137,17 @@ fn day_notes(
     }
 }
 
-/// The "AA" keyboard backups in `dir`, oldest first; those of the keyboard
-/// with `usb` marked as restorable. Only the files are read.
+/// The keyboard backups in `dir`, oldest first; those of the keyboard with
+/// `usb` marked as restorable. Only the files are read.
 pub fn list_keyboard_backups(dir: &std::path::Path, usb: Option<kb_core::aa::UsbIdentity>) -> Vec<KeyboardBackupInfo> {
-    backups::list(dir)
-        .into_iter()
-        .map(|(file, b)| KeyboardBackupInfo {
+    fn info<S: Held>(
+        (file, b): (String, KeyboardBackup<S>),
+        usb: Option<kb_core::aa::UsbIdentity>,
+        color_known: bool,
+        holds_fn: bool,
+        profile: Option<u8>,
+    ) -> KeyboardBackupInfo {
+        KeyboardBackupInfo {
             file,
             saved_at_ms: b.saved_at_ms,
             reason: match b.reason {
@@ -1151,10 +1158,23 @@ pub fn list_keyboard_backups(dir: &std::path::Path, usb: Option<kb_core::aa::Usb
             record_id: b.record_id.clone(),
             firmware: kb_devices::firmware_text(b.release),
             matches: usb.is_some_and(|u| b.is_of(u)),
-            color_known: b.snapshot.effect_color.is_some(),
-            holds_fn: !b.snapshot.fn_keymap.0.is_empty(),
-        })
-        .collect()
+            color_known,
+            holds_fn,
+            profile,
+        }
+    }
+    let aa = backups::list(dir).into_iter().map(|b| {
+        let (color, holds_fn) = (b.1.snapshot.effect_color.is_some(), !b.1.snapshot.fn_keymap.0.is_empty());
+        info(b, usb, color, holds_fn, None)
+    });
+    // The Fn layers are in such a backup and never go back.
+    let spark = keyboard_backups::list::<SparkSnapshot>(dir).into_iter().map(|b| {
+        let profile = b.1.snapshot.profile + 1;
+        info(b, usb, true, false, Some(profile))
+    });
+    let mut all: Vec<KeyboardBackupInfo> = aa.chain(spark).collect();
+    all.sort_by_key(|b| b.saved_at_ms);
+    all
 }
 
 /// One step of a screen upload, in order (uploads run one at a time). The
@@ -2290,14 +2310,14 @@ impl Actor {
 
     fn run_driver_due(&mut self) {
         let app_effect = self.app_effect_source();
-        let before = self.aa_driver().map(crate::aa::AaDriver::status);
+        let before = self.open_driver().and_then(Driver::status);
         if let Err(e) = self.with_open_background(|c| c.driver.run_due(&app_effect)) {
             tracing::debug!("driver work not done: {e}");
         }
         // Nothing it could do now: look again in a second at the soonest.
         let still = self.command.as_ref().and_then(|c| c.driver.next_due()).is_some_and(|d| d <= Instant::now());
         self.driver_rest_until = still.then(|| Instant::now() + Duration::from_secs(1));
-        if self.aa_driver().map(crate::aa::AaDriver::status) != before {
+        if self.open_driver().and_then(Driver::status) != before {
             self.next_enumerate = Instant::now();
         }
     }
@@ -2312,11 +2332,11 @@ impl Actor {
         list_keyboard_backups(&dir, self.shared.lock().unwrap().aa_usb)
     }
 
-    /// The USB ids of the "AA" keyboard on the cable: the open driver's, or
-    /// the detected mode's and firmware.
+    /// The USB ids of the keyboard on the cable, when its family keeps
+    /// backups: the open driver's, or the detected mode's and firmware.
     fn aa_usb(&self) -> Option<kb_core::aa::UsbIdentity> {
-        self.aa_driver().map(crate::aa::AaDriver::usb).or_else(|| {
-            let k = self.usb.as_ref().filter(|k| k.protocol() == Protocol::AjazzAa)?;
+        self.open_driver().and_then(Driver::usb).or_else(|| {
+            let k = self.usb.as_ref().filter(|k| k.protocol().facts().backups)?;
             Some(kb_core::aa::UsbIdentity { vid: k.mode.vid, pid: k.mode.pid, release: self.usb_firmware? })
         })
     }
@@ -2387,6 +2407,9 @@ impl Actor {
     /// when its effect is the backup's.
     fn restore_keyboard(&mut self, file: &str, color: Option<(Rgb, bool)>) -> Result<KeyboardRestoreResult, String> {
         let dir = self.config_dir.as_deref().map(backups::dir).ok_or("the app has no data folder")?;
+        if keyboard_backups::is_name_of::<SparkSnapshot>(file) {
+            return self.restore_spark(&dir, file);
+        }
         let backup = backups::load(&dir, file)?;
         if self.command_path.is_none() {
             return Err(NO_USB.into());
@@ -2417,6 +2440,25 @@ impl Actor {
         let mut result = KeyboardRestoreResult::from(report);
         result.effect = self.aa_driver().and_then(|d| d.effect_now()).and_then(|e| self.effect_request(&e));
         Ok(result)
+    }
+
+    /// [`Self::restore_keyboard`] for a SparkLink backup.
+    fn restore_spark(&mut self, dir: &std::path::Path, file: &str) -> Result<KeyboardRestoreResult, String> {
+        let backup = keyboard_backups::load::<SparkSnapshot>(dir, file)?;
+        if self.command_path.is_none() {
+            return Err(NO_USB.into());
+        }
+        if self.open_driver().is_none() {
+            self.with_open(|_| Ok(())).map_err(|e| format!("{ERR_KEYBOARD_NOT_READ}: {e}"))?;
+        }
+        if !self.open_driver().and_then(Driver::usb).is_some_and(|u| backup.is_of(u)) {
+            return Err(ERR_BACKUP_OTHER_KEYBOARD.into());
+        }
+        self.may_write()?;
+        let back = self.with_command(|d| d.restore_spark(&backup.snapshot, Some(file)))?;
+        tracing::info!(keys = back.keys, macros = back.macros.len(), kept = back.kept.len(), %file, "keyboard backup restored");
+        self.next_enumerate = Instant::now();
+        Ok(back.into())
     }
 
     /// An effect the keyboard holds, as the Lighting page's record keeps
@@ -2951,10 +2993,10 @@ impl Actor {
                 }
             };
             self.aa_reopen_after = None;
-            if let Some(d) = driver.aa() {
-                let read_only = d.read_only();
+            if driver.status().is_some() {
+                let read_only = driver.read_only();
                 let read_only = read_only.as_ref().map_or("no", crate::aa::ReadOnly::kind);
-                tracing::info!(record = %usb.record_id, read_only, "\"AA\" keyboard opened");
+                tracing::info!(record = %usb.record_id, read_only, "keyboard opened and read");
                 // Show what the read found at once.
                 self.next_enumerate = Instant::now();
             }
@@ -3340,8 +3382,9 @@ impl Actor {
             let reach = k.reach(|i| read_layout(ports, layouts, &i.path, i.release, i.usage_page));
             (info.top_key, info.top_media) = (reach.key, reach.media);
             if k.connection == ConnectionKind::Usb {
-                info.aa_status =
-                    self.aa_driver().filter(|d| d.record_id() == k.record_id()).map(crate::aa::AaDriver::status);
+                // The open driver is this keyboard's ([`Self::open_driver`]).
+                let usb = self.usb.as_ref().is_some_and(|u| u.record_id == k.record_id());
+                info.aa_status = self.open_driver().filter(|_| usb).and_then(Driver::status);
                 let trying = self.trying.as_ref().map(|(_, s)| *s);
                 let screen = match device {
                     Some((d, _)) => d.screen_bytes,
@@ -3383,8 +3426,7 @@ impl Actor {
                 crate::catch::feature_states(&info, |f| crate::remote::paused(f, &k.model.id, &firmware));
             infos.push(info);
         }
-        if let Some(d) = self.aa_driver() {
-            let lines = d.diagnostics();
+        if let Some(lines) = self.open_driver().map(Driver::diagnostics).filter(|l| !l.is_empty()) {
             if let Ok(mut s) = self.shared.lock() {
                 s.aa_diagnostics = lines;
             }

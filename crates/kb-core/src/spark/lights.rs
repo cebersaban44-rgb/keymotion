@@ -11,8 +11,9 @@
 
 use super::snapshot::{magnetic_changes, KeyRecord};
 use super::{check, drain, frame, receive, Read, Result, Spark, SparkError, SparkSnapshot};
+use kb_protocol::sonix::Rgb;
 use kb_protocol::spark::guard::{guard_write, Told};
-use kb_protocol::spark::light::{Effect, Palette};
+use kb_protocol::spark::light::{self, Effect, Palette};
 use kb_protocol::spark::Write;
 use std::time::{Duration, Instant};
 
@@ -78,6 +79,16 @@ impl Spark {
             effect: Effect::as_read(&self.ask(Read::Effect { area })?)?,
             palette: Palette::parse(&self.ask(Read::Palette { area })?)?,
         })
+    }
+
+    /// What the keys in `cells` show now, whatever makes it: nine questions.
+    pub fn shown(&mut self, cells: &[u8]) -> Result<Vec<(u8, Rgb)>> {
+        let Some(keys) = self.known.area(0) else { return Ok(Vec::new()) };
+        let mut lamps = Vec::new();
+        for part in 0..keys.parts() {
+            lamps.extend(light::lamps(&self.ask(Read::Lamps { area: 0, part })?)?);
+        }
+        Ok(cells.iter().filter_map(|&c| Some((c, lamps.get(usize::from(c))?.rgb))).collect())
     }
 
     /// Look until the keyboard holds what was written, or give up.

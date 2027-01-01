@@ -66,7 +66,7 @@ impl Spark {
     }
 
     /// An error unless `system`'s keys are the active ones.
-    fn is_active(&mut self, system: System) -> Result<()> {
+    pub(super) fn is_active(&mut self, system: System) -> Result<()> {
         if global::system(&self.ask(Read::System)?)? == system {
             Ok(())
         } else {

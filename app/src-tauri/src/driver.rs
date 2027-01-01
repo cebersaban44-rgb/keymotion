@@ -15,6 +15,11 @@
 //!   keyboard when the channel opens, keeps it read-only when it does not
 //!   look as expected, switches it to per-key mode for live lights and back,
 //!   and keeps its backups.
+//! * SparkLink ([`Protocol::SparkLink`], `kb_core::spark`): its arm is
+//!   [`crate::spark::SparkDriver`], which reads the keyboard when the channel
+//!   opens, backs it up and can put a backup back. The saves of the app's
+//!   pages are not in yet ([`Error::Refused`]), and `Facts::writable` keeps
+//!   all of them away from its keyboards.
 //!
 //! [`Ports`] is where channels come from: the HID subsystem, or in debug
 //! builds a simulated "AA" keyboard (`KEYMOTION_SIM`, sim.rs), in which
@@ -22,13 +27,16 @@
 
 use crate::aa::{AaDriver, AaPort, AaTarget, ReadOnly};
 use crate::device::{Expected, MirrorExpect};
-use crate::dto::DeviceReport;
+use crate::dto::{AaStatus, DeviceReport};
+use crate::keyboard_backups::Target;
+use crate::spark::SparkDriver;
 use kb_core::aa::{AaEffect, AaError, EffectColor, RestoreReport, UsbIdentity};
 use kb_core::color::LedCalibration;
 use kb_core::keymap::LayerMap;
 use kb_core::readback;
 use kb_core::receiver::ReceiverPort;
 use kb_core::sonix::{DisplayPort, FeaturePort, SonixFf13};
+use kb_core::spark::{Spark, SparkError};
 use kb_devices::{InterfaceRole, Model, Protocol};
 use kb_protocol::sonix::keymap::Layer;
 use kb_protocol::sonix::macros::MacroStep;
@@ -43,6 +51,9 @@ use std::time::Instant;
 /// Why a channel was not opened: its report layout is not the family's.
 /// lib/errors.ts maps it to "this firmware is not supported".
 pub const UNEXPECTED_LAYOUT: &str = "unsupported keyboard firmware: unexpected report layout";
+
+/// A keyboard without backups, or a backup of another family's.
+const OTHER_BACKUP: &str = "this keyboard has no backup to restore";
 
 /// The keyboard's family is known, and nothing drives it yet.
 const NO_DRIVER: &str = "unsupported keyboard: its command family has no driver";
@@ -64,6 +75,7 @@ pub enum Error {
     /// command channel, and the quiet time after a cut upload it keeps,
     /// stay.
     AaScreen(AaError),
+    Spark(SparkError),
     /// Refused by the app before anything went to the keyboard (a
     /// read-only "AA" keyboard, a backup that could not be saved).
     Refused(String),
@@ -74,6 +86,7 @@ impl fmt::Display for Error {
         match self {
             Self::Ff13(e) => e.fmt(f),
             Self::Aa(e) | Self::AaScreen(e) => e.fmt(f),
+            Self::Spark(e) => e.fmt(f),
             Self::Refused(why) => f.write_str(why),
         }
     }
@@ -95,6 +108,7 @@ impl Error {
         match self {
             Self::Ff13(e) => matches!(e, kb_core::sonix::DriverError::Transport(_)),
             Self::Aa(e) => e.needs_reopen(),
+            Self::Spark(e) => e.needs_reopen(),
             Self::AaScreen(_) | Self::Refused(_) => false,
         }
     }
@@ -108,7 +122,7 @@ impl Error {
         match self {
             Self::Ff13(e) => matches!(e, kb_core::sonix::DriverError::Refused { op: 0x20, .. }),
             Self::Aa(e) => matches!(e, AaError::UploadInterrupted { .. }),
-            Self::AaScreen(_) | Self::Refused(_) => false,
+            Self::AaScreen(_) | Self::Spark(_) | Self::Refused(_) => false,
         }
     }
 }
@@ -151,6 +165,8 @@ pub enum Driver<C: FeaturePort = Ff13Port> {
     Ff13(SonixFf13<C>),
     /// AJAZZ "AA": 64-byte output and input reports on FF68.
     Aa(Box<AaDriver>),
+    /// SparkLink: 64-byte output and input reports on FFB0.
+    Spark(Box<SparkDriver>),
 }
 
 /// An open screen channel, in its family.
@@ -167,6 +183,35 @@ impl<C: FeaturePort> Driver<C> {
         match self {
             Self::Ff13(_) => Protocol::SonixFf13,
             Self::Aa(_) => Protocol::AjazzAa,
+            Self::Spark(_) => Protocol::SparkLink,
+        }
+    }
+
+    /// How a keyboard that is read when it is opened stands; `None` for a
+    /// family that tells nothing.
+    pub fn status(&self) -> Option<AaStatus> {
+        match self {
+            Self::Ff13(_) => None,
+            Self::Aa(d) => Some(d.status()),
+            Self::Spark(d) => Some(d.status()),
+        }
+    }
+
+    /// The diagnostics report's section about such a keyboard.
+    pub fn diagnostics(&self) -> Vec<String> {
+        match self {
+            Self::Ff13(_) => Vec::new(),
+            Self::Aa(d) => d.diagnostics(),
+            Self::Spark(d) => d.diagnostics(),
+        }
+    }
+
+    /// The USB ids it was opened with, where backups go by them.
+    pub fn usb(&self) -> Option<UsbIdentity> {
+        match self {
+            Self::Ff13(_) => None,
+            Self::Aa(d) => Some(d.usb()),
+            Self::Spark(d) => Some(d.usb()),
         }
     }
 
@@ -174,14 +219,14 @@ impl<C: FeaturePort> Driver<C> {
     pub fn aa(&self) -> Option<&AaDriver> {
         match self {
             Self::Aa(d) => Some(d),
-            Self::Ff13(_) => None,
+            Self::Ff13(_) | Self::Spark(_) => None,
         }
     }
 
     pub fn aa_mut(&mut self) -> Option<&mut AaDriver> {
         match self {
             Self::Aa(d) => Some(d),
-            Self::Ff13(_) => None,
+            Self::Ff13(_) | Self::Spark(_) => None,
         }
     }
 
@@ -190,6 +235,7 @@ impl<C: FeaturePort> Driver<C> {
         match self {
             Self::Ff13(d) => Ok(d.apply_effect(settings)?),
             Self::Aa(d) => d.apply_effect(settings),
+            Self::Spark(_) => Err(not_yet("effect")),
         }
     }
 
@@ -199,6 +245,7 @@ impl<C: FeaturePort> Driver<C> {
         match self {
             Self::Ff13(d) => Ok(d.apply_per_key(colors, brightness)?),
             Self::Aa(d) => d.apply_per_key(colors, brightness),
+            Self::Spark(_) => Err(not_yet("colors key by key")),
         }
     }
 
@@ -210,6 +257,7 @@ impl<C: FeaturePort> Driver<C> {
         match self {
             Self::Ff13(d) => Ok(d.apply_keymap(layer, map.iter().map(|(&l, &a)| (l, a)))?),
             Self::Aa(d) => d.apply_keymap(layer, map),
+            Self::Spark(_) => Err(not_yet("keys")),
         }
     }
 
@@ -219,6 +267,7 @@ impl<C: FeaturePort> Driver<C> {
         match self {
             Self::Ff13(d) => Ok(d.write_macros(slots)?),
             Self::Aa(d) => d.write_macros(slots),
+            Self::Spark(_) => Err(not_yet("macros")),
         }
     }
 
@@ -233,7 +282,7 @@ impl<C: FeaturePort> Driver<C> {
     ) -> Result<()> {
         match self {
             Self::Ff13(d) => Ok(d.write_settings(settings, going)?),
-            Self::Aa(_) => Err(Error::Refused("this keyboard has no known settings page".into())),
+            Self::Aa(_) | Self::Spark(_) => Err(Error::Refused("this keyboard has no known settings page".into())),
         }
     }
 
@@ -242,6 +291,7 @@ impl<C: FeaturePort> Driver<C> {
         match self {
             Self::Ff13(d) => Ok(d.set_clock(time)?),
             Self::Aa(d) => d.set_clock(time),
+            Self::Spark(_) => Err(Error::Refused("this keyboard has no clock".into())),
         }
     }
 
@@ -256,6 +306,7 @@ impl<C: FeaturePort> Driver<C> {
                 d.live_starting();
                 Ok(())
             }
+            Self::Spark(_) => Err(not_yet("live lights")),
         }
     }
 
@@ -265,6 +316,7 @@ impl<C: FeaturePort> Driver<C> {
         match self {
             Self::Ff13(_) => None,
             Self::Aa(d) => d.read_only(),
+            Self::Spark(d) => d.read_only(),
         }
     }
 
@@ -275,6 +327,7 @@ impl<C: FeaturePort> Driver<C> {
         match self {
             Self::Ff13(d) => Ok(d.realtime_frame(frame)?),
             Self::Aa(d) => d.live_frame(frame),
+            Self::Spark(_) => Err(not_yet("live lights")),
         }
     }
 
@@ -286,7 +339,7 @@ impl<C: FeaturePort> Driver<C> {
     /// effect by themselves ("AA": about 5 s after the last frame).
     pub fn live_stopped(&mut self) -> Result<()> {
         match self {
-            Self::Ff13(_) => Ok(()),
+            Self::Ff13(_) | Self::Spark(_) => Ok(()),
             Self::Aa(d) => {
                 d.live_stopped();
                 Ok(())
@@ -300,6 +353,7 @@ impl<C: FeaturePort> Driver<C> {
         match self {
             Self::Ff13(_) => None,
             Self::Aa(d) => d.next_due(),
+            Self::Spark(d) => d.next_due(),
         }
     }
 
@@ -309,6 +363,7 @@ impl<C: FeaturePort> Driver<C> {
         match self {
             Self::Ff13(_) => Ok(()),
             Self::Aa(d) => d.run_due(app_effect),
+            Self::Spark(d) => d.run_due(),
         }
     }
 
@@ -330,6 +385,7 @@ impl<C: FeaturePort> Driver<C> {
                 Ok(ff13_mirror(&raw, expect, calibration, indicators))
             }
             Self::Aa(d) => d.mirror_colors(),
+            Self::Spark(d) => d.mirror_colors(),
         }
     }
 
@@ -338,7 +394,7 @@ impl<C: FeaturePort> Driver<C> {
     /// only for a family that reports itself (`Facts::reports_itself`).
     pub fn device_info(&mut self) -> Result<Option<DeviceReport>> {
         match self {
-            Self::Ff13(_) => Ok(None),
+            Self::Ff13(_) | Self::Spark(_) => Ok(None),
             Self::Aa(d) => d.device_info().map(Some),
         }
     }
@@ -353,8 +409,20 @@ impl<C: FeaturePort> Driver<C> {
         source: Option<&str>,
     ) -> Result<RestoreReport> {
         match self {
-            Self::Ff13(_) => Err(Error::Refused("this keyboard has no backup to restore".into())),
             Self::Aa(d) => d.restore(backup, color, app_effect, source),
+            Self::Ff13(_) | Self::Spark(_) => Err(Error::Refused(OTHER_BACKUP.into())),
+        }
+    }
+
+    /// The same for a SparkLink backup ([`SparkDriver::restore`]).
+    pub fn restore_spark(
+        &mut self,
+        backup: &kb_core::spark::SparkSnapshot,
+        source: Option<&str>,
+    ) -> Result<kb_core::spark::Restored> {
+        match self {
+            Self::Spark(d) => d.restore(backup, source),
+            Self::Ff13(_) | Self::Aa(_) => Err(Error::Refused(OTHER_BACKUP.into())),
         }
     }
 
@@ -413,6 +481,11 @@ pub fn ff13_mirror(
     };
     let peak = scale_to_level(255, if level == 0 { MAX_LEVEL } else { level });
     readback::decode_frame(raw, expected, peak)
+}
+
+/// A family's save that is not in yet.
+fn not_yet(what: &str) -> Error {
+    Error::Refused(format!("Keymotion can't change this keyboard's {what} yet"))
 }
 
 /// What opening a command channel needs to know about the keyboard.
@@ -520,7 +593,13 @@ impl Ports {
                 let (channel, usb) = open_aa(hid, path, InterfaceRole::Command)?;
                 connect_aa(AaPort::new(channel), usb, target)
             }
-            (_, Protocol::ShinetekFf02 | Protocol::ShinetekFf01 | Protocol::SparkLink) => Err(NO_DRIVER.into()),
+            (Self::Hid(Some(hid)), Protocol::SparkLink) => {
+                let all = hid.interfaces();
+                let iface = all.iter().find(|i| i.path == path).ok_or("keyboard disconnected")?;
+                let usb = UsbIdentity { vid: iface.vid, pid: iface.pid, release: iface.release };
+                connect_spark(kb_core::spark::open(hid, iface, &all), usb, target)
+            }
+            (_, Protocol::ShinetekFf02 | Protocol::ShinetekFf01) => Err(NO_DRIVER.into()),
             (Self::Hid(None), _) => Err("HID unavailable".into()),
             #[cfg(any(test, feature = "sim"))]
             (Self::Sim(s), Protocol::AjazzAa) => {
@@ -529,6 +608,11 @@ impl Ports {
             }
             #[cfg(any(test, feature = "sim"))]
             (Self::Sim(s), Protocol::SonixFf13) => Ok(Driver::Ff13(SonixFf13::new(s.ff13_port(path)?))),
+            #[cfg(any(test, feature = "sim"))]
+            (Self::Sim(s), Protocol::SparkLink) => {
+                let (sim, usb) = s.spark(path)?;
+                connect_spark(sim.open(), usb, target)
+            }
         }
     }
 
@@ -635,6 +719,29 @@ fn connect_aa(port: AaPort, usb: UsbIdentity, target: &OpenTarget<'_>) -> std::r
         return Err(e.to_string());
     }
     Ok(Driver::Aa(Box::new(d)))
+}
+
+/// The SparkLink driver of a keyboard that said what it is, after its first
+/// full read.
+fn connect_spark(
+    opened: std::result::Result<Spark, SparkError>,
+    usb: UsbIdentity,
+    target: &OpenTarget<'_>,
+) -> std::result::Result<Driver, String> {
+    let kb = opened.map_err(|e| match e {
+        SparkError::Channel(why) => {
+            tracing::warn!("{why}; channel not used");
+            UNEXPECTED_LAYOUT.to_string()
+        }
+        e => e.to_string(),
+    })?;
+    let target = Target { record_id: target.record_id.clone(), usb, data_dir: target.data_dir.clone() };
+    let mut d = SparkDriver::new(kb, target);
+    d.connect();
+    match d.take_reopen() {
+        Some(e) => Err(e.to_string()),
+        None => Ok(Driver::Spark(Box::new(d))),
+    }
 }
 
 /// Open an "AA" collection through `kb_core::aa::open_channel`, which checks
