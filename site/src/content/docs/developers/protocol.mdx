@@ -508,6 +508,48 @@ A third family, known as SparkLink after its chip maker's platform. Two AJAZZ ke
 
 The commands are one digit apart: `01 02` asks who the keyboard is, and `02 01` with zeros behind it erases everything. In group `02` a zero can mean "read" (`02 03 00`) or "do it" (`02 06 00` starts a calibration). So the guard compares the whole packet with the list of questions, and a test tries all 65,536 pairs of the first two bytes. Never sent, whatever follows: `02 01` (factory reset), `02 02`, `02 05`–`02 07`, `02 09`, `02 0C`, `02 0F`–`02 12`, `03 02`, `03 03` (asked in a row, a keyboard fell off USB, K0), `04 02`, `04 03`, `05 05` (live colours: the last ones stay, K0), `05 06`, `06 02`, all of `08` (firmware) and every group from `09` up.
 
+## Shinetek boards (USB `1A2C`)
+
+Some AJAZZ keyboards carry a chip from another maker, Shinetek (SEMICO), and speak none of the families above. Three of them are known here, by their exact product ID:
+
+| | AK820 MAX | AK108 V2 | AK820 |
+|---|---|---|---|
+| USB IDs on the cable | `1A2C:A036` | `1A2C:A143` | `1A2C:6E81` |
+| Command collection | `FF02` / `0002`, no report ID | the same | `FF01` / `0001`, report ID `07` |
+| Reports | 64 bytes in and out | the same | 63 bytes out, a feature report of 63 |
+| Keys | 82 | 108 | 81 |
+| Built-in effects | 16 | 20 | 19, one color of light |
+
+<Aside type="caution" title="Written from the maker's own tools">
+Nobody on this project has one of these keyboards. What follows comes from AJAZZ's web pages for each of them, its Windows program 1.0.4.6 (AK820 MAX) and the reports of their owners. The code is `kb_protocol::shinetek` and `kb_core::shinetek`; the app doesn't use it yet.
+</Aside>
+
+An `FF02` packet is `AA 55 CC 33`, a command, its data, and zeros up to 64 bytes. There is no checksum and no session, and only two commands are answered:
+
+| Command | Data | What it does |
+|---|---|---|
+| `0E` | none | Answers with the battery, the connection, the USB IDs, the firmware version and the running light. Some firmware leaves everything from byte 8 on empty. The keyboard also sends this report by itself, every few seconds and when its light is changed with its own keys (byte 19 is then 1). |
+| `12` | `F0`–`F5` | Answers with the colors of 18 LEDs as they are now. |
+| `07` | effect−1, brightness−1, speed−1, direction, color number | Sets an effect. `0E` reports the same five values in **another order**: effect, color, brightness, speed, direction. |
+| `07` | `AA 00 00 00 00` (AK820 MAX), `7F 04 02 00 07` (AK108 V2) | Opens the live mode. Only an effect is sure to end it. |
+| `F0`–`F5` | 54 bytes | One sixth of a live frame: 18 LEDs, three bytes each. |
+| `0B`, `F6`–`FB`, `0A` | table number; 54 bytes each; none | Stores a color for every key. On the AK820 MAX `07` with `17 04 03 00 07` goes first, as its Windows program does it. |
+| `04` | layer, key, new key | Changes one key. Its own key code gives it back its own function. |
+
+The AK108 V2's page sends its light packets twice, and so does Keymotion's code. The AK820 only gets `07 FF FF`, effect−1, brightness−1 and speed−1; its firmware version is read from feature report `07`.
+
+### Only what the maker's tool sends
+
+These rules are stricter than for the other families, because a mistake would happen on somebody else's keyboard:
+
+- **Whole packets are checked, not only commands.** A light passes the guard only if the maker's own menu can produce it. That makes the packets countable, and the tests count them: 3,730 on the AK820 MAX, 3,490 on the AK108 V2, 455 on the AK820. They are also compared, byte for byte, with lists taken from the maker's programs by somebody who never saw the code (`crates/kb-core/tests/golden`).
+- **The product ID decides.** Sister boards share the name, the collections and the frame, but not the command table: `14` sets the clock on one and the dot-matrix picture on another. Nothing is sent to a product that isn't in the table above, or to a keyboard whose status names another one.
+- **Order matters.** `F6`, the number after the last live part, would write memory, so a live frame ends at `F5`, needs an open live mode, and stored colors pass only from the first part to the last.
+- **A keyboard that doesn't answer gets nothing.** Every write needs an answered status request from the last 0.7 seconds (2 seconds between live frames). The one exception is the light that closes the live mode.
+- **What is opened gets closed.** The live mode can only be opened together with the light to go back to. That light is sent at the end, after any error, and, from a note on disk, by the next connection after a crash or a pulled cable. If somebody picks another light on the keyboard meanwhile, theirs stays. A table of colors that wasn't finished is closed the same way.
+
+Never sent: `00`–`02` (macros; a packet without its command byte is a macro write), `05` (light off on one page; no keyboard was seen to take it), `08` (factory reset, Bluetooth pairings included), `0F` (forgets every key assignment), `09`, `0C`, `0D`, `10`, `13`, `14`, the screen commands, the AK820's key tables and its reset `F0 AA`, and anything of the updater's.
+
 ## Credits
 
 Keymotion's protocol code is its own. These community projects documented these keyboard families first and showed where to look. The "04 xx" facts on this page were then measured on our keyboard, except where a reason comes from a related keyboard; the "AA" facts come from these projects, from AJAZZ's own tools, from what owners of 769 keyboards shared and from reading the code of AJAZZ's official firmware 769 image, and wait for the beta's tests. Thank you.
