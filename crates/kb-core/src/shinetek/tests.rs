@@ -11,6 +11,12 @@ fn connect(sim: &Sim) -> Keyboard {
     sim.open()
 }
 
+/// Whether its live mode is open, and the light behind it.
+fn live_and_light(sim: &Sim) -> (bool, Light) {
+    let s = sim.state();
+    (s.live, s.light)
+}
+
 /// A folder of its own for the notes of one keyboard, gone with it.
 struct Notes(std::path::PathBuf);
 
@@ -272,7 +278,7 @@ fn a_frame_shows_until_the_live_mode_is_closed() {
         assert!(sim.state().live);
         kb.close_live().unwrap();
         assert!(!kb.is_live());
-        assert_eq!((sim.state().live, sim.state().light), (false, blue()));
+        assert_eq!(live_and_light(&sim), (false, blue()));
         assert_eq!((kb.shown(), notes.left()), (Some(Shown::Effect(blue())), None));
         // Closed once.
         let sent = sim.state().packets.len();
@@ -312,7 +318,7 @@ fn whatever_goes_wrong_the_light_comes_back() {
             };
             assert!(expected(&error), "{name}: {error}");
             assert!(shown <= 40, "{name}: {shown} frames, two seconds' worth");
-            assert_eq!((kb.is_live(), sim.state().live, sim.state().light), (false, false, blue()), "{name}");
+            assert_eq!((kb.is_live(), live_and_light(&sim)), (false, (false, blue())), "{name}");
             assert_eq!(notes.left(), None, "{name}");
             // No frame goes after it.
             let frames = sim.state().frames;
@@ -330,7 +336,7 @@ fn a_dropped_keyboard_leaves_its_light_behind() {
         kb.open_live(blue()).unwrap();
         kb.frame(&[(15, [200, 0, 0])]).unwrap();
         drop(kb);
-        assert_eq!((sim.state().live, sim.state().light), (false, blue()));
+        assert_eq!(live_and_light(&sim), (false, blue()));
         assert_eq!(notes.left(), None);
     }
 }
@@ -368,7 +374,7 @@ fn a_live_mode_left_open_is_closed_by_the_next_connection() {
             kb.status().unwrap();
             kb.set_light(blue()).unwrap();
             assert_eq!((kb.left_open(), notes.left()), (None, None));
-            assert_eq!((sim.state().live, sim.state().light), (false, blue()));
+            assert_eq!(live_and_light(&sim), (false, blue()));
             kb.assign_key(0x4E, 0x48).unwrap();
         }
     }
