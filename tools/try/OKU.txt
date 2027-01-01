@@ -21,7 +21,9 @@ verisi ayrı bir klasördedir.
       Num -  Kayıtlı metnimi yaz: ğüşİ Привет 你好 🙂
     Klavyeye kaydet'e basın.
 
- 4. Ekran tuşları sırayla sorar. Her birine bir kez basın.
+ 4. Ekran tuşları sırayla sorar. Her birine bir kez basın. Açılan pencere
+    denemenin üstünü kapatırsa önce "Keymotion (deneme)" penceresine
+    dönün; metin tuşunda imleç oradaki kutuda olmalı.
     Görmeniz gereken: Not Defteri ÖNE gelerek açılır; site açılır; metin
     kutuya yazılır. Her seferinde "Çalışıyor" yazar.
     Olmazsa: "Bastım, bir şey olmadı", sonra "Kısayol olarak dene".
