@@ -17,6 +17,7 @@ export const EVENT_NAMES = [
   "update", // a new version: found, installed or why not, and the "Updates" setting, each once a day
   "notice", // a Windows notification: shown, put away quietly or clicked, by what it was about; or turned off
   "run", // how the app ran: its window open, in the notification area, started with Windows; each once a day
+  "read-only", // a keyboard is only read: which part of its answers looked unexpected, never what it held
   "unsupported", // an unknown keyboard's VID:PID
   "write", // a write's outcome: screen upload done / cut / recovered, refused, budget
   "conflict", // the kind of conflicting program, from a fixed list
@@ -66,12 +67,16 @@ export const NOTICES: readonly string[] = [
 /** The `run` event's values: the window was open, the app ran in the
  *  notification area, Windows started it at sign-in. */
 export const RUNS = ["window", "tray", "sign-in"] as const;
+/** The `read-only` event's values: who the keyboard says it is, its keys, its
+ *  macros, its light, or a part that is missing or cut short. */
+export const PARTS = ["identity", "keys", "macros", "light", "length"] as const;
 /** Events whose value comes only from a fixed list. */
 const VALUES: ReadonlyMap<string, readonly string[]> = new Map([
   ["connection", CONNECTIONS],
   ["update", UPDATES],
   ["notice", NOTICES],
   ["run", RUNS],
+  ["read-only", PARTS],
 ]);
 export const CHANNELS = ["github", "store", "dev"] as const;
 export const REPORT_KINDS = ["problem", "unsupported", "firmware", "crash", "guide", "translation"] as const;

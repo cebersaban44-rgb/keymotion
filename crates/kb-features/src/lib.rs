@@ -232,7 +232,8 @@ pub enum Reason {
     Conflict,
     /// Paused by Keymotion's signed notice list.
     Paused,
-    /// An error in the app.
+    /// An error in the app, or a keyboard it only reads because an answer
+    /// didn't look as expected.
     Error,
 }
 

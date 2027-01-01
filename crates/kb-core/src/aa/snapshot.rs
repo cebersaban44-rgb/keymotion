@@ -369,7 +369,30 @@ pub enum Reason {
     },
 }
 
+/// The parts of a keyboard's answers a [`Reason`] is about.
+pub const PARTS: [&str; 5] = ["identity", "keys", "macros", "light", "length"];
+
 impl Reason {
+    /// Which of [`PARTS`] it is about: all that usage data says of it.
+    pub fn part(&self) -> &'static str {
+        match self {
+            Self::Length { .. } => "length",
+            Self::Format { .. }
+            | Self::DeviceRecord
+            | Self::VendorId { .. }
+            | Self::ProductId { .. }
+            | Self::Version { .. }
+            | Self::FirmwareStatus { .. } => "identity",
+            Self::UnknownPage { .. } => "keys",
+            Self::EffectMode { .. }
+            | Self::EffectLevels { .. }
+            | Self::EffectDirection { .. }
+            | Self::RememberedColorMode { .. }
+            | Self::RememberedMode { .. } => "light",
+            Self::MacroBlock { .. } | Self::StrayBlock { .. } => "macros",
+        }
+    }
+
     /// The kind, for grouping (`"unknown-page"`, `"macro-block"` …).
     pub fn kind(&self) -> &'static str {
         match self {
