@@ -503,9 +503,35 @@ mod saves {
         assert!(refusal(d.write_macros_from(&far, None)).contains("16 macros"));
         let click = vec![vec![MacroStep::new(StepKind::MouseDown, 1, 20), MacroStep::new(StepKind::MouseUp, 1, 20)]];
         refusal(d.write_macros_from(&click, None));
+        // Every key that goes down comes up again.
+        let down = vec![press(9, 30), vec![MacroStep::new(StepKind::KeyDown, 4, 20)]];
+        assert!(d.write_macros_from(&down, None).unwrap_err().to_string().contains("ends with a key held down"));
         // The same again: nothing to write.
         d.write_macros_from(&slots, None).unwrap();
         assert_eq!(writes(&sim), n);
+
+        // Taken out while a key plays it, and another one in its place.
+        d.apply_keymap_from(
+            Layer::Base,
+            &LayerMap::from([(Q, KeyAction::Macro { slot: 0, play: MacroPlay::Once })]),
+            None,
+        )
+        .unwrap();
+        d.write_macros_from(&[], None).unwrap();
+        assert_eq!(d.contents().unwrap().macros[0], MacroContents::Empty);
+        d.write_macros_from(&[press(5, 30)], None).unwrap();
+        assert_eq!(d.contents().unwrap().macros[0], MacroContents::Steps(press(5, 30)));
+    }
+
+    #[test]
+    fn slots_nothing_was_ever_written_to_are_empty() {
+        let (sim, dir) = (Sim::ak980_max(), TempDir::new("spark-erased"));
+        sim.state().profile_mut().macros.iter_mut().for_each(|m| m.head = [0xFF; 6]);
+        let mut d = driver(&sim, Some(&dir.0));
+        assert!(d.contents().unwrap().macros.iter().all(|m| *m == MacroContents::Empty));
+        let steps = [StepKind::KeyDown, StepKind::KeyUp].map(|k| MacroStep::new(k, 4, 20)).to_vec();
+        d.write_macros_from(&[steps.clone()], None).unwrap();
+        assert_eq!(d.contents().unwrap().macros[0], MacroContents::Steps(steps));
     }
 
     #[test]

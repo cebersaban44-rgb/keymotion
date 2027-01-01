@@ -52,6 +52,19 @@ impl NewMacro {
     }
 }
 
+/// What a new macro takes the place of.
+#[derive(Debug, Clone, Copy)]
+pub enum Over<'a> {
+    /// Nothing: the slot has to be empty, and no key may play it.
+    Nothing,
+    /// The same, and keys may play it: their owner gave it to them, in the
+    /// app that writes the macro now.
+    Played,
+    /// This macro, as it was read, which the caller answers for. Keys may
+    /// play it: pressed in this moment, one plays a part of it.
+    Macro(&'a MacroRecord),
+}
+
 /// A slot for a macro that gets in nobody's way: empty, and no key of the
 /// backup plays it. From the end, as people and AJAZZ's program start at the
 /// front.
@@ -100,30 +113,29 @@ fn taken(write: &Write, replied: Replied) -> Result<()> {
 }
 
 impl Spark {
-    /// Put `new` into `slot`: one that is empty and that no key plays, or
-    /// over the macro `over`, as it was read, which the caller answers for.
-    /// Keys may play that one: pressed in this moment, one plays a part of
-    /// it. An error if the steps don't fit beside the other macros', if a key
-    /// stays down at the end, and if what is replaced couldn't be put back.
-    /// **Writes the keyboard's memory.**
-    pub fn set_macro(
-        &mut self,
-        backup: &SparkSnapshot,
-        slot: u8,
-        over: Option<&MacroRecord>,
-        new: &NewMacro,
-    ) -> Result<()> {
+    /// Put `new` into `slot`, which holds `over` and nothing else. An error
+    /// if the steps don't fit beside the other macros', if a key stays down
+    /// at the end, and if what is replaced couldn't be put back. **Writes the
+    /// keyboard's memory.**
+    pub fn set_macro(&mut self, backup: &SparkSnapshot, slot: u8, over: Over<'_>, new: &NewMacro) -> Result<()> {
         let tie = self.tied(backup)?;
         let head = new.head()?;
         if new.holds_a_key() {
             return Err(CodecError::Invalid("a macro that ends with a key held down").into());
         }
         let now = self.macros_now(tie)?;
-        only_holds(&now, slot, over)?;
-        if let Some(held) = over {
-            self.goes_back(held)?;
-        } else if let Some(cell) = self.played_by(tie, slot)? {
-            return Err(SparkError::MacroPlayed { slot, cell });
+        match over {
+            Over::Macro(held) => {
+                only_holds(&now, slot, Some(held))?;
+                self.goes_back(held)?;
+            }
+            Over::Played => only_holds(&now, slot, None)?,
+            Over::Nothing => {
+                only_holds(&now, slot, None)?;
+                if let Some(cell) = self.played_by(tie, slot)? {
+                    return Err(SparkError::MacroPlayed { slot, cell });
+                }
+            }
         }
         self.change_macro(tie, slot, head, &new.steps, &[], &now)
     }

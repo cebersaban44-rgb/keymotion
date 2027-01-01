@@ -18,13 +18,13 @@ use crate::aa::{macro_elsewhere, AaContents, LayerContents, MacroContents, ERR_K
 use crate::dto::{OwnColors, OwnEffect};
 use kb_core::keymap::LayerMap;
 use kb_core::spark::snapshot::{self, MacroRecord};
-use kb_core::spark::{Light, NewMacro};
+use kb_core::spark::{Light, NewMacro, Over};
 use kb_protocol::sonix::keymap::{KeyAction, Layer, MacroPlay};
 use kb_protocol::sonix::macros::MacroStep;
 use kb_protocol::sonix::{EffectSettings, MAX_LEVEL};
 use kb_protocol::spark::keymap::{Binding, Code};
 use kb_protocol::spark::light::{Base, Effect, Palette, MAX_LEVEL as FULL, SWATCHES};
-use kb_protocol::spark::macros::{MacroStep as OwnStep, Play};
+use kb_protocol::spark::macros::{MacroHead, MacroStep as OwnStep, Play};
 use kb_protocol::spark::System;
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
@@ -73,11 +73,11 @@ fn play_out(play: MacroPlay) -> Option<(Play, u16)> {
     }
 }
 
-/// A slot in the app's words. An erased one, a mouse button and a step the
-/// app doesn't build make it one that is kept as it is.
+/// A slot in the app's words. A mouse button and a step the app doesn't build
+/// make it one that is kept as it is.
 fn macro_in(record: Option<&MacroRecord>) -> MacroContents {
     let Some(m) = record else { return MacroContents::Empty };
-    if m.head().is_some_and(|h| h.steps == 0 && h.parts().is_ok()) {
+    if m.head().is_some_and(MacroHead::is_empty) {
         return MacroContents::Empty;
     }
     let steps = snapshot::steps(m);
@@ -235,7 +235,9 @@ impl SparkDriver {
         if !codes.is_empty() || !plays.is_empty() {
             self.save(move |kb, backup| {
                 for (slot, (play, times)) in plays {
-                    kb.set_macro_play(backup, slot, play, times)?;
+                    if let Some(held) = backup.macros.iter().find(|m| m.slot == slot) {
+                        kb.set_macro_play(backup, held, play, times)?;
+                    }
                 }
                 kb.set_keys(backup, &codes)
             })?;
@@ -280,7 +282,7 @@ impl SparkDriver {
         }
         // Only macros that are there and play another way now.
         out.plays.retain(|slot, how| {
-            let now = s.macros.iter().find(|m| m.slot == *slot);
+            let now = s.macros.iter().find(|m| m.slot == *slot && macro_in(Some(m)) != MacroContents::Empty);
             now.is_some_and(|m| play_in(m).and_then(play_out).as_ref() != Some(how))
         });
         Ok(out)
@@ -302,24 +304,27 @@ impl SparkDriver {
             let record = s.macros.iter().find(|m| m.slot == slot);
             match (wanted, macro_in(record)) {
                 (None, MacroContents::Empty | MacroContents::Fixed(_)) => {}
-                (None, MacroContents::Steps(_)) => clear.push(slot),
+                (None, MacroContents::Steps(_)) => clear.extend(record.cloned()),
                 (Some(_), MacroContents::Fixed(_)) => return Err(refused(macro_elsewhere(slot.into()))),
                 (Some(w), MacroContents::Steps(h)) if *w == h => {}
                 (Some(w), _) => {
                     let steps = w.iter().map(OwnStep::from_step).collect::<Result<Vec<_>, _>>().map_err(refused)?;
                     let (play, times) = record.and_then(play_in).and_then(play_out).unwrap_or((Play::Times(0), 1));
-                    write.push((slot, NewMacro { steps, play, times }));
+                    let held = record.filter(|_| macro_in(record) != MacroContents::Empty).cloned();
+                    write.push((slot, held, NewMacro { steps, play, times }));
                 }
             }
         }
         if !clear.is_empty() || !write.is_empty() {
             self.save(move |kb, backup| {
                 // First what makes room.
-                for slot in clear {
-                    kb.clear_macro(backup, slot)?;
+                for held in &clear {
+                    kb.clear_macro(backup, held)?;
                 }
-                for (slot, new) in &write {
-                    kb.set_macro(backup, *slot, new)?;
+                for (slot, held, new) in &write {
+                    // The page shows which keys play it.
+                    let over = held.as_ref().map_or(Over::Played, Over::Macro);
+                    kb.set_macro(backup, *slot, over, new)?;
                 }
                 Ok(())
             })?;

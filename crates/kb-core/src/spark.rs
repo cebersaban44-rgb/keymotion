@@ -43,7 +43,7 @@ pub use kb_protocol::spark::info::{DeviceInfo, Features, Kind, Version};
 pub use kb_protocol::spark::Read;
 pub use keys::Kept;
 pub use lights::{Light, Proof};
-pub use macros::NewMacro;
+pub use macros::{NewMacro, Over};
 pub use restore::Restored;
 pub use snapshot::{check, check_drawing, magnetic_changes, KeyRecord, Reason, SparkSnapshot};
 
