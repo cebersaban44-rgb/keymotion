@@ -786,6 +786,7 @@ function Way({ p, way }: { p: KindProgress; way: KindWay }) {
   useEffect(() => {
     if (pressed === 0) setCame(null);
   }, [pressed]);
+  const escStays = useKindGuide((s) => s.answer?.escStays === true);
   const typed = way === "keymap" || way === "macros";
   const reads = p.manner === "reads";
   const all = allPressed(p, way, pressed);
@@ -864,7 +865,7 @@ function Way({ p, way }: { p: KindProgress; way: KindWay }) {
       {way === "effect" && turns.yellow && <Hint data="yellow">{t("kg.effect.yellow")}</Hint>}
       {all && way === "effect" && reads && <Ok data="read-back">{t("kg.effect.readBack")}</Ok>}
       {all && way === "live" && <Ok data="live">{t("kg.live.done")}</Ok>}
-      {all && way === "perKey" && <Ok data="paint">{t("kg.paint.done")}</Ok>}
+      {all && way === "perKey" && (escStays ? <Hint data="esc-stays">{t("kg.paint.escStays")}</Hint> : <Ok data="paint">{t("kg.paint.done")}</Ok>)}
       {/* What the key did was to arrive here; without that there is nothing to
           have worked. */}
       {all && typed && came !== "new" && (

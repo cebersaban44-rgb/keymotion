@@ -2809,6 +2809,7 @@ export const tr: Messages = {
   "kg.paint.back": "Işığımı geri getir",
   "kg.paint.back.reads": "Esc'nin ışığını geri getir",
   "kg.paint.done": "Işığınız geri gönderildi.",
+  "kg.paint.escStays": "Esc turuncu kaldı: bu arada başka bir programda başka tuşlara da renk verilmiş; Esc'nin rengi kaldırılırsa onlar da kaybolurdu. Hepsini Işıklar sayfasından kaldırabilirsiniz.",
   "kg.paint.ask": "Yalnız Esc mi yandı?",
   "kg.paint.ask.reads": "Yalnız Esc mi turuncu oldu?",
   "kg.paint.painted": "Gönderilmedi. Klavyede boyalı tuşlar varsa üzerlerine yazmamak için bu adım yapılmaz; “Atla”yı seçin.",

@@ -2760,6 +2760,7 @@ export const zhCN: Partial<Messages> = {
   "kg.paint.back": "恢复我的灯光",
   "kg.paint.back.reads": "恢复 Esc 的灯光",
   "kg.paint.done": "你的灯光已发回键盘。",
+  "kg.paint.escStays": "Esc 保持橙色：期间你在其他程序中给别的按键设置了颜色，去掉 Esc 的颜色会让它们一起丢失。你可以在“灯光”页面删除所有按键的颜色。",
   "kg.paint.ask": "是否只有 Esc 亮了？",
   "kg.paint.ask.reads": "是否只有 Esc 变成了橙色？",
   "kg.paint.painted": "没有发送。如果键盘上有已上色的按键，为避免覆盖它们，这一步不会执行；请选择“跳过”。",

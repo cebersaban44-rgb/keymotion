@@ -2819,6 +2819,7 @@ export const en = {
   "kg.paint.back": "Bring my light back",
   "kg.paint.back.reads": "Give Esc its light back",
   "kg.paint.done": "Your light was sent back.",
+  "kg.paint.escStays": "Esc stays orange: other keys were given colors in another program meanwhile, and those would be lost with it. You can remove all of them on the Lighting page.",
   "kg.paint.ask": "Was Esc the only key lit?",
   "kg.paint.ask.reads": "Did only Esc turn orange?",
   "kg.paint.painted": "It wasn't sent. If the keyboard has painted keys, this step isn't done, so that they aren't overwritten; choose “Skip”.",

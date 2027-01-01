@@ -410,6 +410,14 @@ export const KIND_GUIDE_CARE = [
       await g.see("[data-kind-noted]", "the light asked about, not sent");
       h.check((await k.sent()).every((a) => a === "ask" || a === "stop"), "nothing is sent before it is confirmed");
 
+      // Other keys were painted meanwhile: Esc stays as the guide left it.
+      await load(h, "v2", "perKey", "&esc");
+      await reopen(h, g);
+      await g.shows("perKey");
+      await g.button(0);
+      await g.button(1);
+      await g.see('[data-kind-hint="esc-stays"]', "why Esc is still orange");
+
       // What couldn't go back yet is said on the Connection page.
       await load(h, "max", "effect", "&waits");
       await h.click('[data-nav="connection"]');
