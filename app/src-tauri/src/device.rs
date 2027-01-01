@@ -3453,8 +3453,8 @@ impl Actor {
         if self.command.as_ref().is_some_and(|c| Some(&c.path) != self.command_path.as_ref()) {
             self.command = None;
         }
-        // Off the cable (a power cut is what helps one that took nothing),
-        // or on another path: a new start.
+        // Off the cable (what helps one that took nothing), or on another
+        // path: a new start.
         if self.channel_failed.as_ref().is_some_and(|f| Some(&f.path) != self.command_path.as_ref()) {
             self.channel_failed = None;
         }

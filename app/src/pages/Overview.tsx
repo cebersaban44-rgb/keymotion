@@ -180,7 +180,8 @@ export function Overview({ kb }: { kb: KeyboardInfo }) {
   // Sold without lights: the line under the drawing says so, and the rows
   // about its light have nothing to offer.
   const unlit = lacks(kb, "gauges") && !isFamily(kb.modelId);
-  const mirror = useMirror(live, kb.facts.redReadBackIsOpen);
+  // One that doesn't answer isn't asked, and its last colors are not drawn.
+  const mirror = useMirror(live && !kb.stalled, kb.facts.redReadBackIsOpen);
   const now = useNow();
   const showNow = useNowPanel((s) => s.show);
   const pressed = usePressedKeys(kb.geometry ?? null);
@@ -289,7 +290,7 @@ export function Overview({ kb }: { kb: KeyboardInfo }) {
             <span className="flex items-center gap-2" data-overview-live={live ? (onPress ? "on-press" : lightsOff ? "off" : "on") : "unavailable"}>
               <span className={`h-[7px] w-[7px] rounded-full ${live && mirror ? "bg-ok" : "bg-ink-3"}`} aria-hidden />
               {unlit ? t("lack.lights.title") : kb.stalled ? t("overview.kb.stalled") : !live ? t("overview.kb.usbOnly") : now && (now.main || now.over.length > 0) ? t("now.live", { name: now.said.name }) : onPress ? t("overview.kb.onPress") : lightsOff ? t("overview.kb.off") : t("overview.kb.live")}
-              {live && now && (
+              {live && !kb.stalled && now && (
                 <button type="button" className="link" onClick={showNow} data-now-open data-overview-why>
                   {t("now.why")}
                 </button>

@@ -711,7 +711,7 @@ export const SCENARIOS = [
       await h.until(find, "the keyboard on its cable", 40000);
       const tap = tapper(h);
       const save = async () => {
-        await tap('[data-effect][aria-pressed="false"]');
+        await tap('[data-effect="1"]');
         await h.until(`document.querySelector("[data-action-save]")?.disabled === false`, "a change to save");
         await tap("[data-action-save]");
       };
