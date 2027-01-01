@@ -45,6 +45,57 @@ fn a_mouse_or_a_bootloader_is_asked_nothing_more() {
     assert_eq!(heads(&boot), [[1, 1], [1, 2]]);
 }
 
+/// What a device that is not taken said is the thing to look at: whole, and
+/// without its serial number.
+#[test]
+fn a_device_that_is_not_taken_still_says_what_it_answered() {
+    let long = Duration::from_secs(10);
+    for (kind, bootloader) in [(2, false), (1, true)] {
+        let sim = Sim::ak820_v2();
+        {
+            let mut s = sim.state();
+            (s.kind, s.bootloader) = (kind, bootloader);
+        }
+        let Err(unmet) = sim.open_to_ask(long) else { panic!("taken") };
+        assert!(matches!(unmet.why, SparkError::Stopped(_)));
+        let heads: Vec<&[u8]> = unmet.replies.iter().map(|r| &r[..3]).collect();
+        assert_eq!(heads, [[1, 1, 1], [1, 2, kind]]);
+        assert!(unmet.replies.iter().all(|r| r.len() == 64));
+        assert_eq!(unmet.replies[1][frame::SERIAL], [0; 12], "its serial number");
+        assert!(unmet.strays.is_empty());
+    }
+    // Something else answers: what it is about, and no more of it.
+    let sim = Sim::ak820_v2();
+    {
+        let mut s = sim.state();
+        s.faults.mute_from = Some(1);
+        s.faults.before = vec![(1, vec![0x0B, 1, 2, 3, 4, 5]), (2, vec![2, 3, 3, 1, 5, b'O', b'y', b'u', b'n'])];
+    }
+    let Err(unmet) = sim.open_to_ask(long) else { panic!("taken") };
+    assert!(matches!(unmet.why, SparkError::Timeout(_)) && unmet.replies.is_empty());
+    assert_eq!(unmet.strays, [[0x0B, 1, 2, 3], [2, 3, 3, 1]]);
+}
+
+#[test]
+fn a_slow_keyboard_is_asked_no_longer_than_the_limit() {
+    let sim = Sim::ak820_v2();
+    {
+        let mut s = sim.state();
+        s.wait = Duration::from_secs(1);
+        s.faults.slow = Duration::from_millis(30);
+    }
+    let start = Instant::now();
+    let why = match sim.open_to_ask(Duration::from_millis(300)) {
+        Ok(mut kb) => kb.read_board().unwrap_err(),
+        Err(unmet) => unmet.why,
+    };
+    assert!(matches!(why, SparkError::TooSlow), "{why}");
+    assert!(start.elapsed() >= Duration::from_millis(300) && sim.state().requests.len() < 25);
+    // Without a limit it is only slow.
+    sim.state().faults.slow = Duration::from_millis(1);
+    opened(&sim).read_board().unwrap();
+}
+
 #[test]
 fn a_silent_device_is_asked_three_times_and_nothing_else() {
     let sim = Sim::ak980_max();

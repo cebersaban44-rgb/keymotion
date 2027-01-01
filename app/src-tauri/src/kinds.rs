@@ -10,7 +10,13 @@
 //! name, a macro or what its owner set on a key: those are not asked for.
 
 use kb_core::shinetek::{Keyboard, Status};
-use kb_core::spark::{Spark, SparkError};
+use kb_core::spark::{Spark, SparkError, Unmet};
+use std::time::Duration;
+
+/// The longest a SparkLink keyboard is asked: one that answers each of the 25
+/// questions only at the third try would take over a minute, and whoever
+/// pressed the button waits 20 seconds (`DeviceHandle::call`).
+pub const SPARK_ASKING: Duration = Duration::from_secs(10);
 
 /// Ask a Shinetek keyboard for its status (`0E`) and, when it answered as
 /// the keyboard it is listed as and on the cable, for the colours its keys
@@ -45,12 +51,19 @@ fn status_words(s: &Status) -> String {
 /// Ask a SparkLink keyboard what it is and for its drawing, its factory keys
 /// and its light ([`Spark::read_board`]: 25 questions with those `opened` has
 /// asked). A mouse or a keyboard in its bootloader is asked nothing after
-/// `01 02`. `Err`: the channel was not opened, and nothing was sent.
-pub fn ask_spark(opened: Result<Spark, SparkError>) -> Result<String, String> {
+/// `01 02`, and what it said by then is told all the same. `opened` is from
+/// `open_to_ask` with [`SPARK_ASKING`]. `Err`: the channel was not opened, and
+/// nothing was sent.
+pub fn ask_spark(opened: Result<Spark, Unmet>) -> Result<String, String> {
     let mut k = match opened {
         Ok(k) => k,
-        Err(e @ SparkError::Channel(_)) => return Err(e.to_string()),
-        Err(e) => return Ok(format!("not asked further: {e}")),
+        Err(Unmet { why: why @ SparkError::Channel(_), .. }) => return Err(why.to_string()),
+        Err(Unmet { why, replies, strays }) => {
+            let mut text = format!("not asked further: {why}");
+            add_reports(&mut text, &replies);
+            add_strays(&mut text, &strays);
+            return Ok(text);
+        }
     };
     let (info, features) = (k.info().clone(), k.features());
     let mut text = format!(
@@ -82,7 +95,16 @@ pub fn ask_spark(opened: Result<Spark, SparkError>) -> Result<String, String> {
             w.foreign, w.notices, w.profile_changes
         ));
     }
+    add_strays(&mut text, k.strays());
     Ok(text)
+}
+
+/// How the first reports that were no answers began.
+fn add_strays(text: &mut String, strays: &[Vec<u8>]) {
+    if !strays.is_empty() {
+        text.push_str("  other reports began with:");
+        add_reports(text, strays);
+    }
 }
 
 /// The reports as they came, without the zeros at their end.
@@ -100,6 +122,10 @@ mod tests {
     use super::*;
     use kb_core::shinetek::sim::{Faults, Sim as Shinetek};
     use kb_core::spark::sim::Sim as SparkLink;
+
+    fn ask_sim(sim: &SparkLink) -> String {
+        ask_spark(sim.open_to_ask(SPARK_ASKING)).unwrap()
+    }
 
     #[test]
     fn a_shinetek_keyboard_is_asked_two_things_and_told_nothing() {
@@ -132,7 +158,7 @@ mod tests {
     #[test]
     fn a_sparklink_keyboard_tells_its_drawing_and_keeps_its_serial_number() {
         let sim = SparkLink::ak820_v2();
-        let text = ask_spark(sim.open()).unwrap();
+        let text = ask_sim(&sim);
         assert!(text.contains("magnetic true, knob true") && text.contains(" keys, 4 profiles"), "{text}");
         assert_eq!(text.lines().filter(|l| l.starts_with("  0")).count(), 25, "{text}");
         let hex = |s: &str| -> String { s.bytes().map(|b| format!("{b:02X}")).collect() };
@@ -158,17 +184,30 @@ mod tests {
                 let mut s = sim.state();
                 (s.kind, s.bootloader) = (kind, bootloader);
             }
-            let text = ask_spark(sim.open()).unwrap();
+            let text = ask_sim(&sim);
             assert!(text.starts_with("not asked further: "), "{text}");
             assert_eq!(sim.state().requests.len(), 2, "who are you, and no more");
+            // What it said is there, its serial number isn't.
+            assert!(text.contains("\n  0101") && text.contains(&format!("\n  0102{kind:02X}")), "{text}");
+            assert!(!text.contains("53455249414C"), "{text}");
         }
+        // One that answers something else altogether.
+        let sim = SparkLink::ak980_max();
+        {
+            let mut s = sim.state();
+            s.faults.mute_from = Some(1);
+            s.faults.before = vec![(1, vec![0x0B, 1, 2, 3, 4, 5])];
+        }
+        let text = ask_sim(&sim);
+        assert!(text.starts_with("not asked further: no answer to "), "{text}");
+        assert!(text.ends_with("  other reports began with:\n  0B010203\n"), "{text}");
     }
 
     #[test]
     fn a_drawing_that_makes_no_sense_is_in_the_text_as_it_came() {
         let sim = SparkLink::ak820_v2();
         sim.state().places.fill(0);
-        let text = ask_spark(sim.open()).unwrap();
+        let text = ask_sim(&sim);
         assert!(text.contains("; not all of it was read: "), "{text}");
         // The rows of the drawing are the last of them.
         let came: Vec<&str> = text.lines().filter(|l| l.starts_with("  0")).collect();
@@ -179,7 +218,7 @@ mod tests {
 
     #[test]
     fn a_channel_that_was_not_opened_says_so() {
-        let refused = ask_spark(Err(SparkError::Channel("not its command channel".into())));
+        let refused = ask_spark(Err(SparkError::Channel("not its command channel".into()).into()));
         assert!(refused.is_err_and(|e| e.contains("not its command channel")));
     }
 }
