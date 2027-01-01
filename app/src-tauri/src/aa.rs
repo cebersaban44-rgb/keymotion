@@ -1472,7 +1472,10 @@ fn app_mode(s: &AaSnapshot, app: Option<AaEffect>) -> Option<u8> {
 }
 
 /// The device information as the app shows it; `has_battery`: its battery
-/// level is one ([`AaDriver::has_battery`]). Only `1` is taken as
+/// level is one ([`AaDriver::has_battery`]). 0 is none: a keyboard that
+/// answers while its cable feeds it isn't at 0 %, and the AK980 V2 PRO of
+/// two owners says it all the same (over the receiver too, 0 is unknown:
+/// [`kb_protocol::receiver::battery_percent`]). Only `1` is taken as
 /// "charging": what the other charge values mean is not known. Firmware
 /// 769 has no "waiting for an update" field (protocol notes §F.7); on
 /// other firmware that byte closes the sanity gate, not shown here. The
@@ -1482,7 +1485,7 @@ fn app_mode(s: &AaSnapshot, app: Option<AaEffect>) -> Option<u8> {
 /// [`ReportedScreen`].
 pub fn device_report(i: &DeviceInfo, has_battery: bool) -> DeviceReport {
     DeviceReport {
-        battery: (has_battery && i.battery_level <= 100).then_some(i.battery_level),
+        battery: (has_battery && (1..=100).contains(&i.battery_level)).then_some(i.battery_level),
         charge: (has_battery && i.charge_status == 1).then_some(ChargeState::Charging),
         screen_max_frames: Some(kb_protocol::aa::screen::frame_limit(i) as u32),
         macro_bytes: Some(kb_protocol::aa::macros::edit_capacity(i) as u32),

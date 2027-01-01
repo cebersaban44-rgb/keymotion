@@ -738,6 +738,12 @@ fn the_device_information_reports_what_is_known() {
     assert_eq!(device_report(&DeviceInfo { tft_max_frames: 146, ..v2 }, true).screen_max_frames, Some(140));
     assert_eq!(device_report(&DeviceInfo { tft_max_frames: 30, ..v2 }, true).screen_max_frames, Some(30));
     assert_eq!(device_report(&DeviceInfo { battery_level: 0xFF, ..i }, true).battery, None);
+    // 0 on the cable is no level, as the AK980 V2 PRO says it; 1 is one.
+    assert_eq!(device_report(&DeviceInfo { battery_level: 0, ..i }, true).battery, None);
+    assert_eq!(device_report(&DeviceInfo { battery_level: 1, ..i }, true).battery, Some(1));
+    // Charging is said apart from the level.
+    let empty = device_report(&DeviceInfo { battery_level: 0, charge_status: 1, ..i }, true);
+    assert_eq!((empty.battery, empty.charge), (None, Some(ChargeState::Charging)));
     // Macro memory for the editor: firmware 769 one page (624), a keyboard
     // that does not vouch for its size 512.
     assert_eq!(device_report(&DeviceInfo { macro_space_size: 0x0C00, ..i }, true).macro_bytes, Some(624));
@@ -1371,6 +1377,23 @@ fn a_keyboard_without_the_factory_fn_layer_is_open_but_for_that_layer() {
     assert!(backup.is_of(Sim::he80_usb()));
     let r = d.restore(&backup.snapshot, None, None, Some(&file)).unwrap();
     assert_eq!((r.written.as_slice(), r.lacking.as_slice()), (&["base layer"][..], &[Section::FnLayer][..]));
+}
+
+/// The AK980 V2 PRO of two owners (firmware 0x0133) has a battery, and says
+/// 0 for its level on the cable.
+#[test]
+fn a_keyboard_that_gives_no_level_on_the_cable_shows_none() {
+    let sim = Sim::ak980_v2_pro();
+    sim.state().charge = 0;
+    let usb = Sim::v2_pro_usb();
+    let model = Sim::v2_pro_model();
+    let t = AaTarget { record_id: model.id.clone(), usb, data_dir: None };
+    let mut d = AaDriver::new(AaPort::new(sim.command()), model, t).unwrap();
+    d.connect(None);
+    for (level, shown) in [(0, None), (40, Some(40))] {
+        sim.state().battery = level;
+        assert_eq!(d.device_info().unwrap().battery, shown, "{level}");
+    }
 }
 
 /// Every keyboard of the family, listed or with a model file, against every
