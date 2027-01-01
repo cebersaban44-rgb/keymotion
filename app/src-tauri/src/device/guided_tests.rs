@@ -9,6 +9,7 @@ use crate::trial::StepAnswer;
 use kb_core::shinetek::sim::Sim;
 use kb_core::shinetek::Light;
 use kb_protocol::shinetek::cmd;
+use std::sync::atomic::Ordering;
 
 fn actor_with(board: SimBoard, dir: &TempDir) -> Actor {
     crate::trial::NO_PROOFS.set(true);
@@ -42,6 +43,18 @@ fn look(a: &mut Actor) {
         if a.driver_due().is_some_and(|due| Instant::now() >= due) {
             a.run_driver_due();
         }
+        if a.hear_due().is_some_and(|due| Instant::now() >= due) {
+            a.hear();
+        }
+    }
+}
+
+/// A minute in which nobody does anything.
+fn idle(a: &mut Actor, sim: &Sim) {
+    for _ in 0..12 {
+        sim.wait(Duration::from_secs(5));
+        std::thread::sleep(HEAR_EVERY);
+        look(a);
     }
 }
 
@@ -638,12 +651,14 @@ fn a_real_keyboard_is_sent_nothing_yet() {
         let (mut first, sim) = guided(name, &dir);
         step(&mut first, GuideAction::LightSteady);
         let Ports::Sim(board) = &first.ports else { unreachable!("simulated") };
+        assert!(board.opened.load(Ordering::SeqCst) > 0, "{name}: counted");
         let mut board = board.again();
         board.real = true;
         std::mem::forget(first.command.take());
         drop(first);
         let light = sim.state().light;
         let sent = sim.state().packets.len();
+        let opened = board.opened.clone();
         let mut a = actor_with(board, &dir);
         plug(&mut a, false);
         plug(&mut a, true);
@@ -688,12 +703,41 @@ fn a_real_keyboard_is_sent_nothing_yet() {
             a.send_mirror();
             look(&mut a);
         }
-        assert_eq!(save(&mut a, 201).unwrap_err(), WriteBlock::NoWriter.to_string(), "{name}");
+        // The pages, and a profile, which writes the same ways.
+        let no = WriteBlock::NoWriter.to_string();
+        assert_eq!(save(&mut a, 201).unwrap_err(), no, "{name}");
+        for by in [FeatureId::LightingPerKey, FeatureId::Profiles] {
+            let colors = vec![(15, [0, 200, 0])];
+            let r = call(&mut a, |reply| Request::ApplyPerKey { colors, brightness: 5, by, reply });
+            assert_eq!(r.unwrap_err(), no, "{name}: colours, {by:?}");
+            let r = call(&mut a, |reply| Request::ApplyEffect(effect(201), by, reply));
+            assert_eq!(r.unwrap_err(), no, "{name}: effect, {by:?}");
+            let entries = vec![(15, KeyAction::key(0x48))];
+            let r = call(&mut a, |reply| Request::ApplyKeymap {
+                layer: Layer::Base,
+                entries,
+                base: None,
+                check_keys: true,
+                by,
+                reply,
+            });
+            assert_eq!(r.unwrap_err(), no, "{name}: keys, {by:?}");
+            let r = call(&mut a, |reply| Request::ApplyMacros {
+                slots: Vec::new(),
+                base: None,
+                check_keys: true,
+                by,
+                reply,
+            });
+            assert_eq!(r.unwrap_err(), no, "{name}: macros, {by:?}");
+        }
         let key = a.trial_key().unwrap();
         call(&mut a, |reply| Request::GuideStop { key, reply }).unwrap();
         call(&mut a, Request::PutBack).unwrap();
         assert_eq!(sim.state().packets.len(), sent, "{name}");
         assert_eq!(sim.state().light, light, "{name}");
+        // Whatever the way: its command channel was never opened.
+        assert_eq!(opened.load(Ordering::SeqCst), 0, "{name}");
     }
 }
 
@@ -721,6 +765,65 @@ fn a_light_chosen_while_the_old_one_waits() {
         assert_eq!(sim.state().light, if tells { theirs } else { Light::FACTORY }, "{name}");
         assert!(sim.state().keys.is_empty() && a.driver_due().is_none(), "{name}");
     }
+}
+
+/// A light the app sent a while ago, the guide's blue or one saved since, is a
+/// choice like any other when its owner picks it on the keyboard: it is no
+/// echo any more, though nothing else was asked of the keyboard meanwhile.
+#[test]
+fn a_light_sent_before_can_be_chosen_later() {
+    let dir = TempDir::new("guided-long-ago");
+    let (mut a, sim) = guided("shinetek-ak820max", &dir);
+    step(&mut a, GuideAction::LightSteady);
+    let blue = sim.state().light;
+    step(&mut a, GuideAction::LightBack);
+    stop(&mut a);
+    worked(&mut a, &[UnlockStep::Effect, UnlockStep::Live]);
+    save(&mut a, 203).unwrap();
+    let saved = sim.state().light;
+    save(&mut a, 204).unwrap();
+    look(&mut a);
+    for theirs in [blue, saved] {
+        let sent = sim.state().packets.len();
+        idle(&mut a, &sim);
+        assert_eq!(sim.state().packets.len(), sent, "hearing sends nothing");
+        sim.state().press_light_keys(theirs);
+        // Nothing is heard until the music starts: its first frame waits for
+        // that.
+        a.handle(lit(LightLayer::Music));
+        for _ in 0..3 {
+            a.send_live();
+        }
+        assert!(sim.state().live);
+        a.handle(Request::SetLayer(LightLayer::Music, None));
+        a.end_live();
+        assert!(!sim.state().live);
+        assert_eq!(sim.state().light, theirs);
+    }
+}
+
+/// The guide waits for a light to be picked on the keyboard, and the app hears
+/// it in between two of the guide's questions: the guide is told all the same.
+#[test]
+fn a_light_heard_in_between_is_told_to_the_guide() {
+    let dir = TempDir::new("guided-in-between");
+    let (mut a, sim) = guided("shinetek-ak820max", &dir);
+    let theirs = Light { effect: 9, ..Light::FACTORY };
+    sim.state().press_light_keys(theirs);
+    std::thread::sleep(HEAR_EVERY);
+    look(&mut a);
+    let key = a.trial_key().unwrap();
+    let listen = |a: &mut Actor| {
+        let (tx, rx) = mpsc::channel();
+        a.handle(Request::GuideStep { key: key.clone(), action: GuideAction::Listen, reply: tx });
+        a.run_guide();
+        a.guide.hurry();
+        a.run_guide();
+        rx.try_recv().expect("answered").unwrap()
+    };
+    let light = listen(&mut a).light.expect("told");
+    assert_eq!(light.effect.mode, 209);
+    assert!(listen(&mut a).light.is_none(), "once");
 }
 
 /// A pause holds back only what was changed that way.
@@ -772,7 +875,7 @@ fn a_stream_that_is_over_asks_again_before_the_next() {
 /// Keys can be painted where no effect was tried: the light goes back on that
 /// step too, as often as its owner asks, and not before anything changed.
 #[test]
-fn the_light_goes_back_on_the_painting_step() {
+fn the_light_goes_back_on_the_painting_and_the_live_step() {
     let dir = TempDir::new("guided-paint-back");
     let (mut a, sim) = guided("shinetek-ak820max", &dir);
     show_step(&mut a, Some(UnlockStep::PerKey));
@@ -789,6 +892,18 @@ fn the_light_goes_back_on_the_painting_step() {
         assert!(!sim.state().painted);
         assert_eq!(sim.state().light, Light::FACTORY);
     }
+    // After the live keys it went back by itself: once more, until the guide
+    // is over.
+    step(&mut a, GuideAction::LiveShow);
+    for _ in 0..2 {
+        let sent = sim.state().sent(cmd::EFFECT);
+        assert_eq!(ask(&mut a, GuideAction::LightBack), GuideState::Done);
+        assert!(sim.state().sent(cmd::EFFECT) > sent);
+    }
+    stop(&mut a);
+    step(&mut a, GuideAction::Ask);
+    show_step(&mut a, Some(UnlockStep::Live));
+    assert_eq!(ask(&mut a, GuideAction::LightBack), GuideState::NotNow);
     // On the key step there is no light to put back.
     show_step(&mut a, Some(UnlockStep::Keymap));
     assert_eq!(ask(&mut a, GuideAction::LightBack), GuideState::NotNow);

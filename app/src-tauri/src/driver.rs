@@ -153,6 +153,8 @@ impl Error {
                 | StError::Invalid(_)
                 | StError::Channel(_)
                 | StError::LiveEnded
+                | StError::Chosen
+                | StError::Unclear
                 | StError::NoJournal(_) => None,
             },
             Self::Spark(e) => crate::spark::stops(e),
@@ -179,7 +181,7 @@ impl Error {
             Self::Ff13(e) => matches!(e, kb_core::sonix::DriverError::Refused { op: 0x20, .. }),
             Self::Aa(e) => matches!(e, AaError::UploadInterrupted { .. }),
             // Somebody picked a light on the keyboard: theirs stays.
-            Self::St(e) => matches!(e, StError::LiveEnded),
+            Self::St(e) => matches!(e, StError::LiveEnded | StError::Chosen | StError::Unclear),
             Self::Waits(_) | Self::NotNow => true,
             Self::AaScreen(_) | Self::Spark(_) | Self::Refused(_) => false,
         }
@@ -543,8 +545,17 @@ impl<C: FeaturePort> Driver<C> {
         }
     }
 
-    /// Hear what its owner chose on the keyboard while something waits to be
-    /// put back. Nothing is sent.
+    /// It says by itself when its light is changed on it, and wants to be
+    /// heard ([`Self::hear`]) now and then.
+    pub fn speaks(&self) -> bool {
+        match self {
+            Self::Ff13(_) | Self::Aa(_) | Self::Spark(_) => false,
+            Self::St(d) => d.speaks(),
+        }
+    }
+
+    /// Hear what its owner chose on the keyboard since the last time. Nothing
+    /// is sent.
     pub fn hear(&mut self) -> Result<()> {
         match self {
             Self::Ff13(_) | Self::Aa(_) | Self::Spark(_) => Ok(()),
