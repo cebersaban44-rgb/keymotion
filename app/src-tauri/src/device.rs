@@ -2162,7 +2162,7 @@ impl Actor {
                 self.write_by = Some(by);
                 self.write_step = Some(UnlockStep::PerKey);
                 let _write = self.flash.begin(FlashWrite::Settings);
-                let cal = self.calibration;
+                let cal = self.calibration_here();
                 let colors: Vec<(u8, Rgb)> = colors.into_iter().map(|(l, c)| (l, cal.apply(c))).collect();
                 let keys = colors.len();
                 let r = self.may_write().and_then(|()| self.with_command(|d| d.apply_per_key(colors, brightness)));

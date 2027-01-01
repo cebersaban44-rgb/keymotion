@@ -14,10 +14,10 @@
 //! one about a light area, a profile or a macro only if the keyboard said
 //! that it has that one.
 //!
-//! Writes have a door of their own, [`guard_write`]: five commands of
+//! Writes have a door of their own, [`guard_write`]: six commands of
 //! [`Write`] pass it, whole packets again. The lights' two only for an area
-//! and an effect this very keyboard said it has; a key's only on the base
-//! layer; a macro's two only for a slot it has; and none of them with one of
+//! and an effect this very keyboard said it has; the painted lamps only of
+//! its keys; a key's only on the base layer; a macro's two only for a slot it has; and none of them with one of
 //! the keyboard's own functions.
 
 use super::global::{self, Area, MacroSpace};
@@ -208,7 +208,7 @@ pub fn listed(wire: &[u8]) -> Result<Read, Blocked> {
     Read::parse(&wire[1..]).ok_or(Blocked::NotListed { group, command })
 }
 
-/// [`listed`] for a packet that changes something: which of the five writes
+/// [`listed`] for a packet that changes something: which of the six writes
 /// it is that may be sent.
 pub fn listed_write(wire: &[u8]) -> Result<Write, Blocked> {
     let (group, command) = packet(wire)?;
@@ -239,7 +239,8 @@ pub enum Told {
 
 /// Check one packet that changes something, exactly as it will be written,
 /// and say what it is: the effect (`05 02 area 00`) or its colours (`05 02
-/// area 01`), in an area the keyboard has; one key of the base layer (`03 04
+/// area 01`), in an area the keyboard has; the keys' own colours (`05 04
+/// 00`), any of them; one key of the base layer (`03 04
 /// 00`); a macro's head or steps (`07 02`, `07 04`) in a slot it has.
 ///
 /// The effect must be one it has, with values that can be chosen; the
@@ -273,6 +274,9 @@ pub fn guard_write(known: Known, wire: &[u8], told: &[Told]) -> Result<Write, Bl
             if !told.contains(&Told::Palette(*palette)) && palette.0.iter().any(|s| s.h != 0) {
                 return Err(Blocked::NotListed { group: wire[1], command: wire[2] });
             }
+        }
+        Write::Lamps { area, .. } => {
+            the(*area)?;
         }
         Write::MacroHead { slot, head } => {
             if *slot >= known.macro_slots() || head.steps > known.macro_steps() {
@@ -579,6 +583,8 @@ mod tests {
         // And zeros behind `03 04`: the first key of a row does nothing.
         let mut written: HashSet<_> = (0..AREAS).flat_map(|a| [(5, 2, a, 0), (5, 2, a, 1)]).collect();
         written.extend([(3, 4, 0, 0), (3, 4, 0, 1), (3, 4, 0, 2)]);
+        // Behind `05 04`: no key of this part has a colour of its own.
+        written.extend([(5, 4, 0, 0), (5, 4, 0, 1), (5, 4, 0, 2)]);
         // And an empty macro, and steps that do nothing (part 255 is none).
         written.extend((0..16).flat_map(|slot| [(7, 2, slot, 0), (7, 4, slot, 0), (7, 4, slot, 1), (7, 4, slot, 2)]));
         // A head's fourth byte 1 is a valid macro without steps.

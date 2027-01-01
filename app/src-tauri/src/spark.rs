@@ -503,13 +503,14 @@ mod kept {
     use kb_core::aa::UsbIdentity;
     use kb_core::spark::Proof;
     use serde::{Deserialize, Serialize};
-    use std::collections::BTreeMap;
+    use std::collections::{BTreeMap, BTreeSet};
     use std::io;
     use std::path::Path;
 
     const LOCKS: &str = "spark-locked.json";
     const PROOFS: &str = "spark-unproven.json";
     const GUIDE: &str = "spark-guide.json";
+    const PAINTED: &str = "spark-painted.json";
     const VERSION: u32 = 1;
 
     #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -530,6 +531,29 @@ mod kept {
     struct Proofs {
         #[serde(default)]
         keyboards: BTreeMap<String, Proof>,
+    }
+
+    /// The cells Keymotion painted, by keyboard and profile.
+    #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+    struct Paintings {
+        #[serde(default)]
+        profiles: BTreeMap<String, BTreeSet<u8>>,
+    }
+
+    /// The cells of `profile` that Keymotion painted itself.
+    pub fn painted_by_us(dir: &Path, usb: UsbIdentity, board: u32, profile: u8) -> BTreeSet<u8> {
+        let all: Option<Paintings> = crate::settings::load(dir, PAINTED, VERSION);
+        all.and_then(|mut a| a.profiles.remove(&format!("{}-p{profile}", key(usb, board)))).unwrap_or_default()
+    }
+
+    pub fn put_painted(dir: &Path, usb: UsbIdentity, board: u32, profile: u8, cells: &BTreeSet<u8>) -> io::Result<()> {
+        let mut all: Paintings = crate::settings::load(dir, PAINTED, VERSION).unwrap_or_default();
+        let at = format!("{}-p{profile}", key(usb, board));
+        let before = if cells.is_empty() { all.profiles.remove(&at) } else { all.profiles.insert(at, cells.clone()) };
+        if before.unwrap_or_default() == *cells {
+            return Ok(());
+        }
+        crate::settings::save(dir, PAINTED, VERSION, all)
     }
 
     fn key(usb: UsbIdentity, board: u32) -> String {
