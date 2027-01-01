@@ -7,9 +7,38 @@ use kb_devices::Protocol;
 use kb_protocol::shinetek::{cmd, FN_KEY, VID};
 use kb_transport::hid::{Bus, HidInterface};
 
-fn connect(sim: &Sim) -> Keyboard<sim::SimPort> {
-    let board = sim.state().board;
-    Keyboard::new(sim.port(), board)
+fn connect(sim: &Sim) -> Keyboard {
+    sim.open()
+}
+
+/// A folder of its own for the notes of one keyboard, gone with it.
+struct Notes(std::path::PathBuf);
+
+impl Notes {
+    fn new() -> Self {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static COUNT: AtomicUsize = AtomicUsize::new(0);
+        let n = COUNT.fetch_add(1, Ordering::Relaxed);
+        Self(std::env::temp_dir().join(format!("keymotion-shinetek-{}-{n}", std::process::id())))
+    }
+
+    fn journal(&self) -> Journal {
+        Journal::at(self.0.join("keyboard.json"))
+    }
+
+    fn open(&self, sim: &Sim) -> Keyboard {
+        sim.open_with(self.journal())
+    }
+
+    fn left(&self) -> Option<LeftOpen> {
+        self.journal().read()
+    }
+}
+
+impl Drop for Notes {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
 }
 
 fn both() -> [Sim; 2] {
@@ -100,7 +129,7 @@ fn a_silent_keyboard_is_never_written_to() {
         let mut kb = connect(&sim);
         assert!(matches!(kb.status(), Err(StError::NoAnswer)));
         assert!(matches!(kb.set_light(blue()), Err(StError::NoAnswer)));
-        assert!(matches!(kb.open_live(), Err(StError::NoAnswer)));
+        assert!(matches!(kb.open_live(blue()), Err(StError::NoAnswer)));
         assert!(matches!(kb.paint(&[]), Err(StError::NoAnswer)));
         assert!(matches!(kb.assign_key(0x4E, 0x48), Err(StError::NoAnswer)));
         assert!(matches!(kb.colors(), Err(StError::NoAnswer)));
@@ -202,20 +231,26 @@ fn the_running_light_is_learned_without_a_write() {
     sim.state().press_light_keys(blue());
     kb.assign_key(0x4E, 0x48).unwrap();
     assert_eq!(kb.shown(), Some(Shown::Effect(blue())));
-    // The AK108 V2 sends bytes whose meaning there nobody showed.
+    // The AK108 V2 sends such a report too, maybe: nobody showed what is in
+    // it, so nobody listens, and it changes nothing.
     let sim = Sim::ak108_v2();
     sim.state().press_light_keys(blue());
-    assert!(matches!(connect(&sim).listen(Duration::from_secs(1)), Ok(Some(Shown::Unknown(_)))));
+    let mut kb = connect(&sim);
+    assert!(matches!(kb.listen(Duration::from_secs(1)), Err(StError::Invalid(CodecError::Unsupported(_)))));
+    kb.status().unwrap();
+    assert_eq!(kb.shown(), None);
 }
 
 #[test]
-fn a_frame_shows_until_an_effect_is_set() {
+fn a_frame_shows_until_the_live_mode_is_closed() {
     for sim in both() {
+        let notes = Notes::new();
         // Not before the live mode is open.
-        assert!(matches!(connect(&sim).frame(&[]), Err(StError::Blocked(Blocked::Order(..)))));
-        let mut kb = connect(&sim);
-        kb.open_live().unwrap();
+        assert!(matches!(notes.open(&sim).frame(&[]), Err(StError::Blocked(Blocked::Order(..)))));
+        let mut kb = notes.open(&sim);
+        kb.open_live(blue()).unwrap();
         assert!(kb.is_live() && sim.state().live);
+        assert_eq!(notes.left(), Some(LeftOpen::Live(blue())), "noted down while it is open");
         let asked = sim.state().sent(cmd::STATUS);
         let began = kb.port.now();
         for i in 0..100u8 {
@@ -235,53 +270,165 @@ fn a_frame_shows_until_an_effect_is_set() {
         // It does not end by itself.
         sim.wait(Duration::from_secs(60));
         assert!(sim.state().live);
-        kb.set_light(blue()).unwrap();
+        kb.close_live().unwrap();
         assert!(!kb.is_live());
-        let s = sim.state();
-        assert_eq!((s.live, s.light), (false, blue()));
+        assert_eq!((sim.state().live, sim.state().light), (false, blue()));
+        assert_eq!((kb.shown(), notes.left()), (Some(Shown::Effect(blue())), None));
+        // Closed once.
+        let sent = sim.state().packets.len();
+        kb.close_live().unwrap();
+        drop(kb);
+        assert_eq!(sim.state().packets.len(), sent);
     }
 }
 
+/// Every way a stream can go wrong ends with the light on the keys again,
+/// where anything can still be sent.
+#[test]
+fn whatever_goes_wrong_the_light_comes_back() {
+    type Trouble = fn(&Sim);
+    let troubles: [(&str, Trouble, fn(&StError) -> bool); 4] = [
+        // Firmware that answers nothing while the live mode is open.
+        ("silent when live", |s| s.state().faults.silent_when_live = true, |e| matches!(e, StError::NoAnswer)),
+        ("silent", |s| s.state().faults.silent = true, |e| matches!(e, StError::NoAnswer)),
+        ("switch turned", |s| s.state().link = 1, |e| matches!(e, StError::NotOnCable(Link::Receiver))),
+        ("a LED it lacks", |_| {}, |e| matches!(e, StError::Invalid(CodecError::Led(200)))),
+    ];
+    for sim in [Sim::ak820_max, Sim::ak108_v2] {
+        for (name, trouble, expected) in troubles {
+            let (sim, notes) = (sim(), Notes::new());
+            let mut kb = notes.open(&sim);
+            kb.open_live(blue()).unwrap();
+            kb.frame(&[(15, [200, 0, 0])]).unwrap();
+            trouble(&sim);
+            let bad: &[(u8, Rgb)] = if name == "a LED it lacks" { &[(200, [1; 3])] } else { &[] };
+            let mut shown = 0;
+            let error = loop {
+                match kb.frame(bad) {
+                    Ok(()) => shown += 1,
+                    Err(e) => break e,
+                }
+            };
+            assert!(expected(&error), "{name}: {error}");
+            assert!(shown <= 40, "{name}: {shown} frames, two seconds' worth");
+            assert_eq!((kb.is_live(), sim.state().live, sim.state().light), (false, false, blue()), "{name}");
+            assert_eq!(notes.left(), None, "{name}");
+            // No frame goes after it.
+            let frames = sim.state().frames;
+            assert!(kb.frame(&[]).is_err());
+            assert_eq!(sim.state().frames, frames);
+        }
+    }
+}
+
+#[test]
+fn a_dropped_keyboard_leaves_its_light_behind() {
+    for sim in both() {
+        let notes = Notes::new();
+        let mut kb = notes.open(&sim);
+        kb.open_live(blue()).unwrap();
+        kb.frame(&[(15, [200, 0, 0])]).unwrap();
+        drop(kb);
+        assert_eq!((sim.state().live, sim.state().light), (false, blue()));
+        assert_eq!(notes.left(), None);
+    }
+}
+
+/// The app goes down, or the cable goes, in the middle of it: the next
+/// connection knows the light, and sends nothing but it.
 #[test]
 fn a_live_mode_left_open_is_closed_by_the_next_connection() {
     for sim in both() {
-        let mut kb = connect(&sim);
-        kb.open_live().unwrap();
-        kb.frame(&[(15, [200, 0, 0])]).unwrap();
-        // The app goes down here.
-        drop(kb);
-        sim.wait(Duration::from_secs(1));
-        let mut kb = connect(&sim);
-        assert!(!kb.is_live(), "a new connection doesn't know");
-        kb.set_light(blue()).unwrap();
-        assert!(!sim.state().live);
+        for cable in [false, true] {
+            let notes = Notes::new();
+            let mut kb = notes.open(&sim);
+            kb.open_live(blue()).unwrap();
+            kb.frame(&[(15, [200, 0, 0])]).unwrap();
+            if cable {
+                let next = sim.state().packets.len() + 3;
+                sim.state().faults.fail_write = Some(next);
+                assert!(kb.frame(&[]).unwrap_err().needs_reopen());
+                drop(kb);
+                sim.state().faults.fail_write = None;
+            } else {
+                // Nothing is run any more, `Drop` included.
+                std::mem::forget(kb);
+            }
+            assert!(sim.state().live);
+            let mut kb = notes.open(&sim);
+            assert_eq!(kb.left_open(), Some(LeftOpen::Live(blue())));
+            assert!(!kb.is_live());
+            let order = |r: Result<()>| assert!(matches!(r, Err(StError::Blocked(Blocked::Order(..)))), "{r:?}");
+            order(kb.assign_key(0x4E, 0x48));
+            order(kb.paint(&[]));
+            order(kb.open_live(Light::FACTORY));
+            order(kb.frame(&[]));
+            assert_eq!(notes.left(), Some(LeftOpen::Live(blue())), "the light is still known");
+            kb.status().unwrap();
+            kb.set_light(blue()).unwrap();
+            assert_eq!((kb.left_open(), notes.left()), (None, None));
+            assert_eq!((sim.state().live, sim.state().light), (false, blue()));
+            kb.assign_key(0x4E, 0x48).unwrap();
+        }
     }
 }
 
+/// Somebody presses Fn and picks a light while frames run: theirs stays.
 #[test]
-fn a_keyboard_that_falls_silent_gets_no_more_frames() {
-    let sim = Sim::ak820_max();
-    let mut kb = connect(&sim);
-    kb.open_live().unwrap();
-    kb.frame(&[]).unwrap();
-    sim.state().faults.silent = true;
-    let mut shown = 0;
-    let error = loop {
-        match kb.frame(&[]) {
-            Ok(()) => shown += 1,
-            Err(e) => break e,
-        }
-    };
-    assert!(matches!(error, StError::NoAnswer));
-    assert!(shown <= 40, "{shown} frames, two seconds' worth");
+fn a_light_chosen_on_the_keyboard_ends_the_live_mode() {
+    let (sim, notes) = (Sim::ak820_max(), Notes::new());
+    let mut kb = notes.open(&sim);
+    kb.open_live(blue()).unwrap();
+    // The keyboard may say the new mode back, and late news of the light
+    // from before: neither ends it.
+    sim.state().report_live_mode();
+    kb.frame(&[(15, [200, 0, 0])]).unwrap();
+    let theirs = Light { effect: 9, brightness: 5, speed: 1, reversed: false, color: 0 };
+    sim.state().press_light_keys(theirs);
+    let sent = sim.state().packets.len();
+    assert!(matches!(kb.frame(&[]), Err(StError::LiveEnded)));
+    assert_eq!((kb.is_live(), kb.shown(), notes.left()), (false, Some(Shown::Effect(theirs)), None));
+    assert!(kb.frame(&[]).is_err());
+    kb.close_live().unwrap();
+    drop(kb);
+    let s = sim.state();
+    assert_eq!(s.light, theirs, "nothing went over it");
+    assert!(s.packets[sent..].iter().all(|p| p[5] == cmd::STATUS), "and nothing was written");
+}
+
+#[test]
+fn nothing_is_left_open_that_cannot_be_noted_down() {
+    for sim in both() {
+        let mut kb = connect(&sim);
+        kb.set_light(blue()).unwrap();
+        let sent = sim.state().packets.len();
+        assert!(matches!(kb.open_live(blue()), Err(StError::NoJournal(_))));
+        assert!(matches!(kb.paint(&[]), Err(StError::NoJournal(_))));
+        assert_eq!(sim.state().packets.len(), sent);
+        // A folder that can't be made: a file is in its place.
+        let notes = Notes::new();
+        std::fs::write(&notes.0, "x").unwrap();
+        let mut kb = notes.open(&sim);
+        assert!(matches!(kb.open_live(blue()), Err(StError::NoJournal(_))));
+        drop(kb);
+        std::fs::remove_file(&notes.0).unwrap();
+        // A note that makes no sense was written for something all the same.
+        std::fs::create_dir_all(&notes.0).unwrap();
+        std::fs::write(notes.0.join("keyboard.json"), "{").unwrap();
+        let mut kb = notes.open(&sim);
+        assert_eq!(kb.left_open(), Some(LeftOpen::Painting));
+        kb.set_light(blue()).unwrap();
+        assert_eq!(notes.left(), None);
+    }
 }
 
 #[test]
 fn colours_are_painted_and_read_back() {
     for sim in both() {
-        let mut kb = connect(&sim);
+        let notes = Notes::new();
+        let mut kb = notes.open(&sim);
         kb.paint(&[(15, [1, 2, 3]), (94, [255, 0, 9])]).unwrap();
-        assert_eq!(kb.shown(), Some(Shown::Painted));
+        assert_eq!((kb.shown(), notes.left()), (Some(Shown::Painted), None));
         {
             let s = sim.state();
             assert!(s.painted);
@@ -300,13 +447,19 @@ fn colours_are_painted_and_read_back() {
     }
 }
 
+/// One that doesn't name its own ids is asked for nothing more; one that
+/// does and leaves the question unanswered is asked once.
 #[test]
-fn old_firmware_is_asked_for_its_colours_once() {
-    let sim = Sim::ak820_max_old();
+fn not_every_keyboard_is_asked_for_its_colours() {
+    let sim = Sim::ak820_max().with_faults(Faults { mute_from: Some(2), ..Faults::default() });
     let mut kb = connect(&sim);
     assert!(matches!(kb.colors(), Err(StError::NoAnswer)));
     assert!(matches!(kb.colors(), Err(StError::NoAnswer)));
     assert_eq!(sim.state().sent(cmd::READ_COLORS), 1);
+    let sim = Sim::ak820_max_old();
+    let mut kb = connect(&sim);
+    assert!(matches!(kb.colors(), Err(StError::Nameless)));
+    assert_eq!(sim.state().sent(cmd::READ_COLORS), 0);
     // The rest works.
     kb.set_light(blue()).unwrap();
     assert_eq!(sim.state().light, blue());
@@ -332,13 +485,15 @@ fn a_key_is_changed_and_given_back() {
 
 #[test]
 fn a_reset_with_the_keyboards_own_keys_stops_everything() {
-    let sim = Sim::ak820_max();
-    let mut kb = connect(&sim);
-    kb.open_live().unwrap();
+    let (sim, notes) = (Sim::ak820_max(), Notes::new());
+    let mut kb = notes.open(&sim);
+    kb.open_live(blue()).unwrap();
     kb.frame(&[]).unwrap();
     sim.state().press_reset_keys();
+    let effects = sim.state().sent(cmd::EFFECT);
     assert!(matches!(kb.frame(&[]), Err(StError::Reset)));
-    assert_eq!((kb.is_live(), kb.shown()), (false, None));
+    assert_eq!((kb.is_live(), kb.shown(), notes.left()), (false, None, None));
+    assert_eq!(sim.state().sent(cmd::EFFECT), effects, "nothing was sent after it");
     // Said once; afterwards the keyboard is as new.
     kb.set_light(blue()).unwrap();
     assert_eq!(sim.state().light, blue());
@@ -355,8 +510,8 @@ fn a_failed_write_ends_the_connection() {
         [Faults { fail_write: Some(4), ..Faults::default() }, Faults { short_write: Some(4), ..Faults::default() }]
     {
         // Packet 4 is in the middle of the colours.
-        let sim = Sim::ak820_max().with_faults(faults);
-        let mut kb = connect(&sim);
+        let (sim, notes) = (Sim::ak820_max().with_faults(faults), Notes::new());
+        let mut kb = notes.open(&sim);
         let error = kb.paint(&[(15, [1, 2, 3])]).unwrap_err();
         assert!(error.needs_reopen(), "{error}");
         let sent = sim.state().packets.len();
@@ -367,10 +522,13 @@ fn a_failed_write_ends_the_connection() {
         // What was stored before is still what shows: `0A` never came.
         assert!(!sim.state().painted);
         sim.state().faults = Faults::default();
-        sim.wait(Duration::from_secs(1));
-        let mut kb = connect(&sim);
+        // The next connection knows, and starts with an effect.
+        let mut kb = notes.open(&sim);
+        assert_eq!(kb.left_open(), Some(LeftOpen::Painting));
+        assert!(matches!(kb.reset_key(0x4E), Err(StError::Blocked(Blocked::Order(..)))));
         kb.set_light(blue()).unwrap();
-        assert_eq!(sim.state().light, blue());
+        assert_eq!((sim.state().light, notes.left()), (blue(), None));
+        kb.reset_key(0x4E).unwrap();
     }
 }
 
@@ -387,7 +545,7 @@ fn the_ak820_takes_effects_and_nothing_else() {
     let unsupported = |r: Result<()>| {
         assert!(matches!(r, Err(StError::Invalid(CodecError::Unsupported(_)))), "{r:?}");
     };
-    unsupported(kb.open_live());
+    unsupported(kb.open_live(blue()));
     unsupported(kb.frame(&[]));
     unsupported(kb.paint(&[]));
     unsupported(kb.assign_key(0x4E, 0x48));
@@ -433,6 +591,26 @@ fn a_new_connection_waits_before_it_speaks() {
     kb.assign_key(0x4E, 0x48).unwrap();
     // The simulator panics on a packet too soon after a key's.
     connect(&sim).set_light(blue()).unwrap();
+}
+
+#[test]
+fn what_came_in_is_kept_for_a_support_request() {
+    let sim = Sim::ak820_max();
+    let mut kb = connect(&sim);
+    kb.colors().unwrap();
+    kb.status().unwrap();
+    // The status, and the parts of the colours: each report once.
+    let replies = kb.replies();
+    assert!(replies.iter().any(|r| r[4] == cmd::STATUS) && replies.iter().any(|r| r[4] == cmd::READ_COLORS));
+    for (i, r) in replies.iter().enumerate() {
+        assert!(!replies[..i].contains(r));
+    }
+    let mut kb = connect(&sim);
+    for i in 0..40 {
+        sim.state().battery = i;
+        kb.status().unwrap();
+    }
+    assert_eq!(kb.replies().len(), 16);
 }
 
 /// "04 xx" and "AA" don't take any of these keyboards' collections for

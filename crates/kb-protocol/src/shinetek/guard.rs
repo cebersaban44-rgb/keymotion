@@ -193,6 +193,9 @@ fn ff01(board: Board, wire: &[u8]) -> Result<Packet, Blocked> {
 enum State {
     /// An effect shows, as far as this side knows.
     Rest,
+    /// A connection before this one left the live mode or a table of colours
+    /// open.
+    LeftOpen,
     /// The live mode was opened `starts` times, and part `next` comes next.
     Live { starts: u8, next: u8, framed: bool },
     /// The stored colours were switched to and nothing of them sent yet.
@@ -203,9 +206,9 @@ enum State {
 }
 
 /// The order of the packets of one conversation, for one open channel. Make
-/// a new one when the channel is opened again: what the keyboard was in the
-/// middle of is then unknown, and only an effect ([`Packet::Effect`]) or
-/// a read should go first.
+/// a new one when the channel is opened again: [`Talk::new`], or
+/// [`Talk::after_unfinished`] when the one before it stopped in the middle
+/// of something.
 #[derive(Debug, Clone)]
 pub struct Talk {
     board: Board,
@@ -217,6 +220,20 @@ const PARTS: u8 = live::PARTS as u8;
 impl Talk {
     pub fn new(board: Board) -> Self {
         Self { board, state: State::Rest }
+    }
+
+    /// The conversation before this one stopped in the live mode or between
+    /// the parts of a table of colours: only questions and an effect pass
+    /// until an effect has closed it.
+    pub fn after_unfinished(board: Board) -> Self {
+        Self { board, state: State::LeftOpen }
+    }
+
+    /// The keyboard left the live mode by itself: no frame passes any more.
+    pub fn live_ended(&mut self) {
+        if self.is_live() {
+            self.state = State::Rest;
+        }
     }
 
     pub fn board(&self) -> Board {
@@ -246,6 +263,8 @@ impl Talk {
             // The way out of everything.
             (Packet::Effect(_), _) => State::Rest,
             (Packet::Status, State::Rest | State::Live { .. }) => self.state,
+            (Packet::Status | Packet::ReadColors(_), State::LeftOpen) => State::LeftOpen,
+            (_, State::LeftOpen) => return refuse("something was left open: an effect has to close it first"),
             (Packet::ReadColors(_) | Packet::Key { .. }, State::Rest) => State::Rest,
             (Packet::LiveStart, State::Rest) => State::Live { starts: 1, next: 0, framed: false },
             (Packet::LiveStart, State::Live { starts, framed: false, .. }) if starts < repeats => {
