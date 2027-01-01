@@ -1396,7 +1396,7 @@ fn a_save_of_the_ak820s_keys_that_is_cut_off_is_taken_back() {
         assert!(e.is_transport() && held == kept, "packet {at}");
         drop(d);
         sim.state().faults.fail_write = None;
-        assert!(left_behind(&dir.0, RECORD));
+        assert!(left_behind(&dir.0, RECORD), "packet {at}");
         let mut d = connect(&sim, &dir);
         assert_eq!(d.left(), [UnlockStep::Keymap]);
         let sent = sim.state().packets.len();

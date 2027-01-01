@@ -220,8 +220,9 @@ struct Notes {
     keys_back: Vec<(u8, Does)>,
     /// The AK820's changed keys, by their codes, as last saved from here.
     /// `None`: never, so what the keyboard holds is another program's or
-    /// nothing.
-    table: Option<BTreeMap<u8, u8>>,
+    /// nothing. Pairs, not a map: the file these notes are kept in
+    /// (settings.rs, flattened) reads no numbers back as names.
+    table: Option<Vec<(u8, u8)>>,
     /// It has another table than that, or may have: the guide's, or one that
     /// didn't go out whole.
     table_tried: bool,
@@ -790,16 +791,26 @@ impl StDriver {
                 keys.insert(key, code);
             }
         }
-        if self.notes.table.as_ref() != Some(&keys) || self.notes.table_tried {
+        if self.saved_table().as_ref() != Some(&keys) || self.notes.table_tried {
             self.again = Again::default();
             self.write_table(&keys)?;
-            self.note_done(|n| {
-                n.table = Some(keys);
-                n.table_tried = false;
-            });
+            self.keeps_table(&keys);
         }
         held.keys = map.clone();
         Ok(())
+    }
+
+    /// The AK820's keys as last saved from here ([`Notes::table`]).
+    fn saved_table(&self) -> Option<BTreeMap<u8, u8>> {
+        self.notes.table.as_ref().map(|keys| keys.iter().copied().collect())
+    }
+
+    /// `keys` went out whole, and are the ones it has from now on.
+    fn keeps_table(&mut self, keys: &BTreeMap<u8, u8>) {
+        self.note_done(|n| {
+            n.table = Some(keys.iter().map(|(&key, &code)| (key, code)).collect());
+            n.table_tried = false;
+        });
     }
 
     /// Send the AK820 `keys` as its whole table. Until somebody says
@@ -827,12 +838,9 @@ impl StDriver {
 
     /// The table of the last save again, or an empty one: every key its own.
     fn table_back(&mut self) -> Result<()> {
-        let keys = self.notes.table.clone().unwrap_or_default();
+        let keys = self.saved_table().unwrap_or_default();
         self.write_table(&keys)?;
-        self.note_done(|n| {
-            n.table = Some(keys);
-            n.table_tried = false;
-        });
+        self.keeps_table(&keys);
         Ok(())
     }
 
@@ -1289,7 +1297,7 @@ impl Steps for StDriver {
         self.look()?;
         if self.kb.board().dialect() == Dialect::Ff01 {
             // With the keys of the last save, unless there is no room left.
-            let mut keys = self.notes.table.clone().unwrap_or_default();
+            let mut keys = self.saved_table().unwrap_or_default();
             keys.insert(PAGE_DOWN, PAUSE);
             if keys.len() > table::MOST {
                 keys = BTreeMap::from([(PAGE_DOWN, PAUSE)]);

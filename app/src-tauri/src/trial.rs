@@ -683,9 +683,9 @@ fn open_steps(
     // Where the guide does each step itself it has none for a backup: what a
     // restore writes is what those steps wrote, each put back from the backup.
     let facts = model.protocol_of(mode).facts();
-    if facts.backups && !facts.results_carry {
+    if !facts.results_carry {
         let asked = |s: &&UnlockStep| **s != UnlockStep::Restore && !OWN.contains(*s) && offered(model, mode, **s);
-        if UnlockStep::ALL.iter().filter(asked).all(|s| open.contains(s)) {
+        if facts.backups && UnlockStep::ALL.iter().filter(asked).all(|s| open.contains(s)) {
             open.insert(UnlockStep::Restore);
         } else {
             open.remove(&UnlockStep::Restore);
