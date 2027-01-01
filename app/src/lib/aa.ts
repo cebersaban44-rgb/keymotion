@@ -282,5 +282,6 @@ async function mockRestore(file: string, color?: { color: string; rainbow: boole
         : null,
     effectLeft: null,
     effectOff: false,
+    effectUnsure: false,
   };
 }

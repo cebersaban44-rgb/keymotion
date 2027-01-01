@@ -3458,6 +3458,114 @@ fn a_backup_of_a_light_that_was_off_brings_no_painted_keys_back() {
     }
 }
 
+/// An HE80 whose maker's list nobody has: off reads as 25, which could be an
+/// effect. Its owner says that the light is right, and from then on that
+/// answer counts, and it alone. No write goes by it.
+#[test]
+fn what_its_owner_saw_counts_and_no_write_goes_by_it() {
+    let mut model = Sim::listed_model("board-epomaker-he80-aa").clone();
+    model.modes.iter_mut().for_each(|m| m.effects_known = false);
+    let sim = Sim::he80();
+    sim.state().lights.effects_known = false;
+    let off = EffectSettings { mode: 0, ..red_breath() };
+    let mut k = on(&sim, &model, Sim::he80_usb());
+    k.apply_effect(&red_breath()).unwrap();
+    assert!(k.odd_light().is_none() && k.light_is_right().is_err());
+
+    // A save that was dropped, one that became another light of the family,
+    // and a keyboard that was reset are no question.
+    sim.state().faults.ignore_writes = Some(cmd::SET_EFFECT);
+    assert!(k.apply_effect(&EffectSettings { brightness: 1, ..red_breath() }).is_err());
+    assert!(k.odd_light().is_none(), "levels as before: dropped");
+    sim.state().faults.ignore_writes = None;
+    k.read_all().unwrap();
+    sim.state().faults.effect_reads = Some(3);
+    assert!(k.apply_effect(&red_breath()).is_err() && k.odd_light().is_none(), "another effect");
+    sim.state().faults.effect_reads = None;
+    k.read_all().unwrap();
+
+    // Nor is off over painted keys that was dropped (it answers as before), or
+    // a save that got no answer at all.
+    k.apply_per_key([(ENTER, [1, 2, 3])], 4).unwrap();
+    sim.state().faults.ignore_writes = Some(cmd::SET_EFFECT);
+    assert!(k.apply_effect(&EffectSettings { brightness: 1, ..off }).is_err() && k.odd_light().is_none());
+    sim.state().faults.ignore_writes = None;
+    k.read_all().unwrap();
+    sim.state().faults.garble_echo = true;
+    assert!(k.apply_effect(&off).is_err() && k.odd_light().is_none(), "not acknowledged");
+    sim.state().faults.garble_echo = false;
+    k.read_all().unwrap();
+    k.apply_effect(&red_breath()).unwrap();
+
+    assert!(matches!(k.apply_effect(&off), Err(AaError::Readback { what: "effect" })));
+    let told: Vec<String> = k.odd_light().unwrap().iter().map(ToString::to_string).collect();
+    assert_eq!(told, ["Mode 0 reads as 25"]);
+    // "No": an error as before, and the next save asks again.
+    k.light_is_wrong();
+    assert!(k.light_is_right().is_err() && k.light_answers().is_empty());
+    assert!(k.apply_effect(&off).is_err());
+    let n = writes(&sim);
+    k.light_is_right().unwrap();
+    assert_eq!(writes(&sim), n, "nothing is sent for an answer");
+    assert_eq!(k.current_effect().unwrap().effect.mode, 0, "the light is off, as written");
+    k.apply_effect(&off).unwrap();
+    // 25 after another light is still an error.
+    sim.state().faults.effect_reads = Some(25);
+    assert!(k.apply_effect(&red_breath()).is_err());
+    sim.state().faults.effect_reads = None;
+
+    // Kept for the next connection. A backup that says 25 leaves the light
+    // alone: what it meant there nobody saw.
+    let kept = k.light_answers().to_vec();
+    let mut k = on(&sim, &model, Sim::he80_usb());
+    k.set_light_answers(kept);
+    k.apply_effect(&off).unwrap();
+    let backup = k.read_all().unwrap();
+    assert_eq!(backup.effect.0[0], 25);
+    k.apply_effect(&red_breath()).unwrap();
+    let n = writes(&sim);
+    let r = k.restore(&backup, Some(PINK)).unwrap();
+    assert_eq!((r.effect_left, r.effect_unsure, writes(&sim)), (Some(25), true, n));
+}
+
+/// A level its owner found right ("brightness 5 reads as 3") says nothing
+/// where the keyboard was at 3 already: a dropped save looks the same. It
+/// counts where the answer moved, and where the same light went again. In a
+/// backup nobody knows what that 3 was.
+#[test]
+fn a_level_its_owner_saw_counts_only_where_the_answer_moved() {
+    let sim = Sim::ak980();
+    sim.state().brightness_reads = Some((5, 3));
+    let at = |brightness| EffectSettings { brightness, ..red_breath() };
+    let mut k = on(&sim, Sim::model(), Sim::usb());
+    k.apply_effect(&at(4)).unwrap();
+    assert!(!k.by_owners_word());
+    assert!(k.apply_effect(&at(5)).is_err() && k.odd_light().is_some());
+    k.light_is_right().unwrap();
+    assert!(k.by_owners_word(), "no proof that it reads back");
+    k.apply_effect(&at(5)).unwrap();
+    assert!(k.by_owners_word(), "nor is the same again");
+    k.apply_effect(&at(4)).unwrap();
+    assert!(!k.by_owners_word());
+    k.apply_effect(&at(5)).unwrap();
+    let backup = k.read_all().unwrap();
+    assert_eq!(backup.effect.0[9], 3);
+
+    // At 3 and dropped: no save. Its owner is asked, and sees it.
+    k.apply_effect(&at(3)).unwrap();
+    sim.state().faults.ignore_writes = Some(cmd::SET_EFFECT);
+    assert!(matches!(k.apply_effect(&at(5)), Err(AaError::Readback { what: "effect" })));
+    assert!(k.odd_light().is_some() && !k.by_owners_word());
+    k.light_is_wrong();
+    sim.state().faults.ignore_writes = None;
+    k.read_all().unwrap();
+
+    k.apply_effect(&at(4)).unwrap();
+    let n = writes(&sim);
+    let r = k.restore(&backup, Some(PINK)).unwrap();
+    assert_eq!((r.effect_left, r.effect_unsure, writes(&sim)), (Some(red_breath().mode), true, n));
+}
+
 /// Keyboards that answered otherwise than firmware 769, as their owners'
 /// reports or other projects measured them. A new one goes in here first.
 fn quirky() -> Vec<(&'static str, Sim, &'static Model, UsbIdentity)> {
@@ -3571,6 +3679,20 @@ fn off_that_was_dropped_over_painted_keys_is_told() {
         k.apply_effect(&EffectSettings { brightness: 3, ..off }).unwrap();
         k.apply_effect(&EffectSettings { brightness: 3, ..off }).unwrap();
     }
+}
+
+/// What an Off goes over is read right before it: keys painted in another
+/// program since the last read, and the save dropped, is no save.
+#[test]
+fn what_goes_off_is_read_first() {
+    let sim = Sim::ak980();
+    let mut k = on(&sim, Sim::model(), Sim::usb());
+    k.apply_effect(&red_breath()).unwrap();
+    sim.state().set_effect_by_another_tool([128, 0xFF, 0xFF, 0xFF, 0, 0, 0, 0, 0, 5, 3, 0, 0, 0, 0xAA, 0x55]);
+    sim.state().faults.ignore_writes = Some(cmd::SET_EFFECT);
+    let off = EffectSettings { mode: 0, brightness: 2, ..red_breath() };
+    assert!(matches!(k.apply_effect(&off), Err(AaError::Readback { what: "effect" })));
+    assert_eq!(sim.state().effect[0], 128, "still lit");
 }
 
 /// Keys painted in another program after this one had saved off read as 0

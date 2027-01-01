@@ -26,4 +26,9 @@ effectLeft: number | null,
  * The light went back as off: the backup says it with a number that is
  * no effect of this keyboard.
  */
-effectOff: boolean, };
+effectOff: boolean, 
+/**
+ * The light was left as it is: nobody knows for certain what the backup
+ * says of it.
+ */
+effectUnsure: boolean, };
