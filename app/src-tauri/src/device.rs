@@ -1439,7 +1439,9 @@ impl UiSink for AppHandle {
         let (title, full, tag) = match layer {
             LightLayer::Agent => {
                 let says = alert_lights::agent_says(&texts.agent_words, &texts.locale, about.as_deref());
-                (says, texts.alerts_full_agents, "alert-agent")
+                // The news of another doesn't take its place.
+                let tag = if alert_lights::agent_waits(about.as_deref()) { "alert-agent-waits" } else { "alert-agent" };
+                (says, texts.alerts_full_agents, tag)
             }
             _ => (about.unwrap_or(texts.alert_meeting), texts.alerts_full, "alert-calendar"),
         };
@@ -1932,6 +1934,9 @@ struct Actor {
     uploads: Arc<UploadCancels>,
     /// Set until the channel answers or the keyboard leaves the cable.
     channel_failed: Option<ChannelFailed>,
+    /// The keyboard on this path has to be off the cable once before anything
+    /// is put back on it again ([`Driver::gave_up`]).
+    wants_replug: Option<String>,
     /// The driver's own work ([`Driver::next_due`]) is not looked at again
     /// before this (it had nothing it could do).
     driver_rest_until: Option<Instant>,
@@ -2150,6 +2155,7 @@ impl Actor {
             ports: Ports::Hid(None),
             uploads: Arc::new(UploadCancels::default()),
             channel_failed: None,
+            wants_replug: None,
             driver_rest_until: None,
             stream_asked: None,
             alerts: AlertLights::open(config_dir.clone()),
@@ -3639,7 +3645,12 @@ impl Actor {
                 opened = self.ports.open_command(&path, &target);
             }
             let driver = match opened {
-                Ok(driver) => driver,
+                Ok(mut driver) => {
+                    if self.wants_replug.as_ref() == Some(&path) {
+                        driver.give_up();
+                    }
+                    driver
+                }
                 Err(e) => {
                     self.note_channel_failed(path, backs_off, kb_transport::stalled(&e));
                     return Err(e);
@@ -3697,7 +3708,12 @@ impl Actor {
                 let text = e.to_string();
                 if e.is_transport() {
                     let first = e.is_stalled() && !self.is_stalled();
-                    self.command = None;
+                    if self.command.take().is_some_and(|c| c.driver.gave_up()) {
+                        tracing::warn!(
+                            "what was to be put back got stuck again; nothing more before the cable was out"
+                        );
+                        self.wants_replug = Some(path.clone());
+                    }
                     self.note_channel_failed(path, backs_off, e.is_stalled());
                     if first && self.answers_on_a_new_handle() {
                         return Err(kb_transport::only_once(&text));
@@ -4040,11 +4056,13 @@ impl Actor {
         if !here || !on || self.streaming() || self.alert_may_come(layer, false) {
             return;
         }
-        if layer == LightLayer::Agent && !self.alerts.may_tell_agents(Instant::now()) {
+        let about = self.board.about(layer);
+        let waits = alert_lights::agent_waits(about.as_deref());
+        if layer == LightLayer::Agent && !self.alerts.may_tell_agents(waits, Instant::now()) {
             return;
         }
         let first = self.tell_alerts_full(layer == LightLayer::Agent);
-        self.app.alert_missed(layer, self.board.about(layer), first);
+        self.app.alert_missed(layer, about, first);
     }
 
     /// That today's are used up is to be said now, once a day.
@@ -4456,6 +4474,9 @@ impl Actor {
         // path: a new connection, and nothing waits for the old one's pause.
         if self.channel_failed.as_ref().is_some_and(|f| Some(&f.path) != self.command_path.as_ref()) {
             self.channel_failed = None;
+        }
+        if self.wants_replug.is_some() && self.wants_replug != self.command_path {
+            self.wants_replug = None;
         }
         self.ask_stalled_again();
         self.open_to_put_back();
@@ -5338,7 +5359,7 @@ impl Actor {
     /// something on it that has to be put back: the driver then does it
     /// ([`Self::driver_due`]). Nothing is sent by opening it.
     fn open_to_put_back(&mut self) {
-        if self.command.is_some() || !self.may_be_written() || self.guide_holds() {
+        if self.command.is_some() || !self.may_be_written() || self.guide_holds() || self.wants_replug.is_some() {
             return;
         }
         let (Some(usb), Some(dir)) = (&self.usb, &self.config_dir) else { return };

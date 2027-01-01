@@ -35,6 +35,8 @@
 //! * The named pipe `keymotion-cli` talks to the app through: only this
 //!   user, only this computer, created with an explicit security
 //!   descriptor (`pipe`, Windows only).
+//! * Writing to a device that takes longer than hidapi waits
+//!   ([`slow_write`]).
 //! * The user's own PATH, for the GitHub copy's `keymotion-cli` folder
 //!   ([`user_path`]): read, added to, taken from, nothing else changed.
 //! * The name a USB device gave Windows when it was plugged in
@@ -75,6 +77,7 @@ pub mod registry;
 pub mod secret;
 pub mod session;
 pub mod shell;
+pub mod slow_write;
 pub mod startup;
 pub mod thermal;
 pub mod time;

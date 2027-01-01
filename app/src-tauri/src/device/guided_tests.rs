@@ -436,16 +436,18 @@ fn the_page_gets_the_keyboards_own_effects() {
 }
 
 #[test]
-fn the_ak820_has_effects_and_nothing_live() {
+fn the_ak820_has_effects_and_its_keys_and_nothing_live() {
     let dir = TempDir::new("guided-ak820");
     let (mut a, sim) = guided("shinetek-ak820", &dir);
     let k = info(&a);
     assert!(k.one_color && !k.facts.live_lights && k.battery.is_none());
     let off = |id: FeatureId| k.feature_states.iter().find(|s| s.id == id).and_then(|s| s.reason);
-    for id in [FeatureId::Music, FeatureId::Gauges, FeatureId::LightingPerKey, FeatureId::Keymap] {
+    for id in [FeatureId::Music, FeatureId::Gauges, FeatureId::LightingPerKey, FeatureId::Macros] {
         assert_eq!(off(id), Some(Reason::Unsupported), "{id:?}");
     }
-    assert_eq!(off(FeatureId::LightingEffect), Some(Reason::Untested));
+    for id in [FeatureId::LightingEffect, FeatureId::Keymap] {
+        assert_eq!(off(id), Some(Reason::Untested), "{id:?}");
+    }
     step(&mut a, GuideAction::LightSteady);
     step(&mut a, GuideAction::LightDimmer);
     assert_eq!(sim.state().frames, 0);
@@ -453,7 +455,7 @@ fn the_ak820_has_effects_and_nothing_live() {
     // The first of its lights is the steady one: the guide shows another.
     assert_eq!((now.effect, now.brightness), (3, 4));
     step(&mut a, GuideAction::LightBack);
-    for action in [GuideAction::LiveShow, GuideAction::PaintEsc, GuideAction::KeyChange] {
+    for action in [GuideAction::LiveShow, GuideAction::PaintEsc] {
         let sent = sim.state().packets.len();
         show_step(&mut a, action.step());
         let key = a.trial_key().unwrap();
@@ -463,6 +465,13 @@ fn the_ak820_has_effects_and_nothing_live() {
         assert!(!matches!(rx.try_recv(), Ok(Ok(GuideAnswer { state: GuideState::Done, .. }))));
         assert_eq!(sim.state().packets.len(), sent);
     }
+    // Its keys go all together, and are all their own after the step.
+    sim.state().keys.insert(0x29, 0x39);
+    step(&mut a, GuideAction::KeyChange);
+    assert_eq!(sim.state().keys, std::collections::BTreeMap::from([(0x4E, 0x48)]));
+    // Left in the middle.
+    assert_eq!(stop(&mut a).state, GuideState::Done);
+    assert!(sim.state().keys.is_empty());
     // One step, and the keyboard is used.
     worked(&mut a, &[UnlockStep::Effect]);
     save(&mut a, 224).unwrap();
@@ -510,6 +519,76 @@ fn keys_are_recorded_as_they_go_and_forgotten_after_a_reset() {
     assert_eq!(settings::load_keymaps(&dir.0).models.len(), 0);
     put(&mut a, keys(&["a"])).unwrap();
     assert_eq!((stored(&a), sim.state().keys.len()), (Some(1), 1));
+}
+
+/// The AK820's list of changed keys gets stuck in the middle of a save: the
+/// record keeps what was there, and the keyboard gets that back by itself once
+/// its cable was out.
+#[test]
+fn a_list_of_keys_that_got_stuck_goes_again_after_the_cable() {
+    let dir = TempDir::new("guided-list");
+    let (mut a, sim) = guided("shinetek-ak820", &dir);
+    worked(&mut a, &[UnlockStep::Keymap]);
+    let model = a.usb.as_ref().unwrap().model;
+    let led = |id: &str| model.geometry.as_ref().unwrap().keys.iter().find(|k| k.id == id).unwrap().led;
+    let put = |a: &mut Actor, ids: &[&str]| {
+        let entries = ids.iter().map(|id| (led(id), KeyAction::key(0x48))).collect();
+        call(a, |reply| Request::ApplyKeymap {
+            layer: Layer::Base,
+            entries,
+            base: None,
+            check_keys: false,
+            by: FeatureId::Keymap,
+            reply,
+        })
+    };
+    put(&mut a, &["a"]).unwrap();
+    let tried = sim.state().tried;
+    sim.state().faults.stuck = (tried + 7..tried + 100).collect();
+    let e = put(&mut a, &["a", "b"]).unwrap_err();
+    assert!(kb_transport::stalled(&e), "{e}");
+    a.enumerate();
+    assert!(info(&a).stalled, "the pages say so");
+    let stored = |a: &Actor| a.keymaps.models.get("ajazz-ak820.st1").map(|k| k.base.entries.len());
+    assert_eq!(stored(&a), Some(1));
+    sim.state().faults.stuck.clear();
+    call(&mut a, |r| Request::SimRadio(SimRadio { cable: false, bluetooth: None }, r)).unwrap();
+    look(&mut a);
+    call(&mut a, |r| Request::SimRadio(SimRadio { cable: true, bluetooth: None }, r)).unwrap();
+    look(&mut a);
+    look(&mut a);
+    assert_eq!(sim.state().keys, std::collections::BTreeMap::from([(0x04, 0x48)]));
+    assert!(!info(&a).stalled);
+
+    // It gets stuck again when it is put back: that is tried once, and then
+    // not before the cable was out.
+    worked(&mut a, &[UnlockStep::Effect]);
+    let tried = sim.state().tried;
+    sim.state().faults.stuck = (tried + 7..tried + 400).collect();
+    put(&mut a, &["a", "b"]).unwrap_err();
+    let soon = |a: &mut Actor| {
+        if let Some(f) = a.channel_failed.as_mut() {
+            f.until = Instant::now();
+        }
+        look(a);
+    };
+    let before = sim.state().tried;
+    soon(&mut a);
+    let after = sim.state().tried;
+    assert!(after > before && a.wants_replug.is_some());
+    sim.state().faults.stuck.clear();
+    for _ in 0..3 {
+        soon(&mut a);
+        assert_eq!(save(&mut a, 224).unwrap_err(), put(&mut a, &["b"]).unwrap_err());
+    }
+    assert_eq!(sim.state().tried, after);
+    call(&mut a, |r| Request::SimRadio(SimRadio { cable: false, bluetooth: None }, r)).unwrap();
+    look(&mut a);
+    call(&mut a, |r| Request::SimRadio(SimRadio { cable: true, bluetooth: None }, r)).unwrap();
+    look(&mut a);
+    look(&mut a);
+    assert!(a.wants_replug.is_none());
+    assert_eq!(sim.state().keys, std::collections::BTreeMap::from([(0x04, 0x48)]));
 }
 
 type Block = (&'static str, fn(&mut Actor));
@@ -1306,6 +1385,12 @@ fn what_has_no_light_left_is_said() {
     }
     let about = Some("claude-code:done".to_string());
     assert_eq!(*said.lock().unwrap(), [(LightLayer::Agent, about, true)], "not one for each signal");
+    let waits = Some("claude-code:attention".to_string());
+    a.handle(Request::LightAbout(LightLayer::Agent, waits.clone()));
+    for _ in 0..2 {
+        assert!(!alert(&mut a, &sim, LightLayer::Agent));
+    }
+    assert_eq!(said.lock().unwrap()[1..], [(LightLayer::Agent, waits, false)], "that one is told, once");
     assert!(!call(&mut a, Request::AlertsFull).unwrap(), "only the agents' part is");
     for _ in 0..10 {
         assert!(alert(&mut a, &sim, LightLayer::Nudges));

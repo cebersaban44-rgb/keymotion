@@ -398,6 +398,9 @@ pub enum Unread {
     /// The colours stored key by key: [`GuideAction::PaintEsc`] replaces all
     /// of them, and only those painted here are painted again.
     Colors,
+    /// What any key was made to do, macros included, and all of it goes with
+    /// the first change: the keyboard takes its changed keys only together.
+    AllKeys,
     /// What a key was made to do, a macro on it included: Page Down goes back
     /// to what it was set to here, else to its own code. Whatever another
     /// program had put on it is gone.

@@ -34,6 +34,8 @@ pub enum TransportError {
     WriteStalled(u32),
     #[error("refused: {0}")]
     Refused(&'static str),
+    #[error("write failed: {0}")]
+    Io(#[from] std::io::Error),
     #[cfg(windows)]
     #[error("Windows error: {0}")]
     Windows(#[from] windows::core::Error),

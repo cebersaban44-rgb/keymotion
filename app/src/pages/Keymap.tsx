@@ -36,7 +36,8 @@ type Category = "keys" | "media" | "mouse" | "macro" | "actions" | "special";
 
 /** The tabs of the picker on a keyboard that takes `support`, and `macros`. */
 function offered(support: KeyActionSupport, macros: boolean): Category[] {
-  const list: Category[] = ["keys", "media"];
+  const list: Category[] = ["keys"];
+  if (support.media?.length !== 0) list.push("media");
   if (support.mouse) list.push("mouse");
   if (macros) list.push("macro");
   if (support.highFKeys || support.shortcuts) list.push("actions");
@@ -324,7 +325,9 @@ export function Keymap({ kb }: { kb: KeyboardInfo }) {
       ? "km.eyebrow.keys"
       : macros
         ? "km.eyebrow.plain.macros"
-        : "km.eyebrow.plain";
+        : keyActions.media?.length === 0
+          ? "km.eyebrow.only"
+          : "km.eyebrow.plain";
 
   return (
     <div className="@container flex flex-col gap-5">
@@ -363,6 +366,8 @@ export function Keymap({ kb }: { kb: KeyboardInfo }) {
         selected={selected}
         asked={asked?.led ?? hot?.led ?? null}
       />
+
+      {!closed && kb.limits.changedKeys !== undefined && <ChangedKeys most={kb.limits.changedKeys} />}
 
       {!closed && (
         <div className="grid grid-cols-1 items-start gap-5 @4xl:grid-cols-[minmax(0,1fr)_340px]">
@@ -425,8 +430,10 @@ export function Keymap({ kb }: { kb: KeyboardInfo }) {
         </div>
       )}
 
-      {/* What its keys do can't be read: the page has only its own changes. */}
-      {!closed && !kb.facts.confirmsSaves && (
+      {/* What its keys do can't be read: the page has only its own changes.
+          Where all of them go together, the line above says what that means:
+          there no key of another program's stays. */}
+      {!closed && !kb.facts.confirmsSaves && kb.limits.changedKeys === undefined && (
         <p className="max-w-[80ch] text-[12px] text-ink-2" data-keys-unread>
           {t("km.unread")}
         </p>
@@ -562,6 +569,36 @@ function Plate({
   );
 }
 
+/** A keyboard with one list of changed keys: how many there are, why one more
+ *  can't be, and what a save does to the list. */
+function ChangedKeys({ most }: { most: number }) {
+  const t = useT();
+  const count = useKeymap((s) => Object.keys(s.draft.base).length);
+  const full = useKeymap((s) => s.full);
+  useEffect(() => {
+    useKeymap.setState({ most });
+    return () => useKeymap.setState({ most: undefined, full: false });
+  }, [most]);
+  return (
+    <div className="flex flex-col gap-2.5" data-changed-keys={count}>
+      <p className="flex items-center gap-3 text-[13px] text-ink-2" role="status">
+        <span className="flex gap-[3px]" aria-hidden>
+          {Array.from({ length: most }, (_, i) => (
+            <span key={i} className={`h-1.5 w-3 rounded-sm ${i < count ? "bg-signal" : "bg-line-strong"}`} />
+          ))}
+        </span>
+        {t("km.most.count", { count, most })}
+      </p>
+      {full && (
+        <InfoBar tone="warn" title={t("km.most.full.title", { most })} data="keys-full">
+          {t("km.most.full")}
+        </InfoBar>
+      )}
+      <p className="text-[13px] text-ink-2">{t("km.most.note")}</p>
+    </div>
+  );
+}
+
 /** Assign the selected key, normalising "a key sends itself" to the default. */
 function useAssign(layer: KeymapLayer, keyGeo: KeyGeo | null) {
   const assign = useKeymap((s) => s.assign);
@@ -637,17 +674,19 @@ function Picker({
       {/* The title above: beside it, the row doesn't fit in English and Russian. */}
       <div className="flex flex-col items-start gap-2.5">
         <div className="eyebrow">{t("km.target")}</div>
-        <Segmented
-          label={t("km.target")}
-          value={category}
-          onChange={onCategory}
-          disabled={!catalog}
-          options={tabs.map((value) => ({
-            value,
-            label: t(`km.cat.${value}`),
-            title: value === "actions" ? t("km.cat.actions.hint") : undefined,
-          }))}
-        />
+        {tabs.length > 1 && (
+          <Segmented
+            label={t("km.target")}
+            value={category}
+            onChange={onCategory}
+            disabled={!catalog}
+            options={tabs.map((value) => ({
+              value,
+              label: t(`km.cat.${value}`),
+              title: value === "actions" ? t("km.cat.actions.hint") : undefined,
+            }))}
+          />
+        )}
       </div>
 
       {!keyGeo && category !== "actions" && (

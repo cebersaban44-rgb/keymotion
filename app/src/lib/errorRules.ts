@@ -103,6 +103,7 @@ const RULES: Rule[] = [
   [/the macro lets go of key \S+ before pressing it/i, "err.st.macroLetsGo"],
   [/is not a key the maker's tool assigns/i, "err.st.noKey"],
   [/a key can become another key or a media key, nothing else/i, "err.st.onlyKeys"],
+  [/a key can become another key, nothing else/i, "err.st.onlyAKey"],
   [/only the keys without Fn can be changed/i, "err.st.baseOnly"],
   [/lights that come by themselves can't be turned on/i, "err.alerts"],
   [/on this keyboard a macro presses keys only/i, "err.st.macroKeys"],
@@ -188,6 +189,8 @@ const RULES: Rule[] = [
   // in every family. After the restore and the upload that broke off on it:
   // theirs say more.
   [/the keyboard took no report for \d+ ms/i, "err.stalled"],
+  [/the list of changed keys was cut off/i, "err.stalled"],
+  [/this keyboard keeps \d+ changed keys at most/i, "err.changedKeys"],
   [/live mode is off/i, "err.liveOff"],
   [/fn key cannot be reassigned/i, "err.fn"],
   [/unsupported keyboard firmware/i, "err.firmware"],
@@ -237,6 +240,7 @@ export const EXPECTED: ReadonlySet<MessageKey> = new Set<MessageKey>([
   "err.st.macroKeys",
   "err.st.noKey",
   "err.st.onlyKeys",
+  "err.st.onlyAKey",
   "err.st.baseOnly",
   "err.alerts",
   "err.st.macroPlays",
@@ -289,6 +293,7 @@ export const EXPECTED: ReadonlySet<MessageKey> = new Set<MessageKey>([
   "err.badFile",
   "err.noKeyboard",
   "err.stalled",
+  "err.changedKeys",
   // A survey answer that waits for the connection, the service, a new day,
   // or can't be given any more from here.
   "err.survey.offline",

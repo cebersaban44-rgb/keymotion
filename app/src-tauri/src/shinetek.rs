@@ -22,6 +22,10 @@
 //!   Page Down, and what that key did before takes it off.
 //! * **Keys** are written one by one, only those that change. None can be
 //!   read: one whose write may not have arrived is written again next time.
+//! * **The AK820's keys** go all at once, at most twelve that are changed
+//!   ([`Notes::table`]), and whatever another program had set is gone with
+//!   the first time. The table of the last save is what comes back after the
+//!   guide, and after a save that was cut off.
 //!
 //! These notes are about one model with one firmware version
 //! ([`notes_id`]): nothing else tells two of these keyboards apart. Two that
@@ -44,12 +48,12 @@ use kb_core::shinetek::{
 use kb_devices::Protocol;
 use kb_features::UnlockStep;
 use kb_protocol::shinetek::light::{Colors, EffectSpec, GRADIENTS, MAX_STEP, PALETTE, RAINBOW};
-use kb_protocol::shinetek::{keys, macros, paint, FN_KEY};
+use kb_protocol::shinetek::{keys, macros, paint, table, FN_KEY};
 use kb_protocol::sonix::keymap::{KeyAction, Layer, MacroPlay};
 use kb_protocol::sonix::macros::{MacroStep, StepKind};
 use kb_protocol::sonix::{scale_to_level, EffectSettings, Rgb, MAX_LEVEL};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -73,6 +77,8 @@ const OTHER_COLOR: &str = "this keyboard's effects have eight fixed colors, and 
 const OTHER_KEY: &str = "on this keyboard a key can become another key or a media key, nothing else";
 const MACRO_PLAYS: &str = "on this keyboard a macro plays once or so many times, nothing else";
 const MACRO_KEYS: &str = "on this keyboard a macro presses keys only, no mouse buttons";
+const ONLY_A_KEY: &str = "on this keyboard a key can become another key, nothing else";
+const CUT_TABLE: &str = "the list of changed keys was cut off, and the cable has to be out once before more is sent";
 const BASE_ONLY: &str = "on this keyboard only the keys without Fn can be changed";
 
 /// After a stream that failed, no new one is opened before this.
@@ -194,6 +200,8 @@ struct Again {
     /// it off has gone out since: the first one alone is what a save of keys
     /// sends.
     put: bool,
+    /// The AK820's whole table.
+    table: bool,
 }
 
 /// What is known about one keyboard because it happened here.
@@ -223,6 +231,17 @@ struct Notes {
     /// leave a key pressed. So the record's goes back onto all of them, as if
     /// the save had never begun.
     keys_back: Vec<(u8, Does)>,
+    /// The AK820's changed keys, by their codes, as last saved from here.
+    /// `None`: never, so what the keyboard holds is another program's or
+    /// nothing. Pairs, not a map: the file these notes are kept in
+    /// (settings.rs, flattened) reads no numbers back as names.
+    table: Option<Vec<(u8, u8)>>,
+    /// It has another table than that, or may have: the guide's, or one that
+    /// didn't go out whole.
+    table_tried: bool,
+    /// A table was begun and not seen to go out whole. The next one closes it
+    /// first (`kb_core::shinetek::Keyboard::write_table`).
+    table_cut: bool,
     /// What its owner saw in the guide of the two light packets of a live
     /// stream ([`StDriver::light_answer`]); `None`: not tried.
     trials: LightTrials,
@@ -241,7 +260,7 @@ struct LightTrials {
 
 impl Notes {
     fn has_to_be_put_back(&self) -> bool {
-        self.trying_light || self.tried_key.is_some() || !self.keys_back.is_empty()
+        self.trying_light || self.tried_key.is_some() || !self.keys_back.is_empty() || self.table_tried
     }
 
     /// The light from before shows again, or another that its owner chose.
@@ -476,6 +495,10 @@ pub struct StDriver {
     /// What is to be put back was left by an earlier connection: that comes
     /// before anything else.
     from_before: bool,
+    /// The AK820's table got stuck again when it was to be put back: nothing
+    /// more goes out until its cable was out. Its keeper (device.rs) tells a
+    /// new connection, which can't know.
+    gave_up: bool,
     was_reset: bool,
 }
 
@@ -506,8 +529,19 @@ impl StDriver {
             no_live_before: None,
             no_tidy_before: None,
             again: Again::default(),
+            gave_up: false,
             was_reset: false,
         }
+    }
+
+    /// See [`Self::gave_up`]: whether this connection did.
+    pub fn gave_up(&self) -> bool {
+        self.gave_up
+    }
+
+    /// An earlier connection did, and the cable was not out since.
+    pub fn give_up(&mut self) {
+        self.gave_up = self.notes.table_cut;
     }
 
     pub fn protocol(&self) -> Protocol {
@@ -636,6 +670,7 @@ impl StDriver {
 
     /// [`Self::unless_chosen`]: an effect.
     fn set(&mut self, light: Light) -> Result<bool> {
+        self.mend_table()?;
         self.unless_chosen(|kb| kb.set_light_unless_chosen(light))
     }
 
@@ -682,6 +717,9 @@ impl StDriver {
                 left.push(does.way());
             }
         }
+        if self.notes.table_tried {
+            left.push(UnlockStep::Keymap);
+        }
         left
     }
 
@@ -691,7 +729,8 @@ impl StDriver {
     pub fn changed(&self) -> Vec<UnlockStep> {
         let lights = self.left().into_iter().filter(|s| matches!(s, UnlockStep::Effect | UnlockStep::PerKey));
         let key = |t: &TriedKey| if t.plays { UnlockStep::Macros } else { UnlockStep::Keymap };
-        lights.chain(self.notes.tried_key.iter().filter(|_| !self.kb.is_live()).map(key)).collect()
+        let table = self.notes.table_tried.then_some(UnlockStep::Keymap);
+        lights.chain(self.notes.tried_key.iter().filter(|_| !self.kb.is_live()).map(key)).chain(table).collect()
     }
 
     /// The way of writing that gives Page Down back after the guide's key or
@@ -763,6 +802,7 @@ impl StDriver {
             let r = self.kb.status();
             self.check(r)?;
         }
+        self.mend_table()?;
         self.close_left()?;
         if self.notes.trying_light {
             self.bring_back()?;
@@ -777,6 +817,9 @@ impl StDriver {
                 n.keys_back.remove(0);
             });
         }
+        if self.notes.table_tried {
+            self.table_back()?;
+        }
         self.from_before = false;
         Ok(())
     }
@@ -784,7 +827,7 @@ impl StDriver {
     pub fn next_due(&self) -> Option<Instant> {
         // While the guide shows something the actor asks for none of this
         // (device.rs `driver_due`).
-        (!self.left().is_empty()).then(|| self.no_tidy_before.unwrap_or_else(Instant::now))
+        (!self.gave_up && !self.left().is_empty()).then(|| self.no_tidy_before.unwrap_or_else(Instant::now))
     }
 
     pub fn run_due(&mut self) -> Result<()> {
@@ -804,6 +847,7 @@ impl StDriver {
 
     pub fn apply_effect(&mut self, s: &EffectSettings) -> Result<()> {
         let light = light_of(self.kb.board(), s)?;
+        self.mend_table()?;
         // What is saved here goes over everything.
         let r = self.kb.set_light(light);
         self.check(r)?;
@@ -841,6 +885,102 @@ impl StDriver {
             n.painted = n.painting.take();
             n.nothing_tried();
         });
+        Ok(())
+    }
+
+    /// The AK820's save: every key that is changed, and with it the end of
+    /// whatever else had been set on the keyboard.
+    fn write_all_keys(&mut self, map: &LayerMap, held: &mut Held) -> Result<()> {
+        let mut keys = BTreeMap::new();
+        for (led, key) in self.kb.board().leds().filter(|&(_, key)| key != FN_KEY) {
+            let code = code_of(key, map.get(&led).copied().unwrap_or(KeyAction::Default))
+                .ok()
+                .filter(|&c| table::is_target(c))
+                .ok_or_else(|| Error::Refused(ONLY_A_KEY.into()))?;
+            if code != key {
+                keys.insert(key, code);
+            }
+        }
+        if self.saved_table().as_ref() != Some(&keys) || self.notes.table_tried {
+            self.again = Again::default();
+            self.write_table(&keys, Some(held))?;
+            self.keeps_table(&keys);
+        }
+        held.keys = map.clone();
+        Ok(())
+    }
+
+    /// The AK820's keys as last saved from here ([`Notes::table`]).
+    fn saved_table(&self) -> Option<BTreeMap<u8, u8>> {
+        self.notes.table.as_ref().map(|keys| keys.iter().copied().collect())
+    }
+
+    /// The same by the app's record, for when these notes were lost; `None`:
+    /// that has none either.
+    fn recorded_table(&self, held: &Held) -> Option<BTreeMap<u8, u8>> {
+        let code = |led: u8, key: u8| {
+            let code = code_of(key, *held.keys.get(&led)?).ok()?;
+            (code != key && table::is_target(code)).then_some((key, code))
+        };
+        let keys = self.kb.board().leds().filter(|&(_, key)| key != FN_KEY);
+        let keys: BTreeMap<u8, u8> = keys.filter_map(|(led, key)| code(led, key)).take(table::MOST).collect();
+        (!keys.is_empty()).then_some(keys)
+    }
+
+    /// Nothing else goes to the AK820 into a table that was cut off: its
+    /// packets would be taken for the rest of it. So that is closed first, and
+    /// the saved one sent whole.
+    fn mend_table(&mut self) -> Result<()> {
+        if self.notes.table_cut {
+            self.table_back()?;
+        }
+        Ok(())
+    }
+
+    /// `keys` went out whole, and are the ones it has from now on.
+    fn keeps_table(&mut self, keys: &BTreeMap<u8, u8>) {
+        self.note_done(|n| {
+            n.table = Some(keys.iter().map(|(&key, &code)| (key, code)).collect());
+            n.table_tried = false;
+        });
+    }
+
+    /// Send the AK820 `keys` as its whole table. Until somebody says
+    /// otherwise, they are not the ones it keeps ([`Notes::table_tried`]).
+    fn write_table(&mut self, keys: &BTreeMap<u8, u8>, held: Option<&Held>) -> Result<()> {
+        if self.gave_up {
+            return Err(Error::Refused(CUT_TABLE.into()));
+        }
+        let before = (self.notes.table.clone(), self.notes.table_tried, self.notes.table_cut);
+        let (cut, known) = (before.2, before.0.is_some());
+        let recorded = held.filter(|_| !known).and_then(|held| self.recorded_table(held));
+        // On disk first: the next connection has to know, should this one end
+        // in the middle.
+        self.note(|n| {
+            if let Some(keys) = recorded {
+                n.table = Some(keys.into_iter().collect());
+            }
+            n.table_tried = true;
+            n.table_cut = true;
+        })?;
+        let sent = self.kb.write_table(keys, cut);
+        match &sent {
+            Ok(()) => self.note_done(|n| n.table_cut = false),
+            // Not one packet went out: all is as it was.
+            Err(e) if !e.touched => self.note_done(|n| (n.table, n.table_tried, n.table_cut) = before),
+            Err(_) => {}
+        }
+        self.check(sent.map_err(|e| e.why))
+    }
+
+    /// The table of the last save again, or an empty one: every key its own.
+    /// If that gets stuck as well, no more is sent ([`Self::gave_up`]).
+    fn table_back(&mut self) -> Result<()> {
+        let keys = self.saved_table().unwrap_or_default();
+        let sent = self.write_table(&keys, None);
+        self.gave_up |= self.notes.table_cut && matches!(&sent, Err(e) if e.is_stalled());
+        sent?;
+        self.keeps_table(&keys);
         Ok(())
     }
 
@@ -921,10 +1061,12 @@ impl StDriver {
         if layer != Layer::Base {
             return if map.is_empty() { Ok(()) } else { Err(Error::Refused(BASE_ONLY.into())) };
         }
-        self.has("changing a single key")?;
         let board = self.kb.board();
         if let Some(led) = map.keys().find(|led| board.hid(**led).is_none_or(|key| key == FN_KEY)) {
             return Err(StError::Invalid(CodecError::Led(*led)).into());
+        }
+        if board.dialect() == Dialect::Ff01 {
+            return self.write_all_keys(map, held);
         }
         // All of it is looked at before the first key goes out.
         let mut changes = Vec::new();
@@ -1144,7 +1286,7 @@ impl StDriver {
     /// answers, on its cable, and a light changed on it since the last step
     /// is heard of. That is then the one from before.
     fn look(&mut self) -> Result<()> {
-        if self.from_before {
+        if self.from_before || self.notes.table_cut {
             self.tidy()?;
         }
         if self.kb.board().dialect() == Dialect::Ff02 {
@@ -1164,8 +1306,9 @@ impl StDriver {
         if !self.tells_its_light() {
             unread.push(Unread::Light);
         }
-        if self.kb.board().dialect() == Dialect::Ff02 {
-            unread.extend([Unread::Colors, Unread::Keys]);
+        match self.kb.board().dialect() {
+            Dialect::Ff02 => unread.extend([Unread::Colors, Unread::Keys]),
+            Dialect::Ff01 => unread.push(Unread::AllKeys),
         }
         unread
     }
@@ -1386,14 +1529,30 @@ impl Steps for StDriver {
     }
 
     fn change_key(&mut self, held: &Held) -> Result<()> {
-        self.has("changing a single key")?;
         self.look()?;
+        if self.kb.board().dialect() == Dialect::Ff01 {
+            // With the keys of the last save, unless there is no room left.
+            let mut keys = self.saved_table().or_else(|| self.recorded_table(held)).unwrap_or_default();
+            keys.insert(PAGE_DOWN, PAUSE);
+            if keys.len() > table::MOST {
+                keys = BTreeMap::from([(PAGE_DOWN, PAUSE)]);
+            }
+            return self.write_table(&keys, Some(held));
+        }
         self.tries_page_down(held, false)?;
         let r = self.kb.assign_key(PAGE_DOWN, PAUSE);
         self.check(r)
     }
 
     fn key_back(&mut self) -> Result<()> {
+        if self.kb.board().dialect() == Dialect::Ff01 {
+            if !self.notes.table_tried && !self.again.table {
+                return Err(Error::NotNow);
+            }
+            self.table_back()?;
+            self.again.table = true;
+            return Ok(());
+        }
         // Without a change of the guide's its own code would go over what
         // its owner had set.
         let tried = self.notes.tried_key.clone().or_else(|| self.again.key.clone()).ok_or(Error::NotNow)?;

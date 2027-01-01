@@ -1,3 +1,4 @@
+import { hasRoom } from "./changedKeys";
 import { create } from "zustand";
 import type { SaveOptions } from "./errors";
 import type { KeyActionInfo } from "../bindings/KeyActionInfo";
@@ -39,6 +40,11 @@ export interface KeymapStore {
   /** Keys with an action whose default never comes back (their factory
    *  function is one of the keyboard's own): no reset. */
   pinned: Record<KeymapLayer, number[]>;
+  /** So many keys of the keyboard can be changed at the same time
+   *  (`KeyboardLimits.changedKeys`); the page says. */
+  most: number | undefined;
+  /** One more was tried: said until something else is done. */
+  full: boolean;
   /** When `saved` was read from the keyboard itself; `null`: the app's own
    *  record. */
   readMs: number | null;
@@ -136,8 +142,14 @@ export const useKeymap = create<KeymapStore>((set, get) => {
    *  on and unseen it would keep its slot, its text and its shortcut. */
   const change = (patch: Partial<KeymapStore>) => {
     const before = [get().saved, get().draft];
-    update(patch);
+    update({ ...patch, full: false });
     if (saving === 0) tidyAfter(before, get());
+  };
+  /** Whether `led` of `layer` can be changed; else it is said why not. */
+  const room = (layer: KeymapLayer, led: number) => {
+    const ok = hasRoom(get().draft[layer], led, get().most);
+    if (!ok) set({ full: true });
+    return ok;
   };
   const record = (state: KeymapState) => ({
     saved: layersOf(state),
@@ -155,6 +167,8 @@ export const useKeymap = create<KeymapStore>((set, get) => {
     fixed: { base: [], fn: [] },
     builtin: { base: [], fn: [] },
     pinned: { base: [], fn: [] },
+    most: undefined,
+    full: false,
     readMs: null,
     source: null,
     draft: EMPTY,
@@ -174,7 +188,7 @@ export const useKeymap = create<KeymapStore>((set, get) => {
       if (kept.modelId === recordId && !fits && kept.draft) tidyDropped({ ...EMPTY, ...kept.draft }, get());
     },
     setLayer: (layer) => update({ layer }),
-    select: (selected) => set({ selected }),
+    select: (selected) => set({ selected, full: false }),
     assign: (led, action, target) => {
       const { draft } = get();
       const layer = target ?? get().layer;
@@ -182,6 +196,7 @@ export const useKeymap = create<KeymapStore>((set, get) => {
       // default never comes back takes other actions only.
       if (get().fixed[layer].includes(led)) return;
       if (action.kind === "default" && get().pinned[layer].includes(led)) return;
+      if (action.kind !== "default" && !room(layer, led)) return;
       const next = { ...draft[layer] };
       if (action.kind === "default") delete next[led];
       else next[led] = action;
@@ -191,7 +206,7 @@ export const useKeymap = create<KeymapStore>((set, get) => {
     assignAction: (led, action, target) => {
       const { draft, saved, fixed } = get();
       const layer = target ?? get().layer;
-      if (fixed[layer].includes(led)) return;
+      if (fixed[layer].includes(led) || !room(layer, led)) return;
       const chosen = { ...get().chosen };
       const now = draft[layer][led];
       const had = saved?.[layer][led];

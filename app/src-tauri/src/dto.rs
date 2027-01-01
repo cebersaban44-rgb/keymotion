@@ -932,6 +932,11 @@ pub struct KeyboardLimits {
     pub macro_budget: MacroBudgetRule,
     pub screen: ScreenFrameLimits,
     pub key_actions: KeyActionSupport,
+    /// So many keys can do something else at the same time; each save writes
+    /// all of them anew. `None`: any number, one by one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub changed_keys: Option<u8>,
 }
 
 impl KeyboardLimits {
@@ -1729,7 +1734,7 @@ mod tests {
                     "sonix-ff13" => ("", false, "ff13", 135, keys(true)),
                     "ajazz-aa" => (".aa", true, "aa", 0, keys(false)),
                     "shinetek-ff02" => (".st", true, "each", 0, shinetek),
-                    "shinetek-ff01" => (".st1", false, "unknown", 0, shinetek),
+                    "shinetek-ff01" => (".st1", false, "unknown", 0, KeyActionSupport { media: Some(&[]), ..shinetek }),
                     "sparklink" => (
                         ".spark",
                         false,
@@ -1747,7 +1752,7 @@ mod tests {
                     other => panic!("say here what a keyboard of the {other} family is known for"),
                 };
                 let (ff13, aa, spark) = (family == "sonix-ff13", family == "ajazz-aa", family == "sparklink");
-                let media = [("sparklink", 14), ("shinetek-ff02", 18), ("shinetek-ff01", 18)];
+                let media = [("sparklink", 14), ("shinetek-ff02", 18), ("shinetek-ff01", 0)];
                 let media = media.into_iter().find_map(|(of, keys)| (of == family).then_some(keys));
                 assert_eq!(info.limits.key_actions.media.map(<[u16]>::len), media);
                 assert_eq!(json["recordId"], format!("{}{suffix}", m.id));
@@ -1781,9 +1786,11 @@ mod tests {
                     macro_budget: info.limits.macro_budget,
                     screen: ScreenFrameLimits { max_frames: 140, proven_frames, page_ms: 145 },
                     key_actions: actions,
+                    changed_keys: (family == "shinetek-ff01").then_some(12),
                 };
                 assert_eq!(info.limits, limits.on_screen(m.screen.as_ref()), "{}", m.id);
                 assert_eq!(json["limits"]["macroBudget"], budget);
+                assert_eq!(json["limits"].get("changedKeys").is_some(), family == "shinetek-ff01");
                 assert_eq!(json.get("device").or(json.get("aaStatus")), None, "nothing it said yet");
             }
         }
