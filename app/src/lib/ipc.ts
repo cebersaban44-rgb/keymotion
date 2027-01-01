@@ -75,6 +75,7 @@ import f75Geometry from "../bindings/geometry-aula-f75-max.json";
 import v2ProGeometry from "../bindings/geometry-ajazz-ak980-v2-pro.json";
 import mockKeymapCatalog from "../bindings/keymap-catalog.json";
 import mockWindowsShortcuts from "../bindings/windows-shortcuts.json";
+import familyFacts from "../bindings/family-facts.json";
 import mockCatalog from "../bindings/lighting-catalog.json";
 import type { MockBoard } from "./mockBoard";
 import { FF13_FACTS, FF13_LIMITS } from "./offline";
@@ -2220,18 +2221,6 @@ const AA_LIMITS: KeyboardInfo["limits"] = {
   keyActions: { disabled: false, holdMacro: false, holdMacroBroken: false, doubleClick: false },
 };
 
-/** What is known about the "AA" family, as [`FF13_FACTS`]. */
-const AA_FACTS: KeyboardInfo["facts"] = {
-  backups: true,
-  reportsItself: true,
-  saysLightLingers: true,
-  redReadBackIsOpen: false,
-  clockTurnsTheScreen: false,
-  uploadReplacesClock: true,
-  uploadStops: true,
-  knownToOldDriver: false,
-};
-
 /**
  * `?mock=aa769`: an AK980 PRO on AJAZZ's firmware 3.01 ("769") on the cable,
  * the "AA" family, as the simulator reports it; `?mock=aa8802`: an AK980 V2
@@ -2271,7 +2260,7 @@ function mockAaKeyboard(aa: MockAa): KeyboardInfo {
     key: `${aa.modelId}.aa:Usb`,
     modelId: aa.modelId,
     protocol: "ajazz-aa",
-    facts: AA_FACTS,
+    facts: familyFacts["ajazz-aa"],
     recordId: `${aa.modelId}.aa`,
     limits: AA_LIMITS,
     batteryOverUsb: true,

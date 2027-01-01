@@ -322,6 +322,12 @@ pub struct UnknownKeyboard {
     /// It is a 2.4 GHz receiver ([`looks_like_receiver`]): the keyboard it
     /// came with has to be on the cable.
     pub receiver: bool,
+    /// The command family its command channel is of, by the channel's usage
+    /// and layout and, for a family that is not any maker's, by its USB ids
+    /// (`Facts::usb_ids`). `None` for one we don't know, for a receiver, and
+    /// for a SONiX "AA" board: it is listed anyway, and its layouts are read
+    /// when needed.
+    pub speaks: Option<Protocol>,
     /// It speaks a command family we know and is also among the keyboards
     /// the app drives, by the model made for it ([`kb_devices::family`]):
     /// its light effects can be tried. The rest waits for its details.
@@ -495,6 +501,7 @@ fn unknown_among(interfaces: &[HidInterface], status: &[Status], family: &[(u16,
                         collections: Vec::new(),
                         paths: Vec::new(),
                         receiver: false,
+                        speaks: None,
                         family: false,
                         waiting: None,
                     },
@@ -719,12 +726,19 @@ fn classify_with(
         // A SONiX board without a name may be in its bootloader: it is
         // listed as it is, and nothing about it is read.
         let candidate = iface.bus == hid::Bus::Usb && (iface.vid != SONIX_VID || name.is_some());
-        // An "AA" board needs its model file to be driven; one with SONiX's
-        // ids is listed anyway, so its layout has nothing to add.
-        let channel = match (iface.usage_page, iface.usage) {
-            (0xFF13, 0x0001) => true,
-            (0xFF68, 0x0061) => iface.vid != SONIX_VID,
-            _ => false,
+        let ours = |p: Protocol| p.facts().usb_ids.has(iface.vid, iface.pid);
+        let channel = match crate::shape::command_usage(iface.usage_page, iface.usage) {
+            Some(Protocol::SonixFf13) => true,
+            // An "AA" board needs its model file to be driven; one with
+            // SONiX's ids is listed anyway, so its layout has nothing to add.
+            Some(Protocol::AjazzAa) => iface.vid != SONIX_VID,
+            // Not even its layout is read on a keyboard of another maker.
+            // All of these gave their name in owners' reports; one that
+            // doesn't may be in its bootloader.
+            Some(p @ (Protocol::ShinetekFf02 | Protocol::ShinetekFf01 | Protocol::SparkLink)) => {
+                (ours(p) || !c.is_empty()) && name.is_some() && !iface.product_stored
+            }
+            None => false,
         };
         if !candidate || !channel || family_boards.iter().any(|b| b.ids == ids) {
             continue;
@@ -738,10 +752,16 @@ fn classify_with(
         let known = |m: &InterfaceMatch<'static>| {
             !m.model.listed() || m.protocol == protocol || verdicts[at(&verdicts, m)].1.unproven
         };
-        if c.iter().any(known) {
+        // A channel of a family that is not for these ids, next to the
+        // listed keyboard's own channel, says nothing. Without that one, this
+        // is not the listed keyboard (AULA is said to sell an F104ProV2 on
+        // SparkLink's chip under the ids of the "AA" one).
+        let own = |m: &InterfaceMatch<'static>| !ours(protocol) && verdicts[at(&verdicts, m)].1.fitting > 0;
+        if c.iter().any(|m| known(m) || own(m)) {
             continue;
         }
-        let mut board = FamilyBoard { ids, name: name.map(str::to_owned), protocol, model: None };
+        let speaks = ours(protocol).then_some(protocol);
+        let mut board = FamilyBoard { ids, name: name.map(str::to_owned), protocol, speaks, model: None };
         let (mut screen, mut types) = (false, false);
         for i in interfaces.iter().filter(|i| board.has(i)) {
             types |= (i.usage_page, i.usage) == (0x0001, 0x0006);
@@ -850,6 +870,11 @@ fn classify_with(
     let ids: Vec<(u16, u16)> = family_boards.iter().map(|b| b.ids).collect();
     let mut unknown = unknown_among(interfaces, &status, &ids);
     for k in &mut unknown {
+        let types = k.collections.iter().any(|c| (c.0, c.1) == (0x0001, 0x0006));
+        let board = family_boards
+            .iter()
+            .find(|b| k.bus == hid::Bus::Usb && types && !k.receiver && b.ids == (k.vid, k.pid) && b.name == k.product);
+        k.speaks = board.and_then(|b| b.speaks);
         k.family = k.bus == hid::Bus::Usb && driven.is_some_and(|b| b.ids == (k.vid, k.pid) && b.name == k.product);
         if k.bus == hid::Bus::Usb {
             let same = waiting.iter().find(|(ids, product, _)| *ids == (k.vid, k.pid) && *product == k.product);
@@ -892,6 +917,8 @@ struct FamilyBoard {
     ids: (u16, u16),
     name: Option<String>,
     protocol: Protocol,
+    /// The same, when its USB ids say so too ([`UnknownKeyboard::speaks`]).
+    speaks: Option<Protocol>,
     /// The model made for it ([`kb_devices::family`]).
     model: Option<&'static Model>,
 }
@@ -2001,6 +2028,184 @@ mod tests {
         assert_eq!((link.keyboards.len(), link.keyboards[0].connection), (1, ConnectionKind::Dongle));
         let [keyboard, _] = receiver(Some(RECEIVER));
         assert!(classify(&stored([keyboard]), &[], |_| None).keyboards.is_empty());
+    }
+
+    type Collections = &'static [(u16, u16, i32)];
+
+    /// The new families' keyboards as their owners' reports list them:
+    /// ids, name, and each collection (usage page, usage, interface).
+    const NEW_KINDS: [(u16, u16, &str, Protocol, Collections); 6] = {
+        const SHINETEK: Collections = &[
+            (0xFF02, 0x0002, 0),
+            (0x0001, 0x0006, 1),
+            (0x0001, 0x0006, 2),
+            (0x0001, 0x0080, 2),
+            (0x000C, 0x0001, 2),
+            (0xFF01, 0xFF01, 2),
+        ];
+        const OLDER: Collections = &[
+            (0x0001, 0x0006, 0),
+            (0x000C, 0x0001, 1),
+            (0x0001, 0x0080, 1),
+            (0xFF00, 0x0001, 1),
+            (0x0001, 0x0006, 1),
+            (0xFF01, 0x0001, 1),
+        ];
+        [
+            (0x1A2C, 0xA036, "AK820MAX", Protocol::ShinetekFf02, SHINETEK),
+            (0x1A2C, 0xA036, "AK820", Protocol::ShinetekFf02, SHINETEK),
+            (0x1A2C, 0xA143, "AJAZZ Keyboard", Protocol::ShinetekFf02, SHINETEK),
+            (0x1A2C, 0x6E81, "AK820", Protocol::ShinetekFf01, OLDER),
+            (
+                0x1CA6,
+                0x5405,
+                "AJAZZ Keyboard",
+                Protocol::SparkLink,
+                &[
+                    (0x0001, 0x0006, 0),
+                    (0x0001, 0x0006, 1),
+                    (0x000C, 0x0001, 1),
+                    (0x0001, 0x0080, 1),
+                    (0x0001, 0x0002, 1),
+                    (0xFFB0, 0x0001, 2),
+                ],
+            ),
+            (
+                0x1CA6,
+                0x090E,
+                "AJAZZ AK820 V2",
+                Protocol::SparkLink,
+                &[
+                    (0x0001, 0x0006, 2),
+                    (0xFFB0, 0x0001, 3),
+                    (0x0001, 0x0006, 1),
+                    (0xFFF0, 0x0001, 0),
+                    (0x000C, 0x0001, 2),
+                    (0x0001, 0x0002, 2),
+                ],
+            ),
+        ]
+    };
+
+    fn on_usb(vid: u16, pid: u16, name: &str, collections: &[(u16, u16, i32)]) -> Vec<HidInterface> {
+        collections
+            .iter()
+            .map(|&(page, usage, interface_number)| HidInterface {
+                vid,
+                interface_number,
+                path: format!("{vid:04x}-{pid:04x}-{page:04x}-{usage:04x}"),
+                ..collection(pid, page, usage, name)
+            })
+            .collect()
+    }
+
+    /// The layouts of the new families' vendor collections; reading any
+    /// other is a mistake.
+    fn new_layouts(i: &HidInterface) -> Option<Vec<u8>> {
+        Some(hex(match (i.usage_page, i.usage) {
+            (0xFF02, 0x0002) => "06 02 FF 09 02 A1 01 75 08 95 40 09 03 81 00 09 04 91 00 C0",
+            (0xFF01, 0x0001) => "06 01 FF 09 01 A1 01 85 07 75 08 95 3F 09 04 91 02 09 03 B1 02 C0",
+            (0xFFB0, 0x0001) => "06 B0 FF 09 01 A1 01 75 08 95 40 09 02 81 02 09 03 91 02 C0",
+            other => panic!("the layout of {other:04X?} was read"),
+        }))
+    }
+
+    /// Known, listed with what it speaks, and not driven: no channel of it is
+    /// among the ones the app opens.
+    #[test]
+    fn the_new_families_are_known_and_not_driven() {
+        for (vid, pid, name, speaks, collections) in NEW_KINDS {
+            let found = classify(&on_usb(vid, pid, name, collections), &[], new_layouts);
+            assert!(found.keyboards.is_empty(), "{name}");
+            let [k] = &found.unknown[..] else { panic!("{name}: {:?}", found.unknown) };
+            assert_eq!((k.vid, k.pid, k.name(), k.speaks), (vid, pid, Some(name), Some(speaks)));
+            assert!(!k.family && !k.receiver && k.waiting.is_none());
+        }
+        // Another brand's keyboard of SparkLink's is known too.
+        let (.., collections) = NEW_KINDS[4];
+        let found = classify(&on_usb(0x1CA6, 0x3009, "SU66 Max", collections), &[], new_layouts);
+        assert_eq!(found.unknown[0].speaks, Some(Protocol::SparkLink));
+        // Beside a keyboard the app drives.
+        let mut both = ak980_pro().to_vec();
+        both.extend(on_usb(0x1CA6, 0x3009, "SU66 Max", collections));
+        let found = classify(&both, &[], |i| if i.vid == 0x1CA6 { new_layouts(i) } else { descriptors(FF13, FF68)(i) });
+        assert_eq!((found.keyboards.len(), found.unknown.len()), (1, 1));
+        assert_eq!(found.keyboards[0].record_id(), "ajazz-ak980-pro");
+    }
+
+    /// The same channel on a keyboard these commands are not for: its layout
+    /// is not even read.
+    #[test]
+    fn a_new_familys_commands_are_for_its_own_keyboards_only() {
+        fn never(i: &HidInterface) -> Option<Vec<u8>> {
+            panic!("the layout of {:04X} was read", i.usage_page)
+        }
+        let (.., shinetek) = NEW_KINDS[0];
+        let (.., older) = NEW_KINDS[3];
+        let (.., spark) = NEW_KINDS[4];
+        for (vid, pid, name, collections) in [
+            // Shinetek's others: one of them resets itself under a header of
+            // its own on this channel.
+            (0x1A2C, 0xA037, "AK820 Pro", shinetek),
+            (0x1A2C, 0xA144, "AJAZZ Keyboard", shinetek),
+            (0x1A2C, 0x6E82, "AK820", older),
+            // FFB0 is any maker's page to use.
+            (0x1038, 0x1610, "AJAZZ lookalike", spark),
+            (0x3CA2, 0x1201, "AK680", spark),
+            (0x1CA4, 0x0602, "AJAZZ Keyboard", spark),
+        ] {
+            let found = classify(&on_usb(vid, pid, name, collections), &[], never);
+            assert!(found.keyboards.is_empty(), "{vid:04X}:{pid:04X}");
+            assert!(found.unknown.iter().all(|k| k.speaks.is_none()), "{vid:04X}:{pid:04X}");
+        }
+        // SteelSeries' own page, where SparkLink's first question restarts
+        // the keyboard: not one of ours at all.
+        let steel = on_usb(0x1038, 0x1610, "SteelSeries Apex", &[(0x0001, 0x0006, 0), (0xFFC0, 0x0001, 1)]);
+        assert!(classify(&steel, &[], never).unknown.is_empty());
+        // Without a name it may be in its bootloader; a stored name is not
+        // one it gave.
+        let nameless: Vec<_> =
+            on_usb(0x1CA6, 0x5405, "", spark).into_iter().map(|i| HidInterface { product: None, ..i }).collect();
+        assert!(classify(&nameless, &[], never).unknown.iter().all(|k| k.speaks.is_none()));
+        let from_before = stored(on_usb(0x1CA6, 0x5405, "AJAZZ Keyboard", spark));
+        assert!(classify(&from_before, &[], never).unknown.iter().all(|k| k.speaks.is_none()));
+        // A mouse of the same maker, and a receiver, are not asked.
+        let mouse = on_usb(0x1CA6, 0x2001, "AJ199", &[(0x0001, 0x0002, 0), (0x0001, 0x0006, 1), (0xFFB0, 0x0001, 2)]);
+        assert!(classify(&mouse, &[], new_layouts).unknown.iter().all(|k| k.speaks.is_none()));
+        let receiver = classify(&on_usb(0x1CA6, 0x5406, "AJAZZ 2.4G", spark), &[], new_layouts);
+        assert!(receiver.unknown.iter().all(|k| k.receiver && k.speaks.is_none()));
+        // The right ids and usage, another layout.
+        let found = classify(&on_usb(0x1CA6, 0x5405, "AJAZZ Keyboard", spark), &[], |_| {
+            Some(hex("06 B0 FF 09 01 A1 01 85 05 75 08 95 40 09 02 81 02 09 03 91 02 C0"))
+        });
+        assert!(found.unknown.iter().all(|k| k.speaks.is_none()));
+    }
+
+    /// A keyboard of the list ("AA") that comes with SparkLink's channel and
+    /// without its own is another board under the same ids and name: offered
+    /// "Send keyboard details" instead of shown as a keyboard nothing works
+    /// on, and asked nothing.
+    #[test]
+    fn a_listed_keyboard_on_another_makers_chip_is_not_the_listed_one() {
+        let listed = |p: &str| {
+            let all = catalogue().unwrap().iter();
+            all.flat_map(|m| m.modes.iter().map(move |q| (m, q))).find(|(_, q)| q.product_is.iter().any(|n| n == p))
+        };
+        let (m, mode) = listed("AULA F104ProV2").expect("on the list");
+        assert_eq!(m.protocol_of(mode), Protocol::AjazzAa);
+        let (.., spark) = NEW_KINDS[4];
+        let found = classify(&on_usb(mode.vid, mode.pid, "AULA F104ProV2", spark), &[], new_layouts);
+        assert!(found.keyboards.is_empty());
+        assert_eq!((found.unknown.len(), found.unknown[0].speaks), (1, None));
+        // With its own channel it is the listed one, whatever else is there.
+        let own = [(0x0001, 0x0006, 0), (0xFFB0, 0x0001, 2), (0xFF68, 0x0061, 3), (0xFF67, 0x0061, 4)];
+        let found = classify(&on_usb(mode.vid, mode.pid, "AULA F104ProV2", &own), &[], |i| match i.usage_page {
+            0xFF68 => Some(hex(AA_769_FF68)),
+            0xFF67 => Some(hex(AA_769_FF67)),
+            _ => new_layouts(i),
+        });
+        assert_eq!(found.keyboards.first().map(|k| k.model.id.as_str()), Some(m.id.as_str()));
+        assert!(found.unknown.is_empty());
     }
 
     #[test]
