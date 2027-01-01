@@ -404,6 +404,12 @@ impl<C: FeaturePort> Driver<C> {
         matches!(self, Self::Aa(d) if d.odd_light())
     }
 
+    /// Whether the last save of a light counts by its owner's word alone
+    /// ([`AaDriver::by_owners_word`]).
+    pub fn by_owners_word(&self) -> bool {
+        matches!(self, Self::Aa(d) if d.by_owners_word())
+    }
+
     /// The owner looked at that light ([`AaDriver::light_answer`]). Nothing
     /// is sent.
     pub fn light_answer(&mut self, right: bool, per_key: bool) -> Result<()> {

@@ -80,6 +80,7 @@ test("the AA driver's failures say what to do, not 'something went wrong'", () =
       "the keyboard took the light and answered otherwise: is it as wanted? (the effect read back differs from what was written)",
       "err.oddLight",
     ],
+    ["the light just saved no longer waits for an answer", "err.lightLater"],
     ["the keymap read back differs from what was written", "err.verify"],
     ["channel not usable: the device was removed", "err.noKeyboard"],
     // The restore's own failure stays first: only part of it is back.

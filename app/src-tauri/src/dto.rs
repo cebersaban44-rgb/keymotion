@@ -1163,6 +1163,9 @@ pub struct KeyboardRestoreResult {
     /// The light went back as off: the backup says it with a number that is
     /// no effect of this keyboard.
     pub effect_off: bool,
+    /// The light was left as it is: nobody knows for certain what the backup
+    /// says of it.
+    pub effect_unsure: bool,
 }
 
 impl From<kb_core::spark::Restored> for KeyboardRestoreResult {
@@ -1183,6 +1186,7 @@ impl From<kb_core::spark::Restored> for KeyboardRestoreResult {
             effect: None,
             effect_left: None,
             effect_off: false,
+            effect_unsure: false,
         }
     }
 }
@@ -1207,6 +1211,7 @@ impl From<kb_core::aa::RestoreReport> for KeyboardRestoreResult {
             effect: None,
             effect_left: r.effect_left,
             effect_off: r.effect_off,
+            effect_unsure: r.effect_unsure,
         }
     }
 }

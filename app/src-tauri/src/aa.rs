@@ -655,6 +655,12 @@ impl AaDriver {
         self.kb.odd_light().is_some()
     }
 
+    /// Whether the last save of a light counts by its owner's word alone
+    /// ([`AaKeyboard::by_owners_word`]): no proof that it reads back.
+    pub fn by_owners_word(&self) -> bool {
+        self.kb.by_owners_word()
+    }
+
     /// The owner looked at the light the keyboard answered otherwise to.
     /// "As wanted": it is saved, and the same answer isn't asked about again
     /// on this keyboard and firmware. Nothing is sent to the keyboard.
@@ -672,9 +678,8 @@ impl AaDriver {
                 tracing::warn!("the owner's answer about the light was not kept: {e}");
             }
         }
-        self.read_back.effect = Some(now_ms());
+        // It didn't read back as written: `read_back` stays as it was.
         if per_key {
-            self.read_back.per_key = Some(now_ms());
             self.note_seen();
         }
         Ok(())
@@ -791,7 +796,9 @@ impl AaDriver {
         self.note_sixth();
         self.after_io();
         self.check(r)?;
-        self.read_back.effect = Some(now_ms());
+        if !self.by_owners_word() {
+            self.read_back.effect = Some(now_ms());
+        }
         Ok(())
     }
 
@@ -802,7 +809,9 @@ impl AaDriver {
         self.note_sixth();
         self.after_io();
         self.check(r)?;
-        self.read_back.per_key = Some(now_ms());
+        if !self.by_owners_word() {
+            self.read_back.per_key = Some(now_ms());
+        }
         self.note_seen();
         Ok(())
     }

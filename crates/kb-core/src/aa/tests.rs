@@ -3525,7 +3525,45 @@ fn what_its_owner_saw_counts_and_no_write_goes_by_it() {
     k.apply_effect(&red_breath()).unwrap();
     let n = writes(&sim);
     let r = k.restore(&backup, Some(PINK)).unwrap();
-    assert_eq!((r.effect_left, writes(&sim)), (Some(25), n));
+    assert_eq!((r.effect_left, r.effect_unsure, writes(&sim)), (Some(25), true, n));
+}
+
+/// A level its owner found right ("brightness 5 reads as 3") says nothing
+/// where the keyboard was at 3 already: a dropped save looks the same. It
+/// counts where the answer moved, and where the same light went again. In a
+/// backup nobody knows what that 3 was.
+#[test]
+fn a_level_its_owner_saw_counts_only_where_the_answer_moved() {
+    let sim = Sim::ak980();
+    sim.state().brightness_reads = Some((5, 3));
+    let at = |brightness| EffectSettings { brightness, ..red_breath() };
+    let mut k = on(&sim, Sim::model(), Sim::usb());
+    k.apply_effect(&at(4)).unwrap();
+    assert!(!k.by_owners_word());
+    assert!(k.apply_effect(&at(5)).is_err() && k.odd_light().is_some());
+    k.light_is_right().unwrap();
+    assert!(k.by_owners_word(), "no proof that it reads back");
+    k.apply_effect(&at(5)).unwrap();
+    assert!(k.by_owners_word(), "nor is the same again");
+    k.apply_effect(&at(4)).unwrap();
+    assert!(!k.by_owners_word());
+    k.apply_effect(&at(5)).unwrap();
+    let backup = k.read_all().unwrap();
+    assert_eq!(backup.effect.0[9], 3);
+
+    // At 3 and dropped: no save. Its owner is asked, and sees it.
+    k.apply_effect(&at(3)).unwrap();
+    sim.state().faults.ignore_writes = Some(cmd::SET_EFFECT);
+    assert!(matches!(k.apply_effect(&at(5)), Err(AaError::Readback { what: "effect" })));
+    assert!(k.odd_light().is_some() && !k.by_owners_word());
+    k.light_is_wrong();
+    sim.state().faults.ignore_writes = None;
+    k.read_all().unwrap();
+
+    k.apply_effect(&at(4)).unwrap();
+    let n = writes(&sim);
+    let r = k.restore(&backup, Some(PINK)).unwrap();
+    assert_eq!((r.effect_left, r.effect_unsure, writes(&sim)), (Some(red_breath().mode), true, n));
 }
 
 /// Keyboards that answered otherwise than firmware 769, as their owners'
@@ -3641,6 +3679,20 @@ fn off_that_was_dropped_over_painted_keys_is_told() {
         k.apply_effect(&EffectSettings { brightness: 3, ..off }).unwrap();
         k.apply_effect(&EffectSettings { brightness: 3, ..off }).unwrap();
     }
+}
+
+/// What an Off goes over is read right before it: keys painted in another
+/// program since the last read, and the save dropped, is no save.
+#[test]
+fn what_goes_off_is_read_first() {
+    let sim = Sim::ak980();
+    let mut k = on(&sim, Sim::model(), Sim::usb());
+    k.apply_effect(&red_breath()).unwrap();
+    sim.state().set_effect_by_another_tool([128, 0xFF, 0xFF, 0xFF, 0, 0, 0, 0, 0, 5, 3, 0, 0, 0, 0xAA, 0x55]);
+    sim.state().faults.ignore_writes = Some(cmd::SET_EFFECT);
+    let off = EffectSettings { mode: 0, brightness: 2, ..red_breath() };
+    assert!(matches!(k.apply_effect(&off), Err(AaError::Readback { what: "effect" })));
+    assert_eq!(sim.state().effect[0], 128, "still lit");
 }
 
 /// Keys painted in another program after this one had saved off read as 0

@@ -525,6 +525,9 @@ pub struct RestoreReport {
     /// The light went back as off, which the backup says with another number
     /// than 0 ([`Lights::is_off`]).
     pub effect_off: bool,
+    /// The effect was left out because nobody knows for certain what the
+    /// backup says of it ([`AaKeyboard::light_is_right`]).
+    pub effect_unsure: bool,
     /// Sections left alone because the keyboard or the backup does not have
     /// them ([`Section`]).
     pub lacking: Vec<Section>,
@@ -744,6 +747,8 @@ pub struct AaKeyboard<P: OutputPort> {
     light_answers: Vec<effect::Difference>,
     /// The last save of a light the keyboard took and answered otherwise.
     odd_light: Option<(AaEffect, Vec<effect::Difference>)>,
+    /// The last save of a light counts by its owner's word alone.
+    by_owners_word: bool,
     /// What the keyboard said right after it took `written`.
     answered: Option<AaEffect>,
 }
@@ -770,6 +775,7 @@ impl<P: OutputPort> AaKeyboard<P> {
             zero_told: false,
             light_answers: Vec::new(),
             odd_light: None,
+            by_owners_word: false,
             answered: None,
             upload_interrupted: None,
             upload_cooldown: UPLOAD_COOLDOWN,
@@ -1421,10 +1427,24 @@ impl<P: OutputPort> AaKeyboard<P> {
     }
 
     /// Whether `read`, right after a save of `written`, says that it was
-    /// taken: by what is known of the keyboard, or by what its owner saw.
-    fn reads_back(&self, written: &AaEffect, read: &AaEffect) -> bool {
+    /// taken: by what is known of the keyboard, or by what its owner saw. A
+    /// level its owner saw says so only where the answer `moved` with the
+    /// save: a keyboard that is at that level and dropped it says the same.
+    fn reads_back(&self, written: &AaEffect, read: &AaEffect, moved: bool) -> bool {
         let differs = written.differences(&self.read_after(written, read));
+        let level = differs.iter().any(|d| d.part != effect::Part::Mode);
+        self.all_answered(&differs) && (moved || !level)
+    }
+
+    fn all_answered(&self, differs: &[effect::Difference]) -> bool {
         differs.iter().all(|d| self.light_answers.contains(d))
+    }
+
+    /// Whether the last save of a light counts by its owner's word alone (now,
+    /// or for the same answer before): it did not read back as written, and is
+    /// no proof of anything.
+    pub fn by_owners_word(&self) -> bool {
+        self.by_owners_word
     }
 
     /// The answers its owner said are right ([`Self::light_is_right`]).
@@ -1458,10 +1478,11 @@ impl<P: OutputPort> AaKeyboard<P> {
             }
         }
         self.written = Some(written);
+        self.by_owners_word = true;
         // As the keyboard reads now: it was read again after that save.
         let raw = self.snapshot.as_ref().map(|s| s.effect.0.clone()).unwrap_or_default();
         if let Ok(read) = AaEffect::decode(&raw) {
-            self.answered = self.reads_back(&written, &read).then_some(read);
+            self.answered = self.reads_back(&written, &read, true).then_some(read);
             let read = self.interpret(read);
             self.effect = Some(read);
             self.patch_snapshot(|s| {
@@ -1603,21 +1624,29 @@ impl<P: OutputPort> AaKeyboard<P> {
             return Err(AaError::Unsupported(NO_SUCH_EFFECT));
         }
         let mut e = self.as_written(*e);
-        self.odd_light = None;
+        (self.odd_light, self.by_owners_word) = (None, false);
+        if e.mode == 0 {
+            // What goes off: keys painted in another program since the last
+            // read, perhaps.
+            self.read_effect()?;
+        }
         let resets = self.watch.resets;
         let before = self.snapshot.as_ref().map(|s| s.effect.0.clone());
         let was_off = self.effect.is_some_and(|r| r.mode_known && r.effect.mode == 0);
+        // The answer is another than before, or the same light went again.
+        let last = self.written;
+        let moved = |e: &AaEffect, raw: &Vec<u8>| before.as_ref() != Some(raw) || last.as_ref() == Some(e);
         let (mut raw, mut back) = match self.send_effect(&e, lights.top) {
             Err(err) if e.above_family() && self.reads_on(&err, resets) => {
                 tracing::info!("a sixth level ended in an error ({err}); the fifth goes");
                 e = levels_in_range(e, effect::MAX_LEVEL);
                 let sent = self.send_effect(&e, effect::MAX_LEVEL)?;
-                self.sixth_failed = self.reads_back(&e, &sent.1);
+                self.sixth_failed = self.reads_back(&e, &sent.1, moved(&e, &sent.0));
                 sent
             }
             sent => sent?,
         };
-        if e.above_family() && !self.reads_back(&e, &back) {
+        if e.above_family() && !self.reads_back(&e, &back, moved(&e, &raw)) {
             tracing::info!(brightness = back.brightness, speed = back.speed, "no sixth level kept; the fifth goes");
             // A light key or the maker's program in between, or a reset
             // (nothing it was told was kept), says nothing about the level.
@@ -1625,22 +1654,27 @@ impl<P: OutputPort> AaKeyboard<P> {
             let level = only_sixth_differs(&e, &self.read_after(&e, &back)) || before.as_ref() == Some(&raw);
             e = levels_in_range(e, effect::MAX_LEVEL);
             (raw, back) = self.send_effect(&e, effect::MAX_LEVEL)?;
-            self.sixth.refused |= level && self.reads_back(&e, &back) && self.watch.resets == resets;
+            let fifth = self.reads_back(&e, &back, moved(&e, &raw));
+            self.sixth.refused |= level && fifth && self.watch.resets == resets;
         }
         self.zero_told |= e.shows_per_key() && back.mode == 0;
         // Most keyboards say 0 for off and for painted keys alike. The old
         // answer to the byte, when other levels went with the off: dropped.
         let same_as_before = before.as_ref() == Some(&raw) && e.levels() != back.levels();
-        let taken = self.reads_back(&e, &back) && !(e.mode == 0 && !was_off && same_as_before);
+        let dropped = e.mode == 0 && !was_off && same_as_before;
+        let taken = self.reads_back(&e, &back, moved(&e, &raw)) && !dropped;
+        let differs = e.differences(&self.read_after(&e, &back));
+        self.by_owners_word = taken && !differs.is_empty();
         self.answered = taken.then_some(back);
         let read = self.remember(back);
         if !taken {
             self.written = None;
             self.effect = Some(self.interpret(back));
-            let differs = e.differences(&self.read_after(&e, &back));
             let strange = match differs.iter().find(|d| d.part == effect::Part::Mode) {
                 Some(d) => !effect::is_valid_mode(d.read),
-                None => before.as_ref() != Some(&raw),
+                // Levels its owner saw here before, and that were there
+                // already: dropped, or the same again. They see it.
+                None => before.as_ref() != Some(&raw) || !differs.is_empty() && self.all_answered(&differs),
             };
             let failed = self.readback_failed("effect", &e.encode_to(effect::TOP_LEVEL)?, &raw);
             self.odd_light = (strange && self.watch.resets == resets).then_some((e, differs));
@@ -1678,7 +1712,7 @@ impl<P: OutputPort> AaKeyboard<P> {
     fn send_effect(&mut self, e: &AaEffect, top: u8) -> Result<(Vec<u8>, AaEffect)> {
         let data = e.encode_to(top)?;
         self.write_block(cmd::SET_EFFECT, &data)?;
-        self.written = Some(*e);
+        (self.written, self.answered) = (Some(*e), None);
         match self.read_back(cmd::EFFECT, effect::LEN, "effect") {
             Ok(raw) => {
                 let back = AaEffect::decode(&raw)?;
@@ -2210,6 +2244,25 @@ impl<P: OutputPort> AaKeyboard<P> {
         table
     }
 
+    /// Whether the backup's light is one this keyboard gives an answer for that
+    /// only its owner vouched for, right after a save: what it says in a backup
+    /// nobody knows, be it the effect's number or a level the effect has.
+    fn is_unsure(&self, backup: &AaSnapshot) -> bool {
+        let Ok(said) = AaEffect::decode(&backup.effect.0) else { return false };
+        self.light_answers.iter().any(|d| {
+            let mut meant = said;
+            let (part, known) = match d.part {
+                effect::Part::Mode => (&mut meant.mode, self.lights().is_off(said.mode)),
+                effect::Part::Brightness => (&mut meant.brightness, false),
+                effect::Part::Speed => (&mut meant.speed, false),
+                effect::Part::Direction => (&mut meant.direction, false),
+            };
+            let told = *part == d.read && !known;
+            *part = d.wrote;
+            told && !meant.matches_readback(&said)
+        })
+    }
+
     /// The effect a restore writes, if any: `saved` is the backup's (its
     /// mode as known, [`AaSnapshot::effect`]), `fresh` the keyboard's now.
     fn plan_effect(
@@ -2227,12 +2280,8 @@ impl<P: OutputPort> AaKeyboard<P> {
         let off = self.zero_is_off() && backup.effect.0.first() == Some(&0);
         let saved = if off { AaEffect { mode: 0, ..saved } } else { self.without_off_number(saved) };
         let lights = self.lights();
-        // A number only its owner vouched for, for a light just saved: what
-        // it says in a backup nobody knows.
-        let raw = backup.effect.0.first().copied().unwrap_or_default();
-        let vouched = |d: &effect::Difference| d.part == effect::Part::Mode && d.read == raw;
-        if !lights.is_off(raw) && self.light_answers.iter().any(vouched) {
-            *left = Some(raw);
+        if self.is_unsure(backup) {
+            *left = backup.effect.0.first().copied();
             return Ok(None);
         }
         let color = backup.effect_color.map(EffectColor::from).or(effect_color);
@@ -2312,6 +2361,7 @@ impl<P: OutputPort> AaKeyboard<P> {
     pub fn restore(&mut self, backup: &AaSnapshot, effect_color: Option<EffectColor>) -> Result<RestoreReport> {
         self.ensure_writable()?;
         check_sanity(backup, self.usb).map_err(AaError::NotSane)?;
+        self.by_owners_word = false;
         let (Some(now), Some(then)) = (self.info, backup.device_info()) else {
             return Err(AaError::NotSane(vec![NOTHING_READ.into()]));
         };
@@ -2362,6 +2412,7 @@ impl<P: OutputPort> AaKeyboard<P> {
             Some((fresh_effect, fresh_per_key)) => {
                 let effect =
                     self.plan_effect(backup, fresh_effect, effect_color, &mut guessed, &mut report.effect_left)?;
+                report.effect_unsure = effect.is_none() && self.is_unsure(backup);
                 let mut per_key = perkey::well_formed(&backup.per_key.0);
                 self.keep_other_per_key_slots(&mut per_key, &fresh_per_key);
                 guard::guard_per_key(&per_key)?;

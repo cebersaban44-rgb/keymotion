@@ -2087,9 +2087,9 @@ struct Actor {
     write_by: Option<FeatureId>,
     /// The way of writing that request uses (an untested model's lock).
     write_step: Option<UnlockStep>,
-    /// Who saved the light that waits for its owner's word, and as what
+    /// As what the light was saved that waits for its owner's word
     /// ([`ERR_ODD_LIGHT`]).
-    asked_light: Option<(FeatureId, UnlockStep)>,
+    asked_light: Option<UnlockStep>,
     /// Every keyboard's guided test answers and unlocks (trial.rs).
     trials: crate::trial::Trials,
     /// The unsupported keyboards of the last look: id and fingerprint.
@@ -2384,7 +2384,7 @@ impl Actor {
             }
             Request::LightAnswer { right, reply } => {
                 let asked = self.asked_light.take();
-                let per_key = asked.is_some_and(|(_, step)| step == UnlockStep::PerKey);
+                let per_key = asked == Some(UnlockStep::PerKey);
                 // Nothing is opened or sent for it: an answer about a light
                 // from before the keyboard was connected again is none.
                 let fits = self.open_driver().is_some_and(Driver::odd_light);
@@ -2393,16 +2393,12 @@ impl Actor {
                     Some(c) => c.driver.light_answer(right, per_key).map_err(|e| e.to_string()),
                     None => Err(crate::driver::NO_LIGHT_TO_ANSWER.into()),
                 };
-                match asked {
-                    // As wanted: that save went well after all.
-                    Some((by, step)) if right && r.is_ok() => {
-                        (self.write_by, self.write_step) = (Some(by), Some(step));
-                        self.reply_write(reply, r);
-                    }
-                    _ => {
-                        let _ = reply.send(r);
-                    }
+                // As wanted: that way of saving stays open here. For the guide
+                // it ended in an error all the same, which its owner judges.
+                if let Some(step) = asked.filter(|_| right && r.is_ok()) {
+                    self.keep_used(step);
                 }
+                let _ = reply.send(r);
             }
             Request::RemoveKeyColors(reply) => {
                 self.write_by = Some(FeatureId::LightingPerKey);
@@ -5855,8 +5851,6 @@ impl Actor {
         self.guide_do(|s| Ok(s.lights())).map_err(|end| end.err().unwrap_or_default())
     }
 
-    /// Send the answer to a write, which may count for its step
-    /// ([`Self::count_write`]).
     /// A light saved on the Lighting page that the keyboard took and answered
     /// otherwise: only its owner can say whether it is right, so the error
     /// asks. Nobody looks for a save from anywhere else: that one failed.
@@ -5867,11 +5861,13 @@ impl Actor {
             if !page || !self.open_driver().is_some_and(Driver::odd_light) {
                 return e;
             }
-            self.asked_light = self.write_step.map(|step| (by, step));
+            self.asked_light = self.write_step;
             format!("{ERR_ODD_LIGHT} ({e})")
         })
     }
 
+    /// Send the answer to a write, which may count for its step
+    /// ([`Self::count_write`]).
     fn reply_write<T>(&mut self, reply: Reply<T>, r: Result<T, String>) {
         self.count_write(r.is_ok());
         let _ = reply.send(r);
@@ -5888,9 +5884,12 @@ impl Actor {
         if matches!(self.write_by, Some(FeatureId::ProfilesByApp | FeatureId::Agents)) {
             return;
         }
-        if well {
+        // A light that counts by its owner's word did not read back as written.
+        let lights = [UnlockStep::Effect, UnlockStep::MoreEffects, UnlockStep::PerKey, UnlockStep::Restore];
+        let word = lights.contains(&step) && self.open_driver().is_some_and(Driver::by_owners_word);
+        if well && !word {
             self.step_done(step);
-        } else if self.went_out {
+        } else if well || self.went_out {
             self.step_failed(step);
         }
     }
@@ -7280,6 +7279,13 @@ mod tests {
             assert_eq!(sent(&sim), n);
             light(&mut a, 7, page).unwrap();
             light(&mut a, 7, FeatureId::ProfilesByApp).unwrap();
+            // None of it is a proof that the light reads back: not for the
+            // guide's own check, and not for what its results say of a save.
+            let read_back = info(&a).aa_status.unwrap().read_back;
+            assert!(read_back.effect.is_none() && a.written_steps.is_empty(), "{read_back:?}");
+            sim.state().faults.effect_reads = None;
+            light(&mut a, 7, page).unwrap();
+            assert!(!a.written_steps.is_empty(), "as written: now it is");
             drop(a);
             let (mut a, _sim) = actor(&dir.0, "odd-light");
             a.handle(Request::ConfirmFirmware("3.01".into()));
