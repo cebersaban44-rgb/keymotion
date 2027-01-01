@@ -198,7 +198,8 @@ fn no_other_effect_packet_passes() {
 }
 
 /// Any two of the five bytes over their whole range, the others as the
-/// page sends them: nothing passes that no light has.
+/// page sends them: nothing passes but the lights and the two packets that
+/// open something.
 #[test]
 fn no_pair_of_effect_bytes_opens_a_way_around() {
     for board in FF02 {
@@ -206,6 +207,8 @@ fn no_pair_of_effect_bytes_opens_a_way_around() {
             .into_iter()
             .map(|l| light::set(board, l).unwrap().remove(0).wire)
             .chain(live::start(board).unwrap().into_iter().map(|s| s.wire))
+            // The switch to the painted colours, where the board has one.
+            .chain(paint::mode_data(board).map(|data| wire(cmd::EFFECT, &data)))
             // The steady light at its page's fixed speed.
             .chain((0..5).flat_map(|b| (0..=7).map(move |c| wire(cmd::EFFECT, &[6, b, 2, 0, c]))))
             .collect();

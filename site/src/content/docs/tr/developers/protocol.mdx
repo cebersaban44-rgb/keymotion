@@ -531,7 +531,7 @@ Bir `FF02` paketi `AA 55 CC 33`, bir komut, verisi ve 64 bayta kadar sıfırdan 
 | `07` | efekt−1, parlaklık−1, hız−1, yön, renk numarası | Bir efekt kurar. `0E` aynı beş değeri **başka sırayla** bildirir: efekt, renk, parlaklık, hız, yön. |
 | `07` | `AA 00 00 00 00` (AK820 MAX), `7F 04 02 00 07` (AK108 V2) | Canlı kipi açar. Onu kesin olarak yalnız bir efekt kapatır. |
 | `F0`–`F5` | 54 bayt | Canlı karenin altıda biri: 18 LED, her biri üç bayt. |
-| `0B`, `F6`–`FB`, `0A` | tablo numarası; 54'er bayt; yok | Her tuş için bir renk saklar. |
+| `0B`, `F6`–`FB`, `0A` | tablo numarası; 54'er bayt; yok | Her tuş için bir renk saklar. AK820 MAX'te önce `07` ile `17 04 03 00 07` gider; Windows programı böyle yapıyor. |
 | `04` | katman, tuş, yeni tuş | Tek bir tuşu değiştirir. Tuşun kendi kodu, kendi işlevini geri verir. |
 
 AK108 V2'nin sayfası ışık paketlerini iki kez gönderiyor; Keymotion'ın kodu da öyle yapıyor. AK820'ye yalnız `07 FF FF`, efekt−1, parlaklık−1 ve hız−1 gidiyor; yazılım sürümü `07` numaralı özellik raporundan okunuyor.
@@ -540,12 +540,12 @@ AK108 V2'nin sayfası ışık paketlerini iki kez gönderiyor; Keymotion'ın kod
 
 Buradaki kurallar öteki ailelerdekinden sıkı, çünkü bir hata başkasının klavyesinde olur:
 
-- **Yalnız komut değil, paketin tamamı denetleniyor.** Bir ışık, ancak üreticinin kendi menüsünden çıkabiliyorsa koruma katmanından geçiyor. Böylece paketler sayılabiliyor ve testler sayıyor: AK820 MAX'te 3.730, AK108 V2'de 3.490, AK820'de 455.
+- **Yalnız komut değil, paketin tamamı denetleniyor.** Bir ışık, ancak üreticinin kendi menüsünden çıkabiliyorsa koruma katmanından geçiyor. Böylece paketler sayılabiliyor ve testler sayıyor: AK820 MAX'te 3.730, AK108 V2'de 3.490, AK820'de 455. Ayrıca kodu hiç görmemiş birinin üreticinin programlarından çıkardığı listelerle bayt bayt karşılaştırılıyorlar (`crates/kb-core/tests/golden`).
 - **Ürün kimliği belirliyor.** Kardeş kartların adı, koleksiyonları ve çerçevesi aynı, komut tablosu değil: `14` birinde saati, ötekinde nokta ekranın resmini kuruyor. Yukarıdaki tabloda olmayan bir ürüne ya da durum cevabında kendini başka bir klavye diye tanıtana hiçbir şey gönderilmiyor.
 - **Sıra önemli.** Son canlı parçadan sonraki numara olan `F6` belleğe yazar. Bu yüzden canlı kare `F5`'te biter ve açık bir canlı kip ister; saklanan renkler de yalnız ilk parçadan sonuncuya sırayla geçer.
 - **Cevap vermeyen klavyeye hiçbir şey gitmiyor.** Her yazma, son 0,7 saniyede cevaplanmış bir durum sorusu ister (canlı kareler arasında 2 saniye).
 
-Hiç gönderilmeyenler: `00`–`02` (makrolar; komut baytı unutulan paket makro yazar), `08` (Bluetooth eşleşmeleri dahil fabrika ayarları), `0F` (bütün tuş atamalarını unutur), `09`, `0C`, `0D`, `10`, `13`, `14`, ekran komutları, AK820'nin tuş tabloları ile sıfırlaması `F0 AA` ve güncelleyiciye ait her şey.
+Hiç gönderilmeyenler: `00`–`02` (makrolar; komut baytı unutulan paket makro yazar), `05` (bir sayfada ışığı kapatıyor; bir klavyenin ona uyduğu görülmedi), `08` (Bluetooth eşleşmeleri dahil fabrika ayarları), `0F` (bütün tuş atamalarını unutur), `09`, `0C`, `0D`, `10`, `13`, `14`, ekran komutları, AK820'nin tuş tabloları ile sıfırlaması `F0 AA` ve güncelleyiciye ait her şey.
 
 ## Teşekkürler
 
