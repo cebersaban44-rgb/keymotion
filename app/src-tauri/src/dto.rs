@@ -652,6 +652,9 @@ pub struct TrialInfo {
     /// Those open because owners saw them work: nothing to try. Not one the
     /// user said didn't work here: that one is the guide's again.
     pub proven: Vec<kb_features::UnlockStep>,
+    /// Those open only because this computer saved with them before: nobody
+    /// has answered, here or elsewhere, and the guide still asks.
+    pub used: Vec<kb_features::UnlockStep>,
     /// Steps answered "Didn't work" on this keyboard.
     pub failed: Vec<kb_features::UnlockStep>,
     /// The step the guide shows now, open for the session.
