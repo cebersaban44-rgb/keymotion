@@ -18,7 +18,7 @@
 //! * The maker's silences are kept ([`kb_protocol::shinetek::Step`]).
 //! * No write is ever sent again by itself: the keyboard confirms none, so
 //!   there is nothing to go by. The one exception is the AK820's key table
-//!   ([`write_table`]): it always goes whole, so the same table once more
+//!   ([`Keyboard::write_table`]): it always goes whole, so the same table once more
 //!   does no harm, and one cut off half-way might.
 //! * A failed write closes the connection for good
 //!   ([`StError::needs_reopen`]).
@@ -75,7 +75,10 @@ pub const FRAME_INTERVAL: Duration = Duration::from_millis(50);
 /// How long after a light was sent the keyboard may still say it back: two of
 /// the reports it sends by itself.
 pub const ECHO: Duration = Duration::from_secs(10);
-/// How often [`write_table`] sends the AK820's key table before it gives up
+/// How long a packet of the AK820's key table may take. Its page sends them
+/// all again when one took longer.
+pub const TABLE_PACKET_WAIT: Duration = Duration::from_secs(2);
+/// How often [`Keyboard::write_table`] sends the table before it gives up
 /// (its page: four times).
 pub const TABLE_ATTEMPTS: usize = 4;
 /// Silence before a table that got stuck is closed and sent again (the page:
@@ -217,7 +220,8 @@ pub fn open(hid: &Hid, iface: &HidInterface, journal: Journal) -> Result<Keyboar
     Ok(Keyboard::new(Box::new(channel), board, journal))
 }
 
-/// Why the AK820's key table could not be written ([`write_table`]).
+/// Why the AK820's key table could not be written
+/// ([`Keyboard::write_table`]).
 #[derive(Debug, thiserror::Error)]
 #[error("{why}")]
 pub struct TableNotWritten {
@@ -225,51 +229,6 @@ pub struct TableNotWritten {
     /// Something of it went out, or may have: nobody knows what the keys do
     /// now, until a whole table has gone.
     pub touched: bool,
-}
-
-/// Write the AK820's key table: the keys of `changed` act as what they are
-/// given (at most [`table::MOST`]), **every other key is its own again, and
-/// macros are gone**, whoever assigned them. Empty, it is the way back.
-///
-/// `connect` opens the keyboard, or hands over the connection there is. It is
-/// called again when a packet got stuck: on a new connection, after
-/// [`TABLE_REST`], the table is closed and sent from its first packet, up to
-/// [`TABLE_ATTEMPTS`] times in all. The keyboard confirms nothing, so what
-/// comes back says that the packets were taken, not that the keys changed.
-///
-/// Before the first packet the caller has to write down that the table is
-/// being written: if the app goes down in the middle, the next connection
-/// has to send it again.
-pub fn write_table(
-    mut connect: impl FnMut() -> Result<Keyboard>,
-    changed: &BTreeMap<u8, u8>,
-) -> std::result::Result<Keyboard, TableNotWritten> {
-    let mut touched = false;
-    for left in (0..TABLE_ATTEMPTS).rev() {
-        let why = match connect() {
-            Err(why) => why,
-            Ok(mut kb) => {
-                let before = kb.writes_sent();
-                let done = if touched { kb.close_table() } else { Ok(()) };
-                match done.and_then(|()| kb.set_table(changed)) {
-                    Ok(()) => return Ok(kb),
-                    Err(why) => {
-                        // The packet that got stuck counts: it may have
-                        // arrived.
-                        touched |= kb.writes_sent() != before || kb.broken;
-                        why
-                    }
-                }
-                // Dropped here: a channel with a write still pending is
-                // closed before the next one opens.
-            }
-        };
-        if !why.needs_reopen() || left == 0 {
-            return Err(TableNotWritten { why, touched });
-        }
-        tracing::warn!(left, "key table not taken, sent again: {why}");
-    }
-    unreachable!("the last attempt returns")
 }
 
 impl Keyboard {
@@ -597,20 +556,61 @@ impl Keyboard {
         self.run(&steps)
     }
 
-    /// The AK820's whole key table, once ([`write_table`]).
-    fn set_table(&mut self, changed: &BTreeMap<u8, u8>) -> Result<()> {
-        let steps = table::write(self.board(), changed)?;
-        self.ready(FRESH)?;
-        self.run(&steps)
-    }
-
-    /// Close a table that the connection before this one left half sent.
-    fn close_table(&mut self) -> Result<()> {
-        let step = table::close(self.board())?;
-        self.talk = Talk::after_cut_table(self.board());
-        self.quiet_until = self.quiet_until.max(self.port.now() + TABLE_REST);
-        self.ready(FRESH)?;
-        self.run(&[step])
+    /// Write the AK820's key table: the keys of `changed` act as what they
+    /// are given (at most [`table::MOST`]), **every other key is its own
+    /// again, and macros are gone**, whoever assigned them. Empty, it is the
+    /// way back.
+    ///
+    /// `cut`: a table begun before, on this connection or an earlier one, was
+    /// not seen to go out whole. It is closed first, as the page does, or the
+    /// new one would begin in the middle of it.
+    ///
+    /// A packet that isn't taken within [`TABLE_PACKET_WAIT`] is called off;
+    /// after [`TABLE_REST`] the table is closed and sent from its first
+    /// packet, [`TABLE_ATTEMPTS`] times in all, and then no more. (The page
+    /// goes on with the rest after its last try, over a part that may be
+    /// incomplete. That is not done here.) The keyboard confirms nothing:
+    /// `Ok` says that the packets were taken, not that the keys changed.
+    ///
+    /// Before this is called, the caller has to write down that a table is
+    /// being written: if the app goes down in the middle, the next connection
+    /// has to know (`cut`), and send one whole.
+    pub fn write_table(
+        &mut self,
+        changed: &BTreeMap<u8, u8>,
+        mut cut: bool,
+    ) -> std::result::Result<(), TableNotWritten> {
+        let untouched = |why| TableNotWritten { why, touched: false };
+        let steps = table::write(self.board(), changed).map_err(|e| untouched(e.into()))?;
+        let close = table::close(self.board()).map_err(|e| untouched(e.into()))?;
+        self.usable().map_err(untouched)?;
+        let before = self.writes;
+        let mut left = TABLE_ATTEMPTS;
+        loop {
+            if cut {
+                // Before anything else is asked of it, too.
+                self.quiet_until = self.quiet_until.max(self.port.now() + TABLE_REST);
+                self.pause_until(self.quiet_until);
+            }
+            let sent = self.ready(FRESH).and_then(|()| {
+                if cut {
+                    self.talk = Talk::after_cut_table(self.board());
+                    self.run(std::slice::from_ref(&close))?;
+                }
+                self.run(&steps)
+            });
+            let Err(why) = sent else { return Ok(()) };
+            left -= 1;
+            // The packet that got stuck counts: it may have arrived.
+            let touched = self.writes != before || self.broken;
+            if left == 0 || !matches!(why, StError::Transport(TransportError::WriteStalled(_))) {
+                return Err(TableNotWritten { why, touched });
+            }
+            tracing::warn!(left, "key table not taken, sent again: {why}");
+            // Called off, not pending: the channel is as good as before.
+            self.broken = false;
+            cut = true;
+        }
     }
 
     /// Give `key` its own function back: no other key's code, no macro.
