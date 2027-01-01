@@ -72,6 +72,9 @@ const RULES: Rule[] = [
   [/could not be backed up first, so nothing was restored/i, "err.aa.restoreNoBackup"],
   [/backup is not of the keyboard on the usb cable|backup is from another keyboard/i, "err.aa.otherKeyboard"],
   [/not a keyboard backup|backup not read|backup format \d+ is not known|backup damaged:/i, "err.aa.badBackup"],
+  // The keyboard is there and takes nothing (kb-transport `WriteStalled`),
+  // in every family.
+  [/the keyboard took no report for \d+ ms/i, "err.stalled"],
   [/does not look as expected, so nothing is written/i, "err.aa.notSane"],
   [/no backup of the keyboard could be saved/i, "err.aa.noBackup"],
   [/does not report its effect colou?r/i, "err.aa.color"],
@@ -212,6 +215,7 @@ export const EXPECTED: ReadonlySet<MessageKey> = new Set<MessageKey>([
   "err.tooLarge",
   "err.badFile",
   "err.noKeyboard",
+  "err.stalled",
   // A survey answer that waits for the connection, the service, a new day,
   // or can't be given any more from here.
   "err.survey.offline",

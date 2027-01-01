@@ -27,6 +27,11 @@ pub enum TransportError {
     ReportTooLong { len: usize, max: usize },
     #[error("timed out after {0} ms waiting for an input report")]
     Timeout(i32),
+    /// The device is there and takes nothing: Windows still held the write
+    /// after so many ms. Its own kind, as what helps is its own too (the
+    /// cable out for some seconds; report 117).
+    #[error("the keyboard took no report for {0} ms")]
+    WriteStalled(u32),
     #[error("refused: {0}")]
     Refused(&'static str),
     #[cfg(windows)]
@@ -37,3 +42,10 @@ pub enum TransportError {
 }
 
 pub type Result<T> = std::result::Result<T, TransportError>;
+
+/// Whether an error's text says [`TransportError::WriteStalled`]. A command
+/// family's error carries it in words of its own, and the app keeps what
+/// failed as text; this way every family's is known, a new one's too.
+pub fn stalled(text: &str) -> bool {
+    text.contains("the keyboard took no report for")
+}

@@ -76,12 +76,13 @@ pub struct Faults {
     pub corrupt: Option<u8>,
     /// The n-th FF68 write fails (as a stalled write does).
     pub fail_write: Option<usize>,
-    /// FF68 takes nothing, from the first question on, as an owner's AK980
-    /// PRO (firmware 0x0307, report 117): every write fails as Windows says
-    /// it there, and nothing reaches the keyboard. Unlike there, without the
-    /// second each of them takes. Another owner's was cured by pulling the
-    /// cable out for some seconds: the app's simulator clears it then.
-    pub stalled: bool,
+    /// So many writes to FF68 fail as on an owner's AK980 PRO that took
+    /// nothing (firmware 0x0307, report 117): with Windows' own words, and
+    /// without the second each of them takes there. Nothing reaches the
+    /// keyboard. `usize::MAX`: every one. Another owner's was cured by
+    /// pulling the cable out for some seconds: the app's simulator clears it
+    /// then.
+    pub stalls: usize,
     /// Writes are echoed with their first data byte changed.
     pub garble_echo: bool,
     /// Writes of this command are echoed but not done.
@@ -468,7 +469,10 @@ impl SimState {
                     self.upload_open = false;
                 }
                 self.writes += 1;
-                if self.faults.stalled {
+                if self.faults.stalls > 0 {
+                    if self.faults.stalls < usize::MAX {
+                        self.faults.stalls -= 1;
+                    }
                     return Err(AaError::Transport(kb_transport::hid::stalled_write()));
                 }
                 if self.faults.fail_write == Some(self.writes) {

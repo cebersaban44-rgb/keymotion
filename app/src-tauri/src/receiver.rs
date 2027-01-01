@@ -312,7 +312,9 @@ impl Link {
             Err(e) => {
                 let text = e.to_string();
                 self.failed(&e);
-                Err(text)
+                // The receiver took nothing: what helps a keyboard on its
+                // cable doesn't help here.
+                Err(if kb_transport::stalled(&text) { ERR_SILENT.into() } else { text })
             }
         }
     }

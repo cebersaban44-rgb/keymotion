@@ -497,6 +497,9 @@ pub enum Request {
     /// up to it (reads only; nothing for an "04 xx" keyboard, whose records
     /// are what the app wrote).
     RereadKeyboard(Reply<()>),
+    /// The user's "Try again" on a keyboard that takes nothing
+    /// ([`ChannelFailed`]): ask it at once. Only asks.
+    AskAgain(Reply<()>),
     /// Describe an unsupported keyboard for a support request: its ids,
     /// names, collections and their report descriptors. Read-only: the
     /// descriptors come from Windows, nothing is sent to the keyboard.
@@ -630,6 +633,7 @@ impl Request {
             | Self::ApplyKeymap { .. }
             | Self::ApplyMacros { .. }
             | Self::RereadKeyboard(_)
+            | Self::AskAgain(_)
             | Self::DescribeUnsupported { .. }
             | Self::UploadScreen { .. }
             | Self::RestoreKeyboard { .. }
@@ -1430,6 +1434,16 @@ fn stuck_keys(samples: &[Vec<kb_winsys::held::Modifier>]) -> Option<String> {
 /// whole keyboard, and a stalling one would keep the actor busy.
 const AA_REOPEN_BACKOFF: Duration = Duration::from_secs(30);
 
+/// The same for a keyboard that takes nothing ([`ChannelFailed::stalls`]),
+/// by how often it did so already, the last for good: what helps is its
+/// cable out and in, and that is seen at once. Every try holds the actor for
+/// the second a write waits.
+const STALLED_BACKOFF: [Duration; 3] = [AA_REOPEN_BACKOFF, Duration::from_secs(2 * 60), Duration::from_secs(10 * 60)];
+
+/// Between the first try to open a keyboard that takes nothing and the
+/// second, on a new handle.
+const OPEN_ONCE_MORE: Duration = Duration::from_millis(300);
+
 /// Background work waits before opening a failed "AA" channel again.
 const ERR_AA_REOPEN_LATER: &str = "the keyboard did not answer when it was opened; it is tried again later";
 
@@ -1614,6 +1628,20 @@ impl UsbKeyboard {
     }
 }
 
+/// The command channel of the keyboard on the cable failed, and nothing has
+/// answered since.
+#[derive(Debug, Clone)]
+struct ChannelFailed {
+    path: String,
+    /// Background work opens it again only after this.
+    until: Instant,
+    /// How often in a row the keyboard took nothing
+    /// (`kb_transport::TransportError::WriteStalled`): it is there and
+    /// doesn't answer, and the pages say so. 0 when the channel failed in
+    /// another way.
+    stalls: usize,
+}
+
 struct Actor {
     app: Ui,
     shared: Arc<Mutex<Snapshot>>,
@@ -1621,9 +1649,8 @@ struct Actor {
     ports: Ports,
     /// Cancels of screen uploads (DeviceHandle::cancel_upload).
     uploads: Arc<UploadCancels>,
-    /// An "AA" channel on this path failed: background work opens it again
-    /// only after this ([`AA_REOPEN_BACKOFF`]).
-    aa_reopen_after: Option<(String, Instant)>,
+    /// Set until the channel answers or the keyboard leaves the cable.
+    channel_failed: Option<ChannelFailed>,
     /// The driver's own work ([`Driver::next_due`]) is not looked at again
     /// before this (it had nothing it could do).
     driver_rest_until: Option<Instant>,
@@ -1802,7 +1829,7 @@ impl Actor {
             // Set by `spawn`.
             ports: Ports::Hid(None),
             uploads: Arc::new(UploadCancels::default()),
-            aa_reopen_after: None,
+            channel_failed: None,
             driver_rest_until: None,
             programs: running_conflict,
             peers: Vec::new(),
@@ -2135,6 +2162,12 @@ impl Actor {
             Request::RereadKeyboard(reply) => {
                 let _ = reply.send(self.reread_aa_contents());
             }
+            Request::AskAgain(reply) => {
+                let asked = self.with_command(|d| d.device_info()).map(|_| ());
+                // What the answer was goes on the pages with it.
+                self.enumerate();
+                let _ = reply.send(asked);
+            }
             Request::DescribeUnsupported { id, reply } => {
                 let _ = reply.send(self.describe_unsupported(&id));
             }
@@ -2234,6 +2267,10 @@ impl Actor {
         }
         if let Some(left) = self.aa_driver().and_then(crate::aa::AaDriver::settling) {
             self.clock_due = Some((Instant::now() + left, attempts));
+            return;
+        }
+        if let Some(until) = self.stalled_until() {
+            self.clock_due = Some((until, attempts));
             return;
         }
         self.clock_due = None;
@@ -2954,15 +2991,16 @@ impl Actor {
     /// Run `f` against the wired command channel, opening it on demand in
     /// the detected keyboard's family (an "AA" keyboard is read whole when
     /// it opens). Any transport error drops the handle so the next call
-    /// reopens it. For the user's own requests: an "AA" keyboard whose
-    /// channel failed is tried again at once.
+    /// reopens it. For the user's own requests: a keyboard whose channel
+    /// failed is tried again at once.
     fn with_open<T>(&mut self, f: impl FnOnce(&mut Command) -> driver::Result<T>) -> Result<T, String> {
         self.with_open_as(false, f)
     }
 
     /// [`Self::with_open`] for the actor's own work (live frames, the
     /// mirror, device reads, the driver's due work): an "AA" keyboard whose
-    /// channel failed is opened again at most every [`AA_REOPEN_BACKOFF`].
+    /// channel failed is opened again at most every [`AA_REOPEN_BACKOFF`],
+    /// and one that takes nothing less and less ([`STALLED_BACKOFF`]).
     fn with_open_background<T>(&mut self, f: impl FnOnce(&mut Command) -> driver::Result<T>) -> Result<T, String> {
         self.with_open_as(true, f)
     }
@@ -2982,10 +3020,11 @@ impl Actor {
         let read_when_opened = protocol.facts().read_when_opened;
         let fits = |c: &Command| c.path == path && c.driver.protocol() == protocol && c.record_id == usb.record_id;
         if !self.command.as_ref().is_some_and(fits) {
-            let waiting = self.aa_reopen_after.as_ref().is_some_and(|(p, until)| *p == path && Instant::now() < *until);
-            if background && read_when_opened && waiting {
+            let failed = self.channel_failed.as_ref().filter(|f| f.path == path);
+            if background && failed.is_some_and(|f| Instant::now() < f.until) {
                 return Err(ERR_AA_REOPEN_LATER.into());
             }
+            let known_stalled = failed.is_some_and(|f| f.stalls > 0);
             let target = OpenTarget {
                 protocol,
                 model: usb.model,
@@ -2995,16 +3034,25 @@ impl Actor {
             };
             // A handle being replaced takes its stream with it.
             self.command = None;
-            let driver = match self.ports.open_command(&path, &target) {
+            let mut opened = self.ports.open_command(&path, &target);
+            if !known_stalled && opened.as_ref().is_err_and(|e| kb_transport::stalled(e)) {
+                // Once more, on a handle of its own: nothing was written, so
+                // nothing is written twice. Never for what `f` does below.
+                tracing::info!("the keyboard took nothing when it was opened; once more");
+                std::thread::sleep(OPEN_ONCE_MORE);
+                opened = self.ports.open_command(&path, &target);
+            }
+            let driver = match opened {
                 Ok(driver) => driver,
                 Err(e) => {
-                    if read_when_opened {
-                        self.aa_reopen_after = Some((path, Instant::now() + AA_REOPEN_BACKOFF));
-                    }
+                    self.note_channel_failed(path, read_when_opened, kb_transport::stalled(&e));
                     return Err(e);
                 }
             };
-            self.aa_reopen_after = None;
+            // It was read: it answers. The other families' tell with `f`.
+            if read_when_opened {
+                self.channel_answers();
+            }
             if let Some(d) = driver.aa() {
                 let read_only = d.read_only();
                 let read_only = read_only.as_ref().map_or("no", crate::aa::ReadOnly::kind);
@@ -3017,7 +3065,10 @@ impl Actor {
         }
         let cmd = self.command.as_mut().expect("opened above");
         match f(cmd) {
-            Ok(v) => Ok(v),
+            Ok(v) => {
+                self.channel_answers();
+                Ok(v)
+            }
             Err(e) => {
                 // The keyboard now and then refuses one real-time frame
                 // (`FF`, about 1 in 100); the next one goes 50 ms later.
@@ -3029,12 +3080,57 @@ impl Actor {
                 }
                 if e.is_transport() {
                     self.command = None;
-                    if read_when_opened {
-                        self.aa_reopen_after = Some((path, Instant::now() + AA_REOPEN_BACKOFF));
-                    }
+                    self.note_channel_failed(path, read_when_opened, e.is_stalled());
                 }
                 Err(e.to_string())
             }
+        }
+    }
+
+    /// The command channel on `path` failed; `stalled`: the keyboard took
+    /// nothing. `waits`: background work leaves it alone for a while
+    /// whatever failed (a family whose keyboards are read when opened).
+    fn note_channel_failed(&mut self, path: String, waits: bool, stalled: bool) {
+        let before = self.channel_failed.take().filter(|f| f.path == path).map_or(0, |f| f.stalls);
+        if !stalled {
+            let until = Instant::now() + AA_REOPEN_BACKOFF;
+            self.channel_failed = waits.then_some(ChannelFailed { path, until, stalls: 0 });
+            return;
+        }
+        let wait = STALLED_BACKOFF[before.min(STALLED_BACKOFF.len() - 1)];
+        if before == 0 {
+            tracing::warn!("the keyboard is connected and takes nothing");
+            // The pages say so at once.
+            self.next_enumerate = Instant::now();
+        }
+        tracing::info!(wait_s = wait.as_secs(), "a keyboard that takes nothing is asked again later");
+        self.channel_failed = Some(ChannelFailed { path, until: Instant::now() + wait, stalls: before + 1 });
+    }
+
+    /// The keyboard on the cable answered.
+    fn channel_answers(&mut self) {
+        if self.channel_failed.take().is_some_and(|f| f.stalls > 0) {
+            tracing::info!("the keyboard answers again");
+            self.device_read = None;
+            self.next_enumerate = Instant::now();
+        }
+    }
+
+    /// The keyboard on the cable takes nothing ([`ChannelFailed::stalls`]).
+    fn is_stalled(&self) -> bool {
+        self.channel_failed.as_ref().is_some_and(|f| f.stalls > 0 && Some(&f.path) == self.command_path.as_ref())
+    }
+
+    /// Until when the app's own work leaves such a keyboard alone.
+    fn stalled_until(&self) -> Option<Instant> {
+        self.channel_failed.as_ref().filter(|f| self.is_stalled() && Instant::now() < f.until).map(|f| f.until)
+    }
+
+    /// Ask a keyboard that takes nothing now and then, so that the pages
+    /// stop saying so once it answers, whoever looks at them.
+    fn ask_stalled_again(&mut self) {
+        if self.is_stalled() && self.stalled_until().is_none() && self.quiet == Quiet::Off {
+            let _ = self.with_command_background(|d| d.device_info());
         }
     }
 
@@ -3357,6 +3453,12 @@ impl Actor {
         if self.command.as_ref().is_some_and(|c| Some(&c.path) != self.command_path.as_ref()) {
             self.command = None;
         }
+        // Off the cable (a power cut is what helps one that took nothing),
+        // or on another path: a new start.
+        if self.channel_failed.as_ref().is_some_and(|f| Some(&f.path) != self.command_path.as_ref()) {
+            self.channel_failed = None;
+        }
+        self.ask_stalled_again();
         let device = self.refresh_device_report();
         self.keep_receiver(&detected, &interfaces);
 
@@ -3396,6 +3498,7 @@ impl Actor {
             let reach = k.reach(|i| read_layout(ports, layouts, &i.path, i.release, i.usage_page));
             (info.top_key, info.top_media) = (reach.key, reach.media);
             if k.connection == ConnectionKind::Usb {
+                info.stalled = self.is_stalled() && self.usb.as_ref().is_some_and(|u| u.record_id == k.record_id());
                 info.aa_status =
                     self.aa_driver().filter(|d| d.record_id() == k.record_id()).map(crate::aa::AaDriver::status);
                 if k.protocol().facts().reports_settings {
@@ -3787,6 +3890,10 @@ impl Actor {
         let settling = self.aa_driver().and_then(crate::aa::AaDriver::settling);
         if let (Some(left), Some(back)) = (settling, &mut self.settings_back) {
             back.due = Some(Instant::now() + left);
+            return;
+        }
+        if let (Some(until), Some(back)) = (self.stalled_until(), &mut self.settings_back) {
+            back.due = Some(until);
             return;
         }
         let Some(mut back) = self.settings_back.take() else { return };
@@ -7125,22 +7232,116 @@ mod tests {
             assert!(sim.state().packets.len() > sent);
         }
 
+        fn save(a: &mut Actor) -> Result<(), String> {
+            call(a, |r| Request::ApplyEffect(settings(), FeatureId::LightingEffect, r))
+        }
+
+        /// How often the simulated keyboard's command channel was opened.
+        fn opens(a: &Actor) -> usize {
+            let Ports::Sim(board) = &a.ports else { unreachable!() };
+            board.opened.load(Ordering::SeqCst)
+        }
+
+        /// The wait before background work opens the channel again is over.
+        fn wait_over(a: &mut Actor) {
+            a.channel_failed.as_mut().expect("a channel that failed").until = Instant::now();
+        }
+
         /// An owner's AK980 PRO (report 117): on the cable, and its command
-        /// channel takes nothing. What is said of it is what helps, and it
+        /// channel takes nothing. It is said so, with what helps, and it
         /// works once the cable was out.
         #[test]
         fn a_keyboard_that_takes_nothing_works_after_a_replug() {
             let dir = TempDir::new("actor-stalled");
             let (mut a, sim) = actor(&dir.0, "stalled");
             a.handle(Request::ConfirmFirmware("3.01".into()));
-            let save = |a: &mut Actor| call(a, |r| Request::ApplyEffect(settings(), FeatureId::LightingEffect, r));
+            // The first try to read it, and one more on a new handle.
+            assert_eq!(opens(&a), 2);
+            let k = info(&a);
+            assert!(k.stalled && k.aa_status.is_none());
+            let why = |k: &KeyboardInfo, id| k.feature_states.iter().find(|s| s.id == id).unwrap().reason;
+            assert_eq!(why(&k, FeatureId::LightingEffect), Some(Reason::NoResponse));
+            // The user's save tries at once, and says what is the matter.
             let e = save(&mut a).unwrap_err();
             assert!(e.contains("took no report"), "{e}");
+            assert_eq!(opens(&a), 3, "once: it is known by now");
             assert!(sim.state().packets.is_empty(), "nothing reached it");
             cable(&mut a, false);
+            assert!(a.channel_failed.is_none());
             cable(&mut a, true);
+            let k = info(&a);
+            assert!(!k.stalled && k.aa_status.is_some(), "read at once, with nobody asking for it");
+            assert_eq!(why(&k, FeatureId::LightingEffect), None);
             save(&mut a).unwrap();
             assert!(!sim.state().sent(cmd::SET_EFFECT).is_empty());
+        }
+
+        #[test]
+        fn a_keyboard_that_takes_nothing_is_asked_less_and_less() {
+            let dir = TempDir::new("actor-stalled-waits");
+            let (mut a, sim) = actor(&dir.0, "stalled");
+            let left = |a: &Actor| a.stalled_until().expect("left alone").saturating_duration_since(Instant::now());
+            a.handle(Request::ConfirmFirmware("3.01".into()));
+            a.handle(Request::SetLayer(LightLayer::Gauges, Some(frame(&[(1, 9)], 1.0))));
+            a.handle(Request::SetMirror(Some(MirrorExpect::default())));
+            let mut tried = opens(&a);
+            for wait in [30, 120, 600, 600] {
+                let now = left(&a);
+                assert!(now <= Duration::from_secs(wait) && now > Duration::from_secs(wait - 5), "{wait}: {now:?}");
+                // Neither frames, the mirror, the clock nor a look at what is
+                // plugged in open it meanwhile.
+                a.clock_due = Some((Instant::now(), CLOCK_ATTEMPTS));
+                a.run_clock_due(Instant::now());
+                assert_eq!(a.clock_due.map(|(_, left)| left), Some(CLOCK_ATTEMPTS), "no attempt is used up");
+                for _ in 0..3 {
+                    a.send_live();
+                    a.send_mirror();
+                    a.enumerate();
+                }
+                assert_eq!(opens(&a), tried, "{wait}");
+                wait_over(&mut a);
+                a.enumerate();
+                tried += 1;
+                assert_eq!(opens(&a), tried, "{wait}: asked once");
+            }
+            assert!(info(&a).stalled);
+            // It answers without the cable having been out: known by the
+            // next question, the app's own or the user's.
+            sim.state().faults.stalls = 0;
+            call(&mut a, Request::AskAgain).unwrap();
+            let k = info(&a);
+            assert!(!k.stalled && k.aa_status.is_some() && a.channel_failed.is_none());
+            sim.state().faults.stalls = usize::MAX;
+            assert!(save(&mut a).is_err());
+            a.enumerate();
+            assert!(info(&a).stalled);
+            assert!(call(&mut a, Request::AskAgain).unwrap_err().contains("took no report"));
+            sim.state().faults.stalls = 0;
+            wait_over(&mut a);
+            a.enumerate();
+            assert!(!info(&a).stalled);
+        }
+
+        /// A first read that stalls gets a second handle; a write that
+        /// stalls is the user's to send again.
+        #[test]
+        fn a_read_is_tried_once_more_and_a_write_never() {
+            let dir = TempDir::new("actor-stalled-once");
+            let (mut a, sim) = actor_with(&dir.0, "", |sim| sim.state().faults.stalls = 1);
+            assert_eq!(opens(&a), 2);
+            assert!(!info(&a).stalled && info(&a).aa_status.is_some(), "nobody noticed");
+            a.handle(Request::ConfirmFirmware("3.01".into()));
+            let asked = sim.state().packets.len();
+            sim.state().faults.stalls = 1;
+            let e = save(&mut a).unwrap_err();
+            assert!(e.contains("took no report"), "{e}");
+            assert_eq!((opens(&a), sim.state().packets.len()), (2, asked), "nothing went after it");
+            assert!(sim.state().sent(cmd::SET_EFFECT).is_empty());
+            a.enumerate();
+            assert!(info(&a).stalled);
+            save(&mut a).unwrap();
+            a.enumerate();
+            assert!(!info(&a).stalled);
         }
 
         #[test]
@@ -7179,7 +7380,7 @@ mod tests {
             assert!(e.starts_with(ERR_KEYBOARD_NOT_READ), "{e}");
             // Once the wait is over, a frame opens it again.
             let path = a.command_path.clone().unwrap();
-            a.aa_reopen_after = Some((path, Instant::now()));
+            a.channel_failed = Some(ChannelFailed { path, until: Instant::now(), stalls: 0 });
             a.send_live();
             assert_eq!(opened.load(Ordering::SeqCst), opens + 3);
         }

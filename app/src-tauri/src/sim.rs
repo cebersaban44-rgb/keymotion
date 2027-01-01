@@ -391,7 +391,7 @@ impl SimBoard {
                     "silent" => s.faults = Faults { silent_info: true, ..s.faults.clone() },
                     "erased" => s.erased_per_key(),
                     "booting" => s.power_on(std::time::Duration::from_secs(3)),
-                    "stalled" => s.faults.stalled = true,
+                    "stalled" => s.faults.stalls = usize::MAX,
                     "unplugged" => radio.cable = false,
                     "turned" => s.info[28] = 1,
                     "high-first" => s.info[35] = 1,
@@ -433,7 +433,7 @@ impl SimBoard {
             ff13.state().gone = !radio.cable;
         }
         if !radio.cable {
-            self.sim.state().faults.stalled = false;
+            self.sim.state().faults.stalls = 0;
         }
         self.radio = radio;
     }

@@ -1186,6 +1186,9 @@ pub struct KeyboardInfo {
     pub modes: Vec<ModeInfo>,
     pub has_command_channel: bool,
     pub has_display_channel: bool,
+    /// On the cable, and its command channel takes nothing: connected, but
+    /// not answering (device.rs `ChannelFailed`).
+    pub stalled: bool,
     pub ble_name: Option<String>,
     pub ble_address: Option<String>,
     /// Bluetooth only: the paired keyboard says it is connected right now.
@@ -1311,6 +1314,8 @@ impl KeyboardInfo {
             modes,
             has_command_channel: k.command.is_some(),
             has_display_channel: k.display.is_some(),
+            // Known by the device actor, once it asked.
+            stalled: false,
             ble_name: k.ble.as_ref().map(|b| b.name.clone()),
             ble_address: k.ble.as_ref().map(|b| b.address_text.clone()),
             // Windows' "connected" property, by its events (kb-transport
@@ -1692,6 +1697,9 @@ pub struct TrayTexts {
     pub conn_bluetooth: String,
     /// A paired Bluetooth keyboard Windows does not see connected.
     pub conn_bluetooth_off: String,
+    /// After the cable's name: the keyboard on it takes nothing.
+    #[serde(default = "default_conn_silent")]
+    pub conn_silent: String,
     pub focus: String,
     pub focus_start: String,
     pub focus_pause: String,
@@ -1835,6 +1843,9 @@ fn default_action_game_body() -> String {
     "Your saved text isn't typed while a game or a full-screen program is in front.".into()
 }
 
+fn default_conn_silent() -> String {
+    "no answer".into()
+}
 fn default_battery_low_title() -> String {
     "Keyboard battery low".into()
 }
@@ -1868,6 +1879,7 @@ impl Default for TrayTexts {
             conn_dongle: s("2.4 GHz receiver"),
             conn_bluetooth: s("Bluetooth"),
             conn_bluetooth_off: s("Bluetooth: not connected"),
+            conn_silent: default_conn_silent(),
             focus: s("Focus timer"),
             focus_start: s("Start"),
             focus_pause: s("Pause"),
