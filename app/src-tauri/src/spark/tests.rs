@@ -285,6 +285,7 @@ fn it_is_opened_through_the_ports_and_shows_its_keys() {
         protocol: Protocol::SparkLink,
         model: kb_core::aa::sim::Sim::model(),
         record_id: "ak820-v2.spark".into(),
+        firmware: Some(0x0100),
         data_dir: Some(dir.0.clone()),
         app_effect: None,
     };
