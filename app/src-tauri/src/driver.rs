@@ -545,8 +545,17 @@ impl<C: FeaturePort> Driver<C> {
         }
     }
 
-    /// Hear what its owner chose on the keyboard while something waits to be
-    /// put back. Nothing is sent.
+    /// It says by itself when its light is changed on it, and wants to be
+    /// heard ([`Self::hear`]) now and then.
+    pub fn speaks(&self) -> bool {
+        match self {
+            Self::Ff13(_) | Self::Aa(_) | Self::Spark(_) => false,
+            Self::St(d) => d.speaks(),
+        }
+    }
+
+    /// Hear what its owner chose on the keyboard since the last time. Nothing
+    /// is sent.
     pub fn hear(&mut self) -> Result<()> {
         match self {
             Self::Ff13(_) | Self::Aa(_) | Self::Spark(_) => Ok(()),
