@@ -29,6 +29,7 @@ import { getDiagnostics, guideLights, openMakersPage } from "../lib/ipc";
 import {
   actsFor,
   answerKind,
+  askKind,
   backKind,
   closeKindGuide,
   confirmLight,
@@ -109,6 +110,7 @@ const STOP: Partial<Record<string, MessageKey>> = {
 /** Why the first button of a step may be answered "not now", by the step. */
 const LACKS: Partial<Record<KindScreen, MessageKey>> = { perKey: "kg.paint.painted", keymap: "kg.notNow.key", macros: "kg.notNow.macro" };
 
+const INTERRUPTED = { cable: "kg.interrupted", window: "kg.interrupted.window", waits: "kg.interrupted.waits" } as const;
 const CLOSED = { done: "kg.closed.done", cut: "kg.closed.cut", undone: "kg.closed.undone", later: "kg.closed.later", away: "kg.closed.away" } as const;
 
 // ------------------------------------------------------ outside the guide
@@ -399,7 +401,7 @@ function Step({ p, away }: { p: KindProgress; away: boolean }) {
           <Waiting data="cable">{t("kg.cable.out")}</Waiting>
         ) : (
           <>
-            {interrupted && <Hint data="interrupted">{t(interrupted === "window" ? "kg.interrupted.window" : "kg.interrupted")}</Hint>}
+            {interrupted && <Hint data={`interrupted-${interrupted}`}>{t(INTERRUPTED[interrupted])}</Hint>}
             {first ? <Read p={p} /> : isWay(at) ? <Way p={p} way={at} /> : at === "ask" ? <AskStep /> : at === "light" ? <LightStep /> : at === "backup" ? <BackupStep p={p} /> : <CableStep p={p} />}
             {notNow && (
               <Hint warn icon={TriangleAlert} data="not-now">
@@ -554,6 +556,12 @@ function LightStep() {
   const [list, setList] = useState<EffectRequest[]>([]);
   const listening = tells && !byList;
   useEffect(() => (listening ? listenForLight() : undefined), [listening]);
+  // Back here only for its light, on a new connection: what was noted before
+  // is asked for at once, to be confirmed. (Listening asks by itself.)
+  const back = useKindGuide((s) => s.resume !== null && s.here && !s.asked && s.busy === null && !s.notNow && s.error === null && !s.stopped);
+  useEffect(() => {
+    if (back && !listening) askKind();
+  }, [back, listening]);
   useEffect(() => {
     if (!key || listening) return;
     let live = true;

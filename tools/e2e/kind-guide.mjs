@@ -100,7 +100,12 @@ function guide(h, kind, quiet = false) {
     arrives: async (step) => {
       await h.until(`["light", ${at(step)}].includes(document.querySelector("[data-guide-panel]")?.dataset.guidePanel)`, `${kind}: the guide at "${step}", or asking for the light first`);
       if (step === "light" || (await h.page(`return document.querySelector("[data-guide-panel]").dataset.guidePanel;`)) === step) return;
-      await g.light();
+      const how = await h.until(
+        `document.querySelector('[data-kind-confirm]:not([disabled])') ? "noted" : document.querySelector('[data-kind-ok="heard"]') ? "heard" : document.querySelector("[data-kind-pick] option:nth-child(3)") ? "list" : null`,
+        `${kind}: its light, before "${step}"`,
+      );
+      if (how === "noted") await press("[data-kind-confirm]");
+      else await g.light();
       await g.next();
       await g.shows(step);
     },
@@ -124,7 +129,7 @@ function standIn(h) {
  *  without `at`, as on the first day. */
 async function load(h, kind, at, query = "") {
   const steps = Object.keys(BUTTONS[kind]);
-  const before = at ? steps.slice(0, steps.indexOf(at)) : [];
+  const before = at === "done" ? steps : at ? steps.slice(0, steps.indexOf(at)) : [];
   const book = at && {
     [KEYS[kind]]: {
       model: "AK820",
@@ -278,7 +283,8 @@ export const KIND_GUIDE = Object.keys(BUTTONS).flatMap((kind) => [
           h.check(await h.page(`return document.querySelector("[data-guide-next]").disabled && !document.querySelector("[data-kind-press]");`), `${kind}, ${step}: no button without the keyboard`);
           await k.in();
           await g.gone('[data-kind-wait="cable"]');
-          if (buttons.length > 1) await g.see('[data-kind-hint="interrupted"]', "the step starting over");
+          if (buttons.length > 1) await g.see('[data-kind-hint="interrupted-cable"]', "the step starting over");
+          await g.arrives(step);
           h.check((await k.changed()).length === 0, `${kind}, ${step}: nothing is left changed by the cable`);
         }
 
@@ -299,7 +305,7 @@ export const KIND_GUIDE = Object.keys(BUTTONS).flatMap((kind) => [
           h.check((await k.sent()).length === sent, `${kind}, ${step}: nothing is sent after ${action} stopped it`);
           await k.out();
           await k.in();
-          await g.shows(step);
+          await g.arrives(step);
         }
       }
     },
@@ -358,8 +364,15 @@ export const KIND_GUIDE_CARE = [
       await hide(h, true);
       await h.until(`window.__ksMockGuide.changed.size === 0`, "the light sent back behind the hidden window");
       await hide(h, false);
-      await g.see('[data-kind-hint="interrupted"]', "the step starting over");
+      await g.see('[data-kind-hint="interrupted-window"]', "the step starting over");
       await g.see('[data-kind-press="0"]:not([disabled])', "its first button");
+      // The same, and another program is in the way: it doesn't say it's back.
+      await g.button(0);
+      await k.fault("stop:error");
+      await hide(h, true);
+      await h.sleep(300);
+      await hide(h, false);
+      await g.see('[data-kind-hint="interrupted-waits"]', "that it goes back later");
 
       // Opened again after a restart, behind the light step.
       await load(h, "max", "keymap", "&noted&quiet");
@@ -380,6 +393,15 @@ export const KIND_GUIDE_CARE = [
       await g.see('[data-kind-ok="key"]', "Pause seen");
       await g.button(1);
       await g.answer("worked");
+
+      // Finished in another run of the app, and one step back.
+      await load(h, "max", "done", "&noted&quiet");
+      await reopen(h, g);
+      await g.shows("done");
+      await g.press("[data-guide-back]");
+      await g.shows("light");
+      await g.see("[data-kind-noted]", "the light asked about, not sent");
+      h.check((await k.sent()).every((a) => a === "ask" || a === "stop"), "nothing is sent before it is confirmed");
 
       // What couldn't go back yet is said on the Connection page.
       await load(h, "max", "effect", "&waits");
@@ -427,7 +449,10 @@ export const KIND_GUIDE_APP = [
           await k.out();
           await g.see('[data-kind-wait="cable"]', "the guide waiting for the cable");
           await k.in();
-          await g.see('[data-kind-hint="interrupted"]', "the step starting over");
+          await g.see('[data-kind-hint="interrupted-cable"]', "the step starting over");
+          // Off the cable its light may have been changed.
+          if (kind !== "v2") await g.shows("light");
+          await g.arrives(step);
         }
         if (["perKey", "keymap", "macros"].includes(step)) {
           await g.button(0);
