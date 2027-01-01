@@ -2733,6 +2733,7 @@ export const tr: Messages = {
   "kg.read.export": "İsterseniz önce AJAZZ'ın sayfasında yapılandırmayı dışa aktarın: ikinci bir yedeğiniz olur.",
   "kg.q.title": "Üç kısa soru",
   "kg.q.titleOne": "Kısa bir soru",
+  "kg.q.titleTwo": "İki kısa soru",
   "kg.q.painted": "Kendi boyadığınız tuş renkleri var mı?",
   "kg.q.keys": "AJAZZ'ın programıyla ya da sayfasıyla tuş değiştirdiniz mi?",
   "kg.q.broken": "Şu an düzgün çalışmayan bir tuş var mı?",

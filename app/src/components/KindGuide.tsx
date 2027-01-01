@@ -483,7 +483,7 @@ function Read({ p }: { p: KindProgress }) {
         {t(manual ? "kg.read.last" : reads ? "kg.read.last.backup" : "kg.read.last.unknown")}
       </Hint>
       {reads && <Hint icon={LifeBuoy}>{t("kg.read.export")}</Hint>}
-      <h3 className="mt-5 text-[13px] font-semibold">{t(questions.length === 1 ? "kg.q.titleOne" : "kg.q.title")}</h3>
+      <h3 className="mt-5 text-[13px] font-semibold">{t(questions.length === 1 ? "kg.q.titleOne" : questions.length === 2 ? "kg.q.titleTwo" : "kg.q.title")}</h3>
       {questions.map((q) => (
         <div key={q} className="mt-2.5 flex flex-col gap-1.5" data-kind-question={q}>
           <span className="text-[13px] text-ink-2">{t(QUESTION[q])}</span>

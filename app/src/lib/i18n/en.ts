@@ -2743,6 +2743,7 @@ export const en = {
   "kg.read.export": "If you like, export the configuration on AJAZZ's page first: then you have a second backup.",
   "kg.q.title": "Three short questions",
   "kg.q.titleOne": "A short question",
+  "kg.q.titleTwo": "Two short questions",
   "kg.q.painted": "Have you painted any keys in your own colors?",
   "kg.q.keys": "Have you changed any keys with AJAZZ's program or page?",
   "kg.q.broken": "Is there a key that doesn't work properly now?",

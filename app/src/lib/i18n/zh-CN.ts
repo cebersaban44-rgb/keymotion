@@ -2684,6 +2684,7 @@ export const zhCN: Partial<Messages> = {
   "kg.read.export": "如果愿意，可以先在黑爵的网页上导出配置：这样你就有了第二份备份。",
   "kg.q.title": "三个简短的问题",
   "kg.q.titleOne": "一个简短的问题",
+  "kg.q.titleTwo": "两个简短的问题",
   "kg.q.painted": "你给按键设置过自己的颜色吗？",
   "kg.q.keys": "你用黑爵的程序或网页更改过按键吗？",
   "kg.q.broken": "现在有按键不能正常工作吗？",
