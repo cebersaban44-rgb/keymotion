@@ -200,6 +200,7 @@ pub fn trial_info(
         failed: kept.map(|k| k.failed.keys().copied().collect()).unwrap_or_default(),
         trying: trying.filter(shown),
         done: None,
+        errored: None,
         settings: None,
         fingerprint: known_fingerprint(&model.id, firmware, model.protocol_of(mode).as_str()),
         key,

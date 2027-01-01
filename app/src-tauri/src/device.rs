@@ -375,6 +375,9 @@ const BATTERY_REFRESH: Duration = Duration::from_secs(60);
 /// How long live lights have been on the keys before "Worked" can be about
 /// them: lights that were running already pass through the guide's step too.
 const LIVE_SEEN: Duration = Duration::from_secs(2);
+/// Without a live frame for this long they were not on the keys all along
+/// (one goes every [`LIVE_EVERY`]).
+const LIVE_GAP: Duration = Duration::from_millis(500);
 /// How often an "AA" keyboard's device information (its battery) is asked
 /// again while the window shows the keyboard: every such request stops a
 /// macro that is playing on it (firmware 769).
@@ -1621,10 +1624,20 @@ impl UsbKeyboard {
 struct GuideAt {
     key: String,
     step: UnlockStep,
-    /// Something was written for it, or shown ([`Actor::step_done`]).
-    done: bool,
-    /// The first live frame since ([`Actor::live_shown`]).
-    live_from: Option<Instant>,
+    /// Something was written for it, or shown ([`Actor::step_done`],
+    /// [`Actor::step_failed`]).
+    saved: Option<Saved>,
+    /// Live lights on the keys without a gap: since when, and the last frame
+    /// ([`Actor::live_shown`]).
+    live: Option<(Instant, Instant)>,
+}
+
+/// What came of the saves on the step the guide shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Saved {
+    Well,
+    /// Something went out, and every save ended in an error.
+    WithError,
 }
 
 struct Actor {
@@ -1776,6 +1789,9 @@ struct Actor {
     /// Steps something was written for in this session, by trial key: the
     /// question after a save on a page is about one of these.
     written_steps: BTreeSet<(String, UnlockStep)>,
+    /// The request's write ended in an error after something went out to the
+    /// keyboard ([`driver::Error::went_out`]).
+    went_out: bool,
     /// A live stream was held back on an untested model (logged once).
     live_locked: bool,
     /// A live stream was held back by the write gate, a pause in Keymotion's
@@ -1813,6 +1829,7 @@ impl Actor {
             trying: None,
             guide_at: None,
             written_steps: BTreeSet::new(),
+            went_out: false,
             live_locked: false,
             live_held: false,
             identities: HashMap::new(),
@@ -1990,6 +2007,9 @@ impl Actor {
                 } else {
                     self.may_write().and_then(|()| self.with_command(|d| d.apply_effect(&settings)))
                 };
+                if r.is_ok() {
+                    tracing::info!(effect = settings.mode, by = by.as_str(), "lighting effect written");
+                }
                 self.reply_write(reply, r);
             }
             Request::ApplyPerKey { colors, brightness, by, reply } => {
@@ -1998,7 +2018,11 @@ impl Actor {
                 let _write = self.flash.begin(FlashWrite::Settings);
                 let cal = self.calibration;
                 let colors: Vec<(u8, Rgb)> = colors.into_iter().map(|(l, c)| (l, cal.apply(c))).collect();
+                let keys = colors.len();
                 let r = self.may_write().and_then(|()| self.with_command(|d| d.apply_per_key(colors, brightness)));
+                if r.is_ok() {
+                    tracing::info!(keys, by = by.as_str(), "key colors written");
+                }
                 self.reply_write(reply, r);
             }
             Request::SetLive(frame, by) => {
@@ -2169,9 +2193,8 @@ impl Actor {
                 self.write_step = Some(UnlockStep::Screen);
                 let _write = self.flash.begin(FlashWrite::Screen);
                 let r = self.upload_screen(&id, &anim);
-                if r.error.is_none() {
-                    self.step_done(UnlockStep::Screen);
-                }
+                self.went_out |= r.flash_written;
+                self.count_write(r.error.is_none());
                 let _ = reply.send(r);
             }
             Request::RestoreKeyboard { file, color, reply } => {
@@ -2192,7 +2215,8 @@ impl Actor {
                 self.write_by = Some(FeatureId::KeyboardSettings);
                 self.write_step = Some(UnlockStep::Settings);
                 let _write = self.flash.begin(FlashWrite::Settings);
-                let _ = reply.send(self.write_held_settings(choice));
+                let r = self.write_held_settings(choice);
+                self.reply_write(reply, r);
             }
             Request::TrySettings { reply } => {
                 self.write_by = Some(FeatureId::KeyboardSettings);
@@ -2246,6 +2270,7 @@ impl Actor {
             }
         }
         self.write_step = None;
+        self.went_out = false;
         // Writes the actor starts on its own (the clock sync on connect, live
         // frames) are no one's request.
         if let Some(by) = self.write_by.take() {
@@ -3057,6 +3082,7 @@ impl Actor {
                 } else {
                     tracing::warn!("command failed: {e}");
                 }
+                self.went_out |= self.write_step.is_some() && e.went_out();
                 if e.is_transport() {
                     self.command = None;
                     if read_when_opened {
@@ -3191,10 +3217,12 @@ impl Actor {
             self.next_enumerate = Instant::now();
         }
         match sent {
-            Ok(()) => {
+            Ok(went) => {
                 self.live_failures = 0;
                 self.last_live_frame = Some(Instant::now());
-                self.live_shown(Instant::now());
+                if went {
+                    self.live_shown(Instant::now());
+                }
                 if let Some(payload) = shown {
                     self.next_mirror = Instant::now() + MIRROR_EVERY;
                     let _ = self.app.emit(EVENT_MIRROR, payload);
@@ -3470,7 +3498,9 @@ impl Actor {
                     t.settings = aside.map(|b| b.state(held, failed)).or(told);
                 }
                 if let Some(t) = &mut info.trial {
-                    t.done = self.guide_at.as_ref().filter(|g| g.done && g.key == t.key).map(|g| g.step);
+                    let at = self.guide_at.as_ref().filter(|g| g.key == t.key);
+                    t.done = at.filter(|g| g.saved == Some(Saved::Well)).map(|g| g.step);
+                    t.errored = at.filter(|g| g.saved == Some(Saved::WithError)).map(|g| g.step);
                 }
                 let key = crate::trial::key(&k.model.id, k.firmware);
                 let (model, mode, firmware) = (k.model, k.mode, k.firmware);
@@ -4118,7 +4148,7 @@ impl Actor {
                 // The same step again, after the cable was out: what was done
                 // on it still counts.
                 if !self.guide_at.as_ref().is_some_and(|g| g.key == key && g.step == step) {
-                    self.guide_at = Some(GuideAt { key: key.clone(), step, done: false, live_from: None });
+                    self.guide_at = Some(GuideAt { key: key.clone(), step, saved: None, live: None });
                 }
                 self.trying = Some((key, step));
                 if step != UnlockStep::Settings {
@@ -4137,30 +4167,58 @@ impl Actor {
         Ok(())
     }
 
-    /// Send the answer to a write; one that went well counts for its step
-    /// ([`Self::step_done`]).
+    /// Send the answer to a write, which may count for its step
+    /// ([`Self::count_write`]).
     fn reply_write<T>(&mut self, reply: Reply<T>, r: Result<T, String>) {
-        if let (Ok(_), Some(step)) = (&r, self.write_step) {
-            self.step_done(step);
-        }
+        self.count_write(r.is_ok());
         let _ = reply.send(r);
+    }
+
+    /// The request's write ended, `well` or not. It counts for its step when
+    /// it went out to the keyboard and its owner made it on a page: nobody
+    /// looks at the keyboard for what a per-app rule or an agent saves.
+    fn count_write(&mut self, well: bool) {
+        let Some(step) = self.write_step else { return };
+        if matches!(self.write_by, Some(FeatureId::ProfilesByApp | FeatureId::Agents)) {
+            return;
+        }
+        if well {
+            self.step_done(step);
+        } else if self.went_out {
+            self.step_failed(step);
+        }
     }
 
     /// Something was written, or shown, the way `step` is about.
     fn step_done(&mut self, step: UnlockStep) {
         let Some(key) = self.trial_key() else { return };
-        if let Some(g) = self.guide_at.as_mut().filter(|g| !g.done && g.key == key && g.step == step) {
-            g.done = true;
+        let at = self.guide_at.as_mut().filter(|g| g.saved != Some(Saved::Well) && g.key == key && g.step == step);
+        if let Some(g) = at {
+            g.saved = Some(Saved::Well);
             self.next_enumerate = Instant::now();
         }
         self.written_steps.insert((key, step));
     }
 
+    /// A save for `step` went out and ended in an error. The keyboard may
+    /// have done it all the same: its owner can say so, and the results say
+    /// what it followed.
+    fn step_failed(&mut self, step: UnlockStep) {
+        let Some(key) = self.trial_key() else { return };
+        if let Some(g) = self.guide_at.as_mut().filter(|g| g.saved.is_none() && g.key == key && g.step == step) {
+            g.saved = Some(Saved::WithError);
+            self.next_enumerate = Instant::now();
+        }
+    }
+
     /// A live frame went out. On the guide's step about them they count once
-    /// they have been there to be seen ([`LIVE_SEEN`]).
+    /// they have been there to be seen ([`LIVE_SEEN`]), without a gap.
     fn live_shown(&mut self, now: Instant) {
-        let Some(g) = self.guide_at.as_mut().filter(|g| !g.done && g.step == UnlockStep::Live) else { return };
-        let from = *g.live_from.get_or_insert(now);
+        let at = self.guide_at.as_mut().filter(|g| g.saved.is_none() && g.step == UnlockStep::Live);
+        let Some(g) = at else { return };
+        let running = g.live.filter(|(_, last)| now.duration_since(*last) <= LIVE_GAP);
+        let from = running.map_or(now, |(from, _)| from);
+        g.live = Some((from, now));
         if now.duration_since(from) >= LIVE_SEEN {
             self.step_done(UnlockStep::Live);
         }
@@ -4172,30 +4230,36 @@ impl Actor {
     /// keyboards (proofs.toml); one given without a save says nothing.
     fn may_have_worked(&self, key: &str, step: UnlockStep) -> bool {
         match self.guide_at.as_ref().filter(|g| g.key == key && g.step == step) {
-            Some(g) => g.done,
+            Some(g) => g.saved.is_some(),
             None => self.written_steps.contains(&(key.to_string(), step)),
         }
     }
 
     fn trial_answer(&mut self, key: &str, step: UnlockStep, answer: crate::trial::StepAnswer) -> Result<(), String> {
+        use crate::trial::{FailedHow, StepAnswer};
+        let worked = answer == StepAnswer::Worked;
+        // Choosing an effect or a color changes nothing on the keyboard by
+        // itself (some makers' programs save on the click): "nothing
+        // happened" says nothing about the keyboard then.
+        let only_chosen = answer == StepAnswer::Failed(FailedHow::Nothing)
+            && matches!(step, UnlockStep::Effect | UnlockStep::PerKey | UnlockStep::MoreEffects);
         // Its own settings can't have worked before the guide tried them.
-        if step == UnlockStep::Settings && answer == crate::trial::StepAnswer::Worked {
+        if step == UnlockStep::Settings && worked {
             let kept = self.trials.keyboards.get(key);
             let aside = kept.is_some_and(|t| t.settings_before.is_some() || t.unlocked.contains(&step));
             if !aside && self.settings_tried.as_ref().is_none_or(|(k, _)| k != key) {
                 return Err("the guide has not tried this keyboard's own settings yet".into());
             }
-        } else if answer == crate::trial::StepAnswer::Worked && !self.may_have_worked(key, step) {
-            tracing::info!(keyboard = %key, step = step.as_str(), "guide: \"worked\" refused, nothing was written");
+        } else if (worked || only_chosen) && !self.may_have_worked(key, step) {
+            let answer = answer.label();
+            tracing::info!(keyboard = %key, step = step.as_str(), %answer, "guide: answer refused, nothing was written");
             return Err(format!("nothing was saved on this step yet: {}", step.as_str()));
         }
         self.trials.answer(key, step, answer, now_ms());
         if step == UnlockStep::Screen && self.trial_key().as_deref() == Some(key) {
             self.trials.screen_was(key, self.usb_screen_bytes());
         }
-        if answer != crate::trial::StepAnswer::Worked
-            && self.trying.as_ref().is_some_and(|(k, s)| k == key && *s == step)
-        {
+        if !worked && self.trying.as_ref().is_some_and(|(k, s)| k == key && *s == step) {
             self.trying = None;
         }
         if step == UnlockStep::Settings {
@@ -4204,10 +4268,15 @@ impl Actor {
             }
             self.settings_go_back(Duration::ZERO);
         }
-        tracing::info!(keyboard = %key, step = step.as_str(), answer = %answer.label(), "guide: step answered");
+        let after_error = |g: &GuideAt| g.key == key && g.step == step && g.saved == Some(Saved::WithError);
+        let answer = match worked && self.guide_at.as_ref().is_some_and(after_error) {
+            true => "worked-after-error".to_string(),
+            false => answer.label(),
+        };
+        tracing::info!(keyboard = %key, step = step.as_str(), %answer, "guide: step answered");
         let of = Some(step.of_feature());
         if let Some(feature) = kb_features::REGISTRY.iter().find(|s| s.guide_step == of).map(|s| s.id) {
-            let value = format!("{}:{}:{}", key.replace('@', "/"), step.as_str(), answer.label());
+            let value = format!("{}:{}:{answer}", key.replace('@', "/"), step.as_str());
             crate::usage::record(|t| t.note_guide_step(feature, &value));
         }
         self.next_enumerate = Instant::now();
@@ -5347,7 +5416,7 @@ mod tests {
             use crate::trial::{FailedHow, StepAnswer};
             const EFFECT: UnlockStep = UnlockStep::Effect;
             let dir = TempDir::new("actor-worked");
-            let (mut a, _sim) = actor_on("aa8802", &dir.0, "", |_| {});
+            let (mut a, sim) = actor_on("aa8802", &dir.0, "", |_| {});
             let key = info(&a).trial.unwrap().key;
             a.handle(Request::ConfirmFirmware("1.29".into()));
             let save =
@@ -5362,7 +5431,11 @@ mod tests {
                 a.trial_try(key.clone(), Some(step)).unwrap();
                 assert_eq!(a.trial_answer(&key, step, StepAnswer::Worked), refused(step));
                 assert_eq!(done(&mut a), None);
-                a.trial_answer(&key, step, StepAnswer::Failed(FailedHow::Nothing)).unwrap();
+                // An effect or a color that was only chosen did nothing either.
+                let chosen = matches!(step, UnlockStep::Effect | UnlockStep::PerKey);
+                let nothing = a.trial_answer(&key, step, StepAnswer::Failed(FailedHow::Nothing));
+                assert_eq!(nothing, if chosen { refused(step) } else { Ok(()) });
+                a.trial_answer(&key, step, StepAnswer::Failed(FailedHow::Stuck)).unwrap();
                 a.trial_answer(&key, step, StepAnswer::Skipped).unwrap();
             }
             let kept = |a: &Actor| a.trials.keyboards.get(&key).map(|t| t.unlocked.len());
@@ -5381,21 +5454,48 @@ mod tests {
             a.trial_try(key.clone(), Some(UnlockStep::Live)).unwrap();
             a.trial_try(key.clone(), Some(EFFECT)).unwrap();
             assert_eq!(a.trial_answer(&key, EFFECT, StepAnswer::Worked), refused(EFFECT));
+            // A per-app rule's or an agent's save is none its owner looks for.
+            for by in [FeatureId::ProfilesByApp, FeatureId::Agents] {
+                call(&mut a, |r| Request::ApplyEffect(settings(), by, r)).unwrap();
+            }
+            assert_eq!(a.trial_answer(&key, EFFECT, StepAnswer::Worked), refused(EFFECT));
 
             // Lights that were on already pass through the step at once; they
             // count once they could be seen.
             a.trial_try(key.clone(), Some(UnlockStep::Live)).unwrap();
             let now = Instant::now();
-            a.live_shown(now);
-            a.live_shown(now + LIVE_SEEN / 2);
+            let frames = |a: &mut Actor, from: Duration, to: Duration| {
+                let mut at = from;
+                while at <= to {
+                    a.live_shown(now + at);
+                    at += LIVE_GAP / 2;
+                }
+            };
+            // Off in between: counted from the start again.
+            let again = LIVE_SEEN + LIVE_GAP;
+            frames(&mut a, Duration::ZERO, LIVE_SEEN / 2);
+            frames(&mut a, again, again + LIVE_SEEN / 2);
             assert_eq!(done(&mut a), None);
-            a.live_shown(now + LIVE_SEEN);
+            frames(&mut a, again + LIVE_SEEN / 2, again + LIVE_SEEN);
             assert_eq!(done(&mut a), Some(UnlockStep::Live));
             a.trial_answer(&key, UnlockStep::Live, StepAnswer::Worked).unwrap();
 
             // With the guide closed, a page asks after its save.
             a.trial_try(key.clone(), None).unwrap();
             assert_eq!(a.trial_answer(&key, UnlockStep::Macros, StepAnswer::Worked), refused(UnlockStep::Macros));
+            a.trial_answer(&key, EFFECT, StepAnswer::Worked).unwrap();
+
+            // A save that went out and ended in an error: its owner may have
+            // seen it work, or nothing happen.
+            a.trial_try(key.clone(), Some(EFFECT)).unwrap();
+            sim.state().faults.ignore_writes = Some(cmd::SET_EFFECT);
+            let other = EffectSettings { mode: 3, ..settings() };
+            let e = call(&mut a, |r| Request::ApplyEffect(other, FeatureId::LightingEffect, r)).unwrap_err();
+            assert!(e.contains("read back differs"), "{e}");
+            a.enumerate();
+            let t = info(&a).trial.unwrap();
+            assert_eq!((t.done, t.errored), (None, Some(EFFECT)));
+            a.trial_answer(&key, EFFECT, StepAnswer::Failed(FailedHow::Nothing)).unwrap();
             a.trial_answer(&key, EFFECT, StepAnswer::Worked).unwrap();
         }
 

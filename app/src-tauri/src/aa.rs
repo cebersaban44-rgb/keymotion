@@ -638,31 +638,31 @@ impl AaDriver {
     /// while the keyboard ignores writes (the UI says so), in the quiet time
     /// after a cut upload, and while its device information is unknown (a
     /// silent keyboard is not asked with every frame: the background read
-    /// asks at its own pace, as for the mirror).
-    pub fn live_frame(&mut self, frame: Vec<(u8, Rgb)>) -> Result<(), Error> {
+    /// asks at its own pace, as for the mirror). Whether it went out.
+    pub fn live_frame(&mut self, frame: Vec<(u8, Rgb)>) -> Result<bool, Error> {
         if self.quiet(Instant::now()) {
-            return Ok(());
+            return Ok(false);
         }
         self.reopen_needed()?;
         if self.kb.info().is_none() {
-            return Ok(());
+            return Ok(false);
         }
         let r = self.kb.realtime_frame(frame);
         self.after_io();
         match r {
             Ok(()) => {
                 self.live = Live::Streaming;
-                Ok(())
+                Ok(true)
             }
             Err(AaError::Settling { .. }) => {
                 self.live_off(LiveOff::Blocked(LIVE_SETTLING.into()));
-                Ok(())
+                Ok(false)
             }
             Err(AaError::UploadInterrupted { wait_ms }) => {
                 self.quiet_until = Some(Instant::now() + Duration::from_millis(wait_ms));
-                Ok(())
+                Ok(false)
             }
-            r => self.check(r),
+            r => self.check(r).map(|()| false),
         }
     }
 

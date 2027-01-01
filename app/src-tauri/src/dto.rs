@@ -651,6 +651,10 @@ pub struct TrialInfo {
     /// The step the guide shows, once something was saved on it (live
     /// lights: shown) since it was opened: "Worked" can be about it.
     pub done: Option<kb_features::UnlockStep>,
+    /// The step the guide shows, when every save on it since it was opened
+    /// went out and ended in an error. "Worked" can be about it too; the
+    /// results say what it followed.
+    pub errored: Option<kb_features::UnlockStep>,
     /// The guide has tried its own settings, or is at it.
     pub settings: Option<SettingsTry>,
 }
