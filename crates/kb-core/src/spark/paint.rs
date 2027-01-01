@@ -57,11 +57,28 @@ pub fn unchanged(noted: &[(u8, Option<Rgb>)], now: &[Painted]) -> BTreeSet<u8> {
     let pairs: Vec<(u8, Rgb, Rgb)> = noted.iter().filter_map(|&(c, then)| Some((c, then?, *now.get(&c)?))).collect();
     let top = |of: fn(&(u8, Rgb, Rgb)) -> Rgb| i32::from(pairs.iter().flat_map(of).max().unwrap_or(0));
     let (then, after) = (top(|p| p.1), top(|p| p.2));
-    // Within two steps of what the factor makes of it.
-    let fits = |a: u8, b: u8| (i32::from(b) * then - i32::from(a) * after).abs() <= 2 * then;
+    // Within two steps of what the factor makes of it. A design that was all
+    // dark has none.
+    let fits = |a: u8, b: u8| then > 0 && (i32::from(b) * then - i32::from(a) * after).abs() <= 2 * then;
     let same = pairs.iter().filter(|(_, a, b)| a == b || a.iter().zip(b).all(|(&a, &b)| fits(a, b)));
     let open = noted.iter().filter(|(_, then)| then.is_none());
     same.map(|p| p.0).chain(open.map(|n| n.0)).collect()
+}
+
+/// How colours that were just painted read, in a few words: nobody has seen it
+/// on these keyboards yet, and [`unchanged`] goes by it.
+pub fn read_as(painted: &BTreeMap<u8, Rgb>, now: &[Painted]) -> String {
+    let now: BTreeMap<u8, Rgb> = now.iter().map(|p| (p.lamp, p.rgb)).collect();
+    let pairs: Vec<(Rgb, Rgb)> = painted.iter().filter_map(|(c, rgb)| Some((*rgb, *now.get(c)?))).collect();
+    let top = |of: fn(&(Rgb, Rgb)) -> Rgb| pairs.iter().flat_map(of).max().unwrap_or(0);
+    let off = |(a, b): &(Rgb, Rgb)| a.iter().zip(b).map(|(a, b)| a.abs_diff(*b)).max().unwrap_or(0);
+    let other = pairs.iter().filter(|p| off(p) > 0).count();
+    let (asked, read, most) = (top(|p| p.0), top(|p| p.1), pairs.iter().map(off).max().unwrap_or(0));
+    format!(
+        "{} cells painted, {} read, {other} of them otherwise, by {most} at most; brightest {asked}, read {read}",
+        painted.len(),
+        pairs.len(),
+    )
 }
 
 impl Spark {
