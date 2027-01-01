@@ -21,7 +21,7 @@ agent ──runs──▶ keymotion-cli ──named pipe──▶ Keymotion (age
 ```
 
 - `keymotion-cli` 从不打开键盘。它通过命名管道向正在运行的应用发送 JSON 消息，每行一条（[协议 1](#管道)，`crates/kb-agent`）；应用的设备 actor 始终是键盘唯一的所有者，灯光层和各项保护机制都由它掌管。一项测试确保 HID 栈、Tauri 和 tokio 不会进入这个工具（`crates/keymotion-cli/tests/dependencies.rs`）。
-- 智能体的灯光是应用中的一个灯光层：位于专注计时器、游戏灯光、音乐模式、系统指标和按应用切换的配置文件之上，位于警告、提醒及其波浪之下（[架构](/keymotion/developers/architecture/#from-a-click-to-a-hid-report)）。
+- 智能体的灯光是应用中的一个灯光层：位于专注计时器、游戏灯光、音乐律动、系统指标和按应用切换的配置文件之上，位于警告、提醒及其波浪之下（[架构](/keymotion/developers/architecture/#from-a-click-to-a-hid-report)）。
 - 灯光只在 RAM 中：不会向键盘的存储写入任何内容，每个灯光都会自行结束，最长 2 小时。只有两个命令会写入存储，各自需要单独的权限和 `--write-flash`：`profile apply`（配置文件的灯光）和 `card`（屏幕）。
 - 工具的版本始终与应用相同（`version.workspace = true`）；`keymotion-cli --version` 会输出 `keymotion-cli 1.2.0 (protocol 1)`。
 
@@ -36,7 +36,7 @@ agent ──runs──▶ keymotion-cli ──named pipe──▶ Keymotion (age
 | `progress <percent>` | 在一行按键上显示从 0 到 100 的进度条：用户选择的 F 键行或数字行（没有 F 键行的键盘始终为数字行），或者 `--keys`。`--label`、`--color`、`--for`（默认为最后一次更新后 10 分钟）。进度变化时，用新的百分比再次发送。 | 是 |
 | `clear` | 移除一个灯光（`--id`）或此来源的所有灯光。永远不会移除其他来源的灯光。 | 是 |
 | `log` | 应用最近接受或拒绝的智能体请求（`--limit`，默认 20，最多 200）：来源、命令、结果、ID，以及请求更改了哪些设置。 | 是 |
-| `settings get [key]` | 外观和行为设置（信号外观、进度条按键、夜间安静等），以及哪些设置键只能由用户更改。 | 是 |
+| `settings get [key]` | 外观和行为设置（信号外观、进度条按键、夜间免打扰等），以及哪些设置键只能由用户更改。 | 是 |
 | `settings set <key> <value>` | 更改一项外观或行为设置，例如 `signals.done.color green`。用户会在应用的“最近操作”中看到这项更改，并可以撤销。智能体访问、各项权限、“允许智能体更改这些设置”、“游戏时隐藏智能体灯光”、屏幕的每小时上限，以及长任务结束时是否显示卡片（`long_task.on`）只由用户决定：应用会拒绝这些更改（77）。智能体可以把 `long_task.after` 设为 10 分钟或更长，但不能更短（65）。 | 是 |
 | `focus start\|pause\|skip\|stop\|status` | 专注计时器。`start` 运行用户设置的时段序列；加上 `--for 50m` 则运行一个由整数分钟（1 到 180）组成的专注时段，不改动用户的设置；正在运行的计时器保持不变（`already_running`），已暂停的会继续（`resumed`）；此时不应用 `--for`：`minutes` 为 `null`，`minutes_not_applied` 说明原因。需要用户开启**使用专注计时器**权限；`status` 不需要。 | 是 |
 | `profile list` | 用户的配置文件（内置的 `Default` 排在最前）：ID、名称、包含的部分、灯光是效果还是逐键颜色、是否适用于这个键盘以及是否已在键盘上。 | 是 |
@@ -170,7 +170,7 @@ agent ──runs──▶ keymotion-cli ──named pipe──▶ Keymotion (age
 
 - **钩子命令行永远不变**。它对每个事件、在每个版本中都相同；事件的含义由 keymotion-cli 和你在 Keymotion 中的设置决定。这对 Codex 很重要，因为钩子一旦改变，Codex 就会请你再次信任它。这行命令用一个不会变动的路径指向 keymotion-cli：Store 版的应用执行别名（`%LOCALAPPDATA%\Microsoft\WindowsApps\keymotion-cli.exe`，从不使用带版本号的包文件夹）、GitHub 版的 `bin` 文件夹，或开发构建自己的路径（会给出警告：构建移动位置后，钩子就会失效）。
 - **为什么有两种形式**。如果装有 Git Bash，Claude Code 会用 Git Bash 运行钩子的 `command`，否则用 PowerShell；而带引号的路径后面跟参数的写法，没有一种能在两者中得到相同的解释（PowerShell 拒绝带引号的路径后面跟其他词；在 Bash 中，`&` 会启动后台作业）。它的 `args` 形式直接运行程序本身，因此用户文件夹中的空格不会造成问题。Codex 0.166.0 通过 `powershell -NoProfile -Command` 运行每个钩子。路径按 PowerShell 的规则加引号，能让 PowerShell 结束引号字符串的五个字符（`'` 以及排版用的 `‘ ’ ‚ ‛`）都会写成两个，因此像 `O’Brien` 这样的文件夹也能正常使用。这行命令会先检查程序是否存在：卸载 Keymotion 后，Codex 的钩子既不执行任何操作，也不报告任何内容。PowerShell 无法检查的路径（只有名称）会改用 `Get-Command` 查找。
-- **Claude Code 2.1.139 或更新版本**。`args` 形式在 2.1.139 中加入；更旧的 Claude Code 会只运行程序本身，不带 `hook claude-code`。在 2.1.101 之前，遇到不认识的钩子事件会让它忽略整个设置文件。因此，`connect` 发现较旧的 Claude Code（`%USERPROFILE%\.local\bin` 中的 `claude.exe`，或 npm 包）时会拒绝连接，并提示更新；`connections` 也会给出同样的警告。钩子模式从不检查版本（以保持快速）。
+- **Claude Code 2.1.139 或更新版本**。`args` 形式在 2.1.139 中加入；更旧的 Claude Code 会只运行程序本身，不带 `hook claude-code`。在 2.1.101 之前，遇到无法识别的钩子事件会让它忽略整个设置文件。因此，`connect` 发现较旧的 Claude Code（`%USERPROFILE%\.local\bin` 中的 `claude.exe`，或 npm 包）时会拒绝连接，并提示更新；`connections` 也会给出同样的警告。钩子模式从不检查版本（以保持快速）。
 - **你的文件仍归你所有**。只接受严格的 JSON：无法读取的文件会被拒绝，并保持原样。你的键名和钩子保持原来的顺序，文件保持原来的缩进和换行符；我们的条目放在各自独立的分组中，排在最后。每次更改之前，都会保留一份文件原样的副本（`settings.json.before-keymotion`）。文件通过一个临时文件整体写入，临时文件先刷新到磁盘，再替换原文件；如果文件是一个链接，就写入链接指向的位置，链接本身保留。每个文件在写入之前都会重新读取一次：如果在 keymotion-cli 说明将要更改什么之后（比如你还在考虑时），智能体又修改了它，就会根据它现在的内容重新规划，并在终端中再次询问；永远不会根据旧的副本写入。不属于 Keymotion 的规则文件或技能会被拒绝。连接两次不会改变任何内容；从另一个 keymotion-cli 副本连接，会就地更新我们的条目。技能旁边的 `connection.json` 会记住连接时创建了什么，因此移除连接时只移除这些内容。
 - **Codex 规则**。Codex 在沙盒中运行智能体的命令，而沙盒无法访问 Keymotion 按用户创建的管道。`rules\keymotion.rules` 允许 `keymotion-cli status|keys|signal|light|progress|clear|log|settings|focus|profile|card|scene|pattern|spell|version|guide|doctor|start` 无需询问就在沙盒之外运行（每个命令仍需用户在 Keymotion 中授予的权限；这是规则的第 3 版，应用启动时会重写），无论是按名称调用，还是按这个 keymotion-cli 的完整路径调用（`host_executable`），而同名的其他程序都不行：代码仓库自带的副本会留在沙盒中。`connect`、`disconnect` 和 `hook` 不在规则中。已用 `codex execpolicy check --resolve-host-executables` 验证。
 - **技能**对两个智能体都相同，并且保持精简：工具就在这里；先运行 `keymotion-cli guide`（找不到 `keymotion-cli` 时使用完整路径）；如何告诉用户由你决定，预设信号可用可不用，还可以在键盘上写字（`keymotion-cli spell "DONE"`）。它带有版本标记；应用启动时，如果自己的技能文件和 Codex 规则比当前版本旧，就会重写它们，而且只重写这些文件，只在它们所在的位置，并且仍指向它们原来指向的那个 keymotion-cli。
@@ -196,16 +196,16 @@ agent ──runs──▶ keymotion-cli ──named pipe──▶ Keymotion (age
 
 `keymotion-cli hook claude-code|codex` 从 stdin 读取事件（最多 16 MiB，2 秒内完成；stdin 是终端时完全不读取），然后向应用发送一个说明事件含义的 `hook` 请求，随后退出。
 
-- **始终返回 0，stdout 上一个字节也不输出**，无论遇到什么情况：无效的 JSON、不认识的事件或智能体、没有应用、智能体访问已关闭、panic。对这些智能体来说，退出码 2 意味着“拒绝权限”“继续”或“阻止提示词”，而 Codex 会把 stdout 上的文本当作决定。钩子模式在命令行解析器之前就被识别，因此它的命令行中的任何错误也不会让它以 64 退出。
+- **始终返回 0，stdout 上一个字节也不输出**，无论遇到什么情况：无效的 JSON、无法识别的事件或智能体、没有应用、智能体访问已关闭、panic。对这些智能体来说，退出码 2 意味着“拒绝权限”“继续”或“阻止提示词”，而 Codex 会把 stdout 上的文本当作决定。钩子模式在命令行解析器之前就被识别，因此它的命令行中的任何错误也不会让它以 64 退出。
 - **快速**。只向应用发送一个简短的请求（在发布构建中约 12 到 15 毫秒，包括启动进程）；智能体可能会等待它。应用未运行时，钩子不会等待应用（见下文）。
-- **只有含义会离开进程**。读取的内容：事件名称、会话 ID（它会变成 `claude-code:3f9a0c1d` 这样的来源，是一个哈希值）、工作目录的最后一级文件夹（显示在会话编号旁边）、通知的类型、失败的类别、辅助智能体的类型。永远不会发送或记录：提示词、智能体的消息、对话记录的路径、任何工具的输入或输出。工具调用只用一个以会话加盐的哈希值来标识，以便把问题和它的回答对应起来。
+- **只有含义会离开进程**。读取的内容：事件名称、会话 ID（它会变成 `claude-code:3f9a0c1d` 这样的来源，是一个哈希值）、工作目录的最后一级文件夹（显示在会话编号旁边）、通知的类型、失败的类别、子代理的类型。永远不会发送或记录：提示词、智能体的消息、对话记录的路径、任何工具的输入或输出。工具调用只用一个以会话加盐的哈希值来标识，以便把问题和它的回答对应起来。
 - `KEYMOTION_HOOK_LOG=1` 会把钩子模式做了什么（事件的含义和应用的应答）写到 stderr；钩子以 0 退出时，智能体不会显示它的 stderr。
 
 #### Keymotion 未运行时
 
 - **需要亮灯的事件**（等待你、完成、失败、使用上限）会启动 Keymotion。钩子把事件交给一个独立运行的 keymotion-cli 进程：不继承句柄，没有窗口；在钩子运行方允许时脱离它的作业；工作目录是 Windows 文件夹而不是智能体的项目文件夹；在 Store 版上通过应用执行别名运行，这样它会以 Keymotion 的包标识运行。这个进程像 `start` 一样启动 Keymotion，并传递事件。
 - **同一时间只有一个这样的进程**（通过一个命名互斥体，以及 Keymotion 管道旁边它自己的一个管道）。Keymotion 启动期间到来的钩子事件，包括回答和新的提示词，会按顺序排在第一个事件之后；Keymotion 应答后，队列会发送给它，但会去掉已被后来事件取代的内容（期间已被回答的问题、新提示词之前的“完成”），也不包含超过一分钟的内容。之后，这个进程会再转发两秒钟内到来的事件，然后结束。
-- **不值得为之启动 Keymotion 的事件**：新的提示词、一个回答、会话的开始或结束、辅助智能体完成（H）。
+- **不值得为之启动 Keymotion 的事件**：新的提示词、一个回答、会话的开始或结束、子代理完成（H）。
 - **你关掉了它，它就保持关闭**。当你从 Keymotion 的图标菜单中选择**退出**，或关闭智能体访问时，它会在每个已连接智能体的技能文件夹中写入一个记录文件 `stopped.json`；只要该文件存在，钩子就不会启动任何程序。Keymotion 在开启访问的状态下启动时，以及访问被开启时，会删除这个文件。退出只对本次登录有效：Windows 重启或你重新登录后，第一个事件会像以前一样启动 Keymotion。Windows 关机或注销不算退出。记录文件不存在或无法读取，只表示 Keymotion 没有在运行。智能体自己的命令（`keymotion-cli signal …`）仍然会启动它。
 - **为什么放在技能文件夹中**。钩子可能在另一个打包应用的隔离环境中运行（Claude 桌面应用就在自己的隔离环境中运行 Claude Code）。这样的隔离环境看到的是它自己的一份 `%LOCALAPPDATA%` 和 `%APPDATA%`，因此 Keymotion 写在那里的记录无法到达隔离环境中的钩子；而用户文件夹的其余部分是所有程序共享的（2026 年 11 月 23 日用 Claude 桌面应用实测）。技能文件夹就在那里，而且恰好在智能体已连接期间存在。
 
@@ -221,10 +221,10 @@ agent ──runs──▶ keymotion-cli ──named pipe──▶ Keymotion (age
 | 完成 | `Stop` | `Stop` |
 | 失败 | `StopFailure` | 带 `status: failed` 的 `PostModelRequest` |
 | 已达使用上限（A） | 带 `rate_limit`、`billing_error`、`server_error`（服务过载）的 `StopFailure` | 失败的请求，其消息提到使用上限或速率限制、额度、支出上限、配额或模型容量已满，或者在状态码 429 或 5xx 上放弃了重试（`exceeded retry limit, last status: 429`） |
-| 辅助智能体完成（H） | `SubagentStop`（带类型）、`TaskCompleted` | `SubagentStop` |
+| 子代理完成（H） | `SubagentStop`（带类型）、`TaskCompleted` | `SubagentStop` |
 | 会话结束 | `SessionEnd` | `SessionEnd` |
 
-- **“等待你”会一直保持到被回答**，最长为它的持续时间（默认 30 分钟），前提是它的外观设置如此（`signals.attention.until_answered`，默认开启）；无论如何，这一轮结束时它都会熄灭。Keymotion 会记住它在等待的工具调用：多个调用同时进行时，另一个调用结束不会让它熄灭，最后一个调用得到回答才会。没有自己的调用的问题（表单、通知中的问题）只会在整个会话得到回答时熄灭：辅助智能体的调用结束不算回答它。被批准的调用以它的 `PostToolUse` 结束，因此你批准的长命令会让灯一直亮到命令结束（两个智能体都不会告知你何时批准）。
+- **“等待你”会一直保持到被回答**，最长为它的持续时间（默认 30 分钟），前提是它的外观设置如此（`signals.attention.until_answered`，默认开启）；无论如何，这一轮结束时它都会熄灭。Keymotion 会记住它在等待的工具调用：多个调用同时进行时，另一个调用结束不会让它熄灭，最后一个调用得到回答才会。没有自己的调用的问题（表单、通知中的问题）只会在整个会话得到回答时熄灭：子代理的调用结束不算回答它。被批准的调用以它的 `PostToolUse` 结束，因此你批准的长命令会让灯一直亮到命令结束（两个智能体都不会告知你何时批准）。
 - **按下按键会让它熄灭**。问题在按键上显示之后（最初的快闪结束，约一秒，并且你回到电脑时的那次闪烁也已结束），第一次触碰键盘或鼠标就会让灯光熄灭：你已经看到了。在此之前的输入，或者灯光看不见时（被游戏隐藏、被夜间设置关闭、没有数据线）的输入，都不算。问题仍然处于待回答状态：五分钟后它不会再次闪烁，作为补充的通知也不会再次点亮它；有两个或更多会话时，它的编号键会一直常亮，直到问题被回答。新的问题会再次亮起。
 - **Claude Code 的 `idle_prompt`**（每轮结束约一分钟后）不会点亮任何灯光：这一轮的“完成”已经说明了这一点，而每轮之后都出现“等待你”会让这个信号失去意义。
 - **Codex** 会重试一些失败的请求；同一轮再次失败时，灯光保持不变，而这一轮中成功的请求会让它熄灭。失败的一轮结束时没有 `Stop`。
