@@ -83,6 +83,7 @@ fn the_guide_goes_through_its_steps_and_the_pages_open() {
     look(&mut a);
     let k = info(&a);
     assert_eq!((k.key_count, k.geometry.unwrap().keys.len(), k.own_effects.unwrap().len()), (82, 82, 21));
+    assert!(k.own_colors.is_some_and(|row| row.change && row.colors.len() == 7));
 
     let restores = |a: &mut Actor| {
         look(a);

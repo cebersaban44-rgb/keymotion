@@ -753,6 +753,11 @@ export function getKeymapState(recordId: string): Promise<KeymapState> {
   if (import.meta.env.DEV && !inTauri) {
     const b = mockKeyboards()[0]?.geometry?.keys.find((k) => k.id === "b")?.led;
     const space = mockKeyboards()[0]?.geometry?.keys.find((k) => k.id === "space")?.led;
+    // `?mock=kind&job=home`: Page Down has another job (mockGuide.ts).
+    if (new URLSearchParams(location.search).has("job")) {
+      const down = mockKeyboards()[0]?.geometry?.keys.find((k) => k.hid === 0x4e)?.led ?? 0;
+      return import("./mockGuide").then(({ pageDown }) => ({ ...mockKeymap, base: { ...mockKeymap.base, assignments: pageDown ? [{ led: down, action: pageDown }] : [] } }));
+    }
     return Promise.resolve(
       mockAaRecords(mockKeymap, (s) => ({
         ...s,
@@ -2380,14 +2385,15 @@ function withBoard(kb: KeyboardInfo): KeyboardInfo {
  *  the older AK820 with one light colour. `lib/mockGuide.ts` answers for it. */
 function mockKindKeyboard(): KeyboardInfo {
   const kinds = {
-    max: { id: "ajazz-ak820-max", name: "AJAZZ AK820 MAX", protocol: "shinetek-ff02", firmware: "0.37", features: ["lighting", "per-key-rgb", "keymap", "battery"] },
-    v108: { id: "ajazz-ak108-v2", name: "AJAZZ AK108 V2", protocol: "shinetek-ff02", firmware: "0.29", features: ["lighting", "per-key-rgb", "keymap", "battery"] },
+    max: { id: "ajazz-ak820-max", name: "AJAZZ AK820 MAX", protocol: "shinetek-ff02", firmware: "0.37", features: ["lighting", "per-key-rgb", "keymap", "macros", "battery"] },
+    v108: { id: "ajazz-ak108-v2", name: "AJAZZ AK108 V2", protocol: "shinetek-ff02", firmware: "0.29", features: ["lighting", "per-key-rgb", "keymap", "macros", "battery"] },
     v2: { id: "ajazz-ak820-v2", name: "AJAZZ AK820 V2", protocol: "sparklink", firmware: "1.00", features: ["lighting", "per-key-rgb", "keymap", "macros"] },
     old: { id: "ajazz-ak820", name: "AJAZZ AK820", protocol: "shinetek-ff01", firmware: "0.08", features: ["lighting", "keymap"] },
   } as const;
   const query = new URLSearchParams(location.search);
   const kind = query.get("kind") ?? "max";
   const k = kinds[kind as keyof typeof kinds] ?? kinds.max;
+  const guide = (window as unknown as { __ksMockGuide?: { elsewhere: boolean; macroUnseen: boolean } }).__ksMockGuide;
   const features: Feature[] = [...k.features];
   return {
     key: `${k.id}:Usb`,
@@ -2436,10 +2442,11 @@ function mockKindKeyboard(): KeyboardInfo {
         backup: "sp-1ca6-090e.json",
         effectColorKnown: true,
         belowTop: false,
-        paintedElsewhere: (window as unknown as { __ksMockGuide?: { elsewhere: boolean } }).__ksMockGuide?.elsewhere ?? query.has("elsewhere"),
+        paintedElsewhere: guide?.elsewhere ?? query.has("elsewhere"),
         readBack: { effect: null, perKey: null, keymap: null, macros: null, restore: null, settings: null },
       },
     }),
+    ...((guide?.macroUnseen ?? query.has("unseen")) && { macroUnseen: true }),
     // `&waits`: what the guide changed couldn't go back yet; `&waits=profile`:
     // as another profile is on.
     ...(query.has("waits") && { putBackWaits: ["effect", "keymap"] as UnlockStep[], ...(query.get("waits") === "profile" && { putBackProfile: 1 }) }),
