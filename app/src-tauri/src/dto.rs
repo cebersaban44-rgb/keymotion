@@ -2109,7 +2109,7 @@ pub struct MirrorHint {
 }
 
 /// Effect settings as the UI edits them.
-#[derive(Debug, Clone, serde::Deserialize, Serialize, TS)]
+#[derive(Debug, Clone, PartialEq, serde::Deserialize, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct EffectRequest {
