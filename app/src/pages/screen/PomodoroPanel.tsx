@@ -58,6 +58,7 @@ import {
   usePomodoro,
   type TemplateId,
 } from "../../lib/pomodoro";
+import { whileSeen } from "../../lib/attention";
 import { TRY_MS, fromHex, keyPositions, lightColors, tryColors, viewOf } from "../../lib/pomodoroLights";
 import { useScreenLimits } from "../../lib/screen";
 import { uploadSeconds } from "../../lib/screenImport";
@@ -400,10 +401,17 @@ function LightPreview({
   const t = useT();
   const keys = useMemo(() => (kb.geometry ? keyPositions(kb.geometry) : []), [kb.geometry]);
   const [now, setNow] = useState(() => Date.now());
+  const box = useRef<HTMLDivElement>(null);
+  const [seen, setSeen] = useState(true);
+  useEffect(() => whileSeen(box.current!, setSeen), []);
+  const running = s.status !== "idle";
+  // Nobody looks: the run on a loop waits, a running timer goes on slowly.
+  const every = seen ? 50 : running ? 1000 : null;
   useEffect(() => {
-    const id = window.setInterval(() => setNow(Date.now()), 50);
+    if (every === null) return;
+    const id = window.setInterval(() => setNow(Date.now()), every);
     return () => window.clearInterval(id);
-  }, []);
+  }, [every]);
   const view = viewOf(s, now);
   // Keys left out of the map are drawn unlit.
   let colors: Record<number, string>;
@@ -417,7 +425,7 @@ function LightPreview({
     colors = t < TRY_MS ? tryColors(keys, settings, t, now) : {};
   }
   return (
-    <div className="w-full max-w-[720px]" data-pomo-preview>
+    <div ref={box} className="w-full max-w-[720px]" data-pomo-preview>
       <KeyboardView geometry={kb.geometry!} connection={kb.connection} colors={colors} compact label={t("pomo.preview.idle")} />
     </div>
   );

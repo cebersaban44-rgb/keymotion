@@ -981,6 +981,10 @@ select option {
   content: "";
   animation: cn-ping 1.8s ease-out infinite;
 }
+/* Nobody looks at the window (lib/attention.ts). */
+:root[data-resting] .cn-dot::after {
+  animation-play-state: paused;
+}
 @keyframes cn-ping {
   from {
     opacity: 0.55;
@@ -1632,13 +1636,6 @@ select option {
   height: 100%;
   /* The unlit cap; the canvas reads it. */
   color: var(--kb-cap);
-}
-
-/* Nobody looks at the window (lib/attention.ts): what moves by itself waits. */
-:root[data-resting] *,
-:root[data-resting] *::before,
-:root[data-resting] *::after {
-  animation-play-state: paused !important;
 }
 
 @media (prefers-reduced-motion: reduce) {

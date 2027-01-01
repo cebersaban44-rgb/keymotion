@@ -113,6 +113,9 @@ interface Item {
   key: number;
   round: number;
   seen: boolean;
+  /** What each key shows (level and colour): only keys that change are
+   *  painted, and most effects leave most keys alone most of the time. */
+  shown: string[];
 }
 
 const items = new Set<Item>();
@@ -124,17 +127,23 @@ let frame = 0;
 const moves = (p: Preview) => p.kind === "shuttle" || p.keys.some((k) => k.on);
 
 function draw(it: Item, ms: number) {
-  const { c, canvas, preview: p, key, round } = it;
+  const { c, canvas, preview: p, key, round, shown } = it;
   if (!key) return;
   const table = levels(p.kind, p.lo);
   const turn = ms / 1000 / p.period;
-  c.globalAlpha = 1;
-  c.clearRect(0, 0, canvas.width, canvas.height);
+  // The band lies over all of them.
+  if (p.kind === "shuttle") shown.length = 0;
   p.keys.forEach((k, i) => {
-    const [x, y] = [it.x[i % COLS]!, it.y[Math.floor(i / COLS)]!];
     const moving = k.on && !still;
     const phase = (((turn - k.lag) % 1) + 1) % 1;
-    const level = moving && table ? table[Math.floor(phase * POINTS)]! : k.still;
+    // In steps too small to see.
+    const level = Math.round((moving && table ? table[Math.floor(phase * POINTS)]! : k.still) * 100) / 100;
+    const color = p.kind === "hue" ? hueAt(moving ? phase : k.hue / 360) : k.color;
+    const now = `${level} ${color}`;
+    if (shown[i] === now) return;
+    shown[i] = now;
+    const [x, y] = [it.x[i % COLS]!, it.y[Math.floor(i / COLS)]!];
+    c.clearRect(x, y, key, key);
     c.beginPath();
     c.roundRect(x, y, key, key, round);
     if (level < 1) {
@@ -144,7 +153,7 @@ function draw(it: Item, ms: number) {
     }
     if (level <= 0) return;
     c.globalAlpha = level;
-    c.fillStyle = p.kind === "hue" ? hueAt(moving ? phase : k.hue / 360) : k.color;
+    c.fillStyle = color;
     c.fill();
   });
   if (p.kind !== "shuttle") return;
@@ -190,6 +199,7 @@ function measure(it: Item) {
   it.x = place(COLS);
   it.y = place(ROWS);
   it.round = 2 * scale;
+  it.shown = [];
   it.cap = getComputedStyle(it.canvas).color;
   draw(it, performance.now());
 }
@@ -211,12 +221,13 @@ function start() {
 /** Shows `preview` on `canvas` until the returned function is called. */
 export function showPreview(canvas: HTMLCanvasElement, preview: Preview): () => void {
   start();
-  const it: Item = { canvas, c: canvas.getContext("2d")!, preview, cap: "", x: [], y: [], key: 0, round: 0, seen: false };
+  const it: Item = { canvas, c: canvas.getContext("2d")!, preview, cap: "", x: [], y: [], key: 0, round: 0, seen: false, shown: [] };
   items.add(it);
   byCanvas.set(canvas, it);
   measure(it);
   sizes!.observe(canvas);
-  const again = () => draw(it, performance.now());
+  // The graphics driver restarted: the canvas is empty.
+  const again = () => measure(it);
   canvas.addEventListener("contextrestored", again);
   const unwatch = whileSeen(canvas, (seen) => {
     it.seen = seen;

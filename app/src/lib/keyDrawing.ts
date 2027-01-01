@@ -206,10 +206,10 @@ function paintLight(c: Ctx, g: GeometryInfo, p: Plan, light: ArrayLike<number>, 
   s.setTransform(GLOW, 0, 0, GLOW, GLOW_EDGE * GLOW, GLOW_EDGE * GLOW);
   // Not added up: between four orange keys the light would turn yellow.
   s.globalCompositeOperation = "lighten";
-  let any = false;
+  // With no key lit the layer is painted all the same: it also makes the
+  // wells' outline a little firmer, which must not depend on the light.
   g.keys.forEach((k, i) => {
     if (light[i * 3]! + light[i * 3 + 1]! + light[i * 3 + 2]! < 8) return;
-    any = true;
     s.fillStyle = css(light, i * 3);
     for (const [edge, share] of [
       [0.5, 0.16],
@@ -220,11 +220,11 @@ function paintLight(c: Ctx, g: GeometryInfo, p: Plan, light: ArrayLike<number>, 
       s.fillRect(k.x - edge, k.y - edge, k.w + 2 * edge, k.h + 2 * edge);
     }
   });
-  if (!any) return;
   const t = p.lit;
   t.save();
   t.beginPath();
-  t.rect(x / 2, y / 2, w / 2, h / 2);
+  // A little more than the part: enlarged, its edge takes in what is beside.
+  t.rect(x / 2 - 2, y / 2 - 2, Math.ceil(w / 2) + 4, Math.ceil(h / 2) + 4);
   t.clip();
   t.globalCompositeOperation = "copy";
   t.drawImage(p.mask, 0, 0);
@@ -286,11 +286,13 @@ function changed(p: Plan, keys: readonly KeyGeo[], u: number, a: Look, b: Look):
     y1 = Math.max(y1, y + h);
   });
   if (x1 < 0) return null;
-  // As far as a key's light reaches, on whole pixels.
+  // As far as a key's light reaches, on whole pixels of the light's canvas,
+  // which is half the size.
   const edge = 0.7 * u;
-  x0 = Math.max(0, Math.floor(x0 - edge));
-  y0 = Math.max(0, Math.floor(y0 - edge));
-  return [x0, y0, Math.min(p.width, Math.ceil(x1 + edge)) - x0, Math.min(p.height, Math.ceil(y1 + edge)) - y0];
+  const even = (v: number) => 2 * Math.floor(v / 2);
+  x0 = Math.max(0, even(x0 - edge));
+  y0 = Math.max(0, even(y0 - edge));
+  return [x0, y0, Math.min(p.width, even(x1 + edge) + 2) - x0, Math.min(p.height, even(y1 + edge) + 2) - y0];
 }
 
 /** How much white each tone gets on the small drawing: the tones stay apart. */

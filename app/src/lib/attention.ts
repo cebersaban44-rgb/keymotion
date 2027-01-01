@@ -1,7 +1,8 @@
 // Whether anyone can see a moving picture: it is on the page's visible part,
 // the window is on screen, and it has had the focus within the last minute.
-// Moving pictures (the keyboard drawing's light, the effect previews, the CSS
-// animations) stand still the rest of the time; what they show stays.
+// Pictures that move by themselves (the drawing's rainbow, the effect
+// previews, the focus timer's run) stand still the rest of the time. What the
+// keyboard really shows (music, gauges) goes on: a still one would be wrong.
 
 import { useApp } from "./store";
 
@@ -19,7 +20,7 @@ function update() {
   const now = useApp.getState().windowShown && !document.hidden && !resting;
   if (now === seen) return;
   seen = now;
-  // styles.css holds every CSS animation still by this.
+  // styles.css stops the endless animation of the Welcome page by this.
   document.documentElement.toggleAttribute("data-resting", !seen);
   listeners.forEach((tell) => tell());
 }
