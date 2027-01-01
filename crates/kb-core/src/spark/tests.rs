@@ -1846,4 +1846,13 @@ fn painted_cells_are_the_callers_while_their_colours_stay() {
     assert_eq!(same(&[(1, [0, 100, 200]), (2, [7, 7, 50])]), [3]);
     // One that has no colour any more isn't anybody's.
     assert_eq!(same(&[(2, [0, 0, 50])]), [2, 3]);
+    // All dark, and then painted in another program.
+    let dark = [(1, Some([0; 3])), (2, Some([0; 3]))];
+    assert!(paint::unchanged(&dark, &read(&[(1, [9, 0, 0]), (2, [0, 80, 0])])).is_empty());
+    assert_eq!(paint::unchanged(&dark, &read(&[(1, [0; 3]), (2, [0; 3])])).len(), 2);
+    let asked = [(1, [200, 100, 0]), (2, [0, 0, 50]), (3, [1, 1, 1])].into();
+    assert_eq!(
+        paint::read_as(&asked, &read(&[(1, [160, 80, 0]), (2, [0, 0, 50])])),
+        "3 cells painted, 2 read, 1 of them otherwise, by 40 at most; brightest 200, read 160"
+    );
 }

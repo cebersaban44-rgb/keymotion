@@ -36,8 +36,8 @@
 //! that a profile made on another keyboard never starts one of them, nor
 //! the other way round.
 
-use crate::driver::{Error, Held, Result};
-use crate::dto::{parse_hex, DeviceReport, EffectRequest, ReportedScreen};
+use crate::driver::{Error, Held, OwnLights, Result};
+use crate::dto::{parse_hex, ColorRow, DeviceReport, EffectRequest, OwnColors, OwnEffect, ReportedScreen};
 use crate::guide::{GuideAnswer, GuideLight, LightChange, Steps, Unread};
 use crate::settings;
 use kb_core::keymap::LayerMap;
@@ -46,7 +46,7 @@ use kb_core::shinetek::{
 };
 use kb_devices::Protocol;
 use kb_features::UnlockStep;
-use kb_protocol::shinetek::light::{MAX_STEP, PALETTE, RAINBOW};
+use kb_protocol::shinetek::light::{Colors, EffectSpec, GRADIENTS, MAX_STEP, PALETTE, RAINBOW};
 use kb_protocol::shinetek::{keys, macros, paint, table, FN_KEY};
 use kb_protocol::sonix::keymap::{KeyAction, Layer, MacroPlay};
 use kb_protocol::sonix::macros::{MacroStep, StepKind};
@@ -290,20 +290,61 @@ fn light_of(board: Board, s: &EffectSettings) -> Result<Light> {
     // Whether it has colours at all is the board's to say.
     let light = wanted.fitted(board).map_err(StError::from)?;
     let colors = board.effects().iter().find(|e| e.effect == effect).map(|e| e.colors);
-    if s.rainbow || colors == Some(kb_core::shinetek::Colors::None) {
+    if s.rainbow || colors == Some(Colors::None) {
         return Ok(light);
     }
     let color = PALETTE.iter().position(|c| *c == s.color).ok_or_else(|| Error::Refused(OTHER_COLOR.into()))?;
     Ok(Light { color: color as u8, ..light })
 }
 
+/// The app's numbers of these boards' effects.
+pub const fn is_own_effect(mode: u8) -> bool {
+    matches!(mode, 201..=240)
+}
+
+/// `s` as one of the boards takes it, a knob the effect lacks left out.
+pub fn as_taken(s: &EffectSettings) -> Option<EffectSettings> {
+    Board::ALL.into_iter().find_map(|board| Some(settings_of(board, light_of(board, s).ok()?)))
+}
+
+/// What the pages offer for the lights of the board with these USB ids: its
+/// maker's effects and the knobs each of them has. The eighth colour and the
+/// eighth fade are [`RAINBOW`]; the board with lights of one colour has none.
+pub fn own_lights((vid, pid): (u16, u16)) -> Option<OwnLights> {
+    let board = Board::from_usb(vid, pid)?;
+    let effect = |e: &EffectSpec| OwnEffect {
+        mode: effects_from(board) + e.effect,
+        name: None,
+        speed: e.speed,
+        direction: e.direction,
+        colors: match e.colors {
+            Colors::None => OwnColors::None,
+            Colors::Palette => OwnColors::Row,
+            Colors::Gradients => OwnColors::Fades,
+        },
+    };
+    let (colors, fades) = (PALETTE.map(hex).to_vec(), GRADIENTS.map(|ends| ends.map(hex)).to_vec());
+    Some(OwnLights {
+        effects: board.effects().iter().map(effect).collect(),
+        colors: (board.dialect() == Dialect::Ff02).then_some(ColorRow { colors, fades, change: false }),
+        tells: kb_core::shinetek::tells_its_light(board),
+    })
+}
+
+fn hex([r, g, b]: Rgb) -> String {
+    format!("#{r:02x}{g:02x}{b:02x}")
+}
+
 /// `light` as the pages know it. A light without a colour of its own (the
 /// rainbow, an effect that has none) says white.
 fn request_of(board: Board, light: Light) -> EffectRequest {
-    let [r, g, b] = PALETTE.get(usize::from(light.color)).copied().unwrap_or([255; 3]);
-    EffectRequest {
+    settings_of(board, light).into()
+}
+
+fn settings_of(board: Board, light: Light) -> EffectSettings {
+    EffectSettings {
         mode: effects_from(board) + light.effect,
-        color: format!("#{r:02x}{g:02x}{b:02x}"),
+        color: PALETTE.get(usize::from(light.color)).copied().unwrap_or([255; 3]),
         rainbow: light.color == RAINBOW,
         brightness: light.brightness,
         speed: light.speed,
@@ -734,6 +775,15 @@ impl StDriver {
         let r = self.tidy();
         self.no_tidy_before = r.is_err().then(|| Instant::now() + TIDY_AGAIN);
         r
+    }
+
+    /// The light it shows, on the board that tells it: one chosen with its
+    /// own keys too. `None` while single keys are painted, or the guide shows
+    /// one of its own.
+    pub fn effect_now(&self) -> Option<EffectSettings> {
+        let light = self.notes.light.filter(|l| l.exact && self.tells_its_light())?;
+        let other = self.notes.painted.is_some() || self.notes.painting.is_some() || self.notes.trying_light;
+        (!other).then(|| settings_of(self.kb.board(), light.light()))
     }
 
     pub fn apply_effect(&mut self, s: &EffectSettings) -> Result<()> {

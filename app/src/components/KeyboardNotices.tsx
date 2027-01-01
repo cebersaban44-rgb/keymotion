@@ -21,6 +21,8 @@ import { errorRule } from "../lib/errorRules";
 import { errorMessage, inlineError, type InlineError } from "../lib/errors";
 import { useT, type MessageKey } from "../lib/i18n";
 import { askKeyboardAgain, removeKeyColors } from "../lib/ipc";
+import { featureUntested } from "../lib/features";
+import { ownChange, useKindGuide } from "../lib/kindGuide";
 import { useReport } from "../lib/report";
 import { useActiveKeyboard } from "../lib/store";
 import { InfoBar } from "./controls";
@@ -46,7 +48,10 @@ export function KeyboardNotices({ kb }: { kb: KeyboardInfo }) {
   // A read that did not finish says what to try (the background reads
   // again); data that failed the check asks for a report.
   const readFailed = ro?.kind === "not-sane" && ro.readFailed;
-  const body = ro?.kind === "not-sane" ? notSaneBody(ro.readFailed) : text?.body;
+  // A kind nobody of the project has: its lock ends when the change was its
+  // owner's (the guide's `own-change`).
+  const own = ro?.kind === "magnetic-changed" && kb.facts.guideActs;
+  const body = ro?.kind === "not-sane" ? notSaneBody(ro.readFailed) : own ? "aa.ro.magnetic.own" : text?.body;
   return (
     <>
       {ro && text && body && (
@@ -86,6 +91,7 @@ export function KeyboardNotices({ kb }: { kb: KeyboardInfo }) {
           }
         >
           <span className="block max-w-[80ch]">{t(body, ro.kind === "unproven" ? { n: ro.profile + 1 } : undefined)}</span>
+          {own && kb.trial && <OwnChange trialKey={kb.trial.key} />}
         </InfoBar>
       )}
       {status.otherProgramSuspected && (
@@ -94,6 +100,36 @@ export function KeyboardNotices({ kb }: { kb: KeyboardInfo }) {
         </InfoBar>
       )}
     </>
+  );
+}
+
+/** The way out of a lock whose reason was its owner, or another keyboard of
+ *  the same model before this one. */
+function OwnChange({ trialKey }: { trialKey: string }) {
+  const t = useT();
+  const [state, setState] = useState<"busy" | "failed" | null>(null);
+  const error = useKindGuide((s) => s.error);
+  return (
+    <span className="mt-2 flex max-w-[80ch] flex-col items-start gap-2">
+      <span>{t("kg.own.body")}</span>
+      <button
+        type="button"
+        className="btn-secondary btn-sm"
+        disabled={state === "busy"}
+        onClick={() => {
+          setState("busy");
+          void ownChange(trialKey).then((done) => setState(done ? null : "failed"));
+        }}
+        data-own-change
+      >
+        {t("kg.own.button")}
+      </button>
+      {state === "failed" && (
+        <span role="alert" className="text-danger">
+          {error !== null ? errorMessage(error, t) : t("kg.notNow")}
+        </span>
+      )}
+    </span>
   );
 }
 
@@ -169,6 +205,9 @@ export function LiveLightsNotice() {
 export function PaintedNotice({ kb }: { kb: KeyboardInfo }) {
   const t = useT();
   const blocked = useWriteBlock(kb, "lighting.per-key");
+  // Not tried here yet: painting opens in the guide, and AJAZZ's program can
+  // take the colors off as well.
+  const untried = featureUntested(kb, "lighting.per-key");
   const [asked, setAsked] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<InlineError | null>(null);
@@ -191,7 +230,7 @@ export function PaintedNotice({ kb }: { kb: KeyboardInfo }) {
       title={t(asked ? "light.painted.ask" : "light.painted.title")}
       data="painted-elsewhere"
       actions={
-        asked ? (
+        untried ? undefined : asked ? (
           <>
             <button type="button" className="btn-secondary" disabled={busy} onClick={() => setAsked(false)} data-painted-cancel>
               {t("guide.cancel")}
@@ -207,7 +246,7 @@ export function PaintedNotice({ kb }: { kb: KeyboardInfo }) {
         )
       }
     >
-      <span className="block max-w-[80ch]">{error ? <ErrorText className="text-danger" error={error} /> : t("light.painted.body")}</span>
+      <span className="block max-w-[80ch]">{error ? <ErrorText className="text-danger" error={error} /> : t(untried ? "light.painted.body.untried" : "light.painted.body", { step: t("guide.s.perKey.title") })}</span>
     </InfoBar>
   );
 }

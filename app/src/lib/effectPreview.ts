@@ -1,95 +1,13 @@
 // The effect list's small moving pictures, all on one clock: about twenty of
 // them are on the page, so only those in sight are painted, a few times a
 // second less than the screen could show, and none while nobody looks
-// (attention.ts). What each effect does is in components/EffectThumb.tsx.
+// (attention.ts). What each effect does is in effectPictures.ts.
 
 import { onStill, whileSeen } from "./attention";
-
-export const COLS = 8;
-export const ROWS = 3;
-
-export type Kind = "none" | "pulse" | "flash" | "twinkle" | "dip" | "beat" | "hue" | "shuttle";
-
-/** One key of a preview. */
-export interface PreviewKey {
-  /** It moves; otherwise it stays at `still`. */
-  on: boolean;
-  /** Where in the cycle it starts, 0–1. */
-  lag: number;
-  /** Its level in a still picture, and always when it doesn't move. */
-  still: number;
-  /** Its hue in a still picture ("hue"). */
-  hue: number;
-  color: string;
-}
-
-export interface Preview {
-  kind: Kind;
-  /** Seconds a cycle takes. */
-  period: number;
-  /** The level between flashes. */
-  lo: number;
-  keys: PreviewKey[];
-}
+import { COLS, easeInOut, levels, POINTS, ROWS, type Preview } from "./effectPictures";
 
 /** Time between two pictures (about 24 a second). */
 const STEP_MS = 41;
-
-/** CSS' cubic-bezier(x1, 0, x2, 1): the share of the change done at `x`. */
-function eased(x: number, x1: number, x2: number): number {
-  let [lo, hi] = [0, 1];
-  for (let i = 0; i < 20; i++) {
-    const t = (lo + hi) / 2;
-    const at = 3 * (1 - t) ** 2 * t * x1 + 3 * (1 - t) * t * t * x2 + t ** 3;
-    if (at < x) lo = t;
-    else hi = t;
-  }
-  return 3 * (1 - lo) * lo * lo + lo ** 3;
-}
-const linear = (x: number) => x;
-const easeOut = (x: number) => eased(x, 0, 0.58);
-const easeInOut = (x: number) => eased(x, 0.42, 0.58);
-
-type Curve = { ease: (x: number) => number; points: [at: number, level: number][] };
-
-/** How bright a key is through one cycle. */
-function curveOf(kind: Kind, lo: number): Curve | null {
-  switch (kind) {
-    case "pulse":
-      return { ease: easeInOut, points: [[0, lo], [0.5, 1], [1, lo]] };
-    case "flash":
-      return { ease: easeOut, points: [[0, 1], [0.4, lo], [1, lo]] };
-    case "twinkle":
-      return { ease: linear, points: [[0, lo], [0.06, 1], [0.22, lo], [1, lo]] };
-    case "dip":
-      return { ease: easeOut, points: [[0, 1], [0.06, 0.04], [0.45, 1], [1, 1]] };
-    case "beat":
-      return { ease: easeOut, points: [[0, 0.15], [0.1, 1], [0.2, 0.4], [0.3, 1], [0.5, 0.15], [1, 0.15]] };
-    default:
-      return null;
-  }
-}
-
-const POINTS = 256;
-const tables = new Map<string, Float32Array>();
-
-/** The levels of a cycle, worked out once for each kind and floor. */
-export function levels(kind: Kind, lo: number): Float32Array | null {
-  const curve = curveOf(kind, lo);
-  if (!curve) return null;
-  const name = `${kind} ${lo}`;
-  let table = tables.get(name);
-  if (!table) {
-    table = Float32Array.from({ length: POINTS }, (_, i) => {
-      const x = i / POINTS;
-      const next = curve.points.findIndex(([at]) => at > x);
-      const [[from, a], [to, b]] = [curve.points[next - 1]!, curve.points[next]!];
-      return a + (b - a) * curve.ease((x - from) / (to - from));
-    });
-    tables.set(name, table);
-  }
-  return table;
-}
 
 const HUES = Array.from({ length: 72 }, (_, i) => `oklch(0.74 0.17 ${i * 5})`);
 const hueAt = (turn: number) => HUES[Math.floor((((turn % 1) + 1) % 1) * HUES.length)]!;
@@ -140,9 +58,11 @@ function draw(it: Item, ms: number) {
   }
   p.keys.forEach((k, i) => {
     const moving = k.on && !still;
-    const phase = (((turn - k.lag) % 1) + 1) % 1;
+    const since = (lag: number) => (((turn - lag) % 1) + 1) % 1;
+    const phase = since(k.lag);
+    const lit = (at: number) => table![Math.floor(at * POINTS)]!;
     // In steps too small to see.
-    const level = Math.round((moving && table ? table[Math.floor(phase * POINTS)]! : k.still) * 100) / 100;
+    const level = Math.round((moving && table ? Math.max(lit(phase), k.also === undefined ? 0 : lit(since(k.also))) : k.still) * 100) / 100;
     const color = p.kind === "hue" ? hueAt(moving ? phase : k.hue / 360) : k.color;
     const now = `${level} ${color}`;
     if (shown[i] === now) return;

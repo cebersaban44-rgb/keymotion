@@ -3,4 +3,4 @@
 /**
  * What made the guide stop.
  */
-export type StopReason = "no-answer" | "wrong-answer" | "unplugged" | "wrong-switch" | "keyboard-reset" | "write-failed" | "settings-changed" | "magnetic-changed";
+export type StopReason = "no-answer" | "wrong-answer" | "unplugged" | "wrong-switch" | "keyboard-reset" | "write-failed" | "settings-changed" | "magnetic-changed" | "magnetic-differs";

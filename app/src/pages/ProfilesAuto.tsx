@@ -12,7 +12,7 @@ import type { ProfileInfo } from "../bindings/ProfileInfo";
 import type { ProfilesState } from "../bindings/ProfilesState";
 import { Toggle } from "../components/controls";
 import { ProgramIcon } from "../components/ProgramIcon";
-import { useWriteBlock } from "../lib/aa";
+import { useFacts, useWriteBlock } from "../lib/aa";
 import { RULE_GAMES, followAuto, useAuto } from "../lib/autoprofile";
 import { errorRule } from "../lib/errorRules";
 import { errorMessage } from "../lib/errors";
@@ -22,6 +22,7 @@ import { profileName } from "../lib/profiles";
 
 export function AutoProfiles({ profiles, usb }: { profiles: ProfilesState | null; usb: boolean }) {
   const t = useT();
+  const { confirmsSaves } = useFacts();
   const s = useAuto((x) => x.state);
   const configure = useAuto((x) => x.configure);
   const games = useGames((x) => x.state);
@@ -216,7 +217,7 @@ export function AutoProfiles({ profiles, usb }: { profiles: ProfilesState | null
         </div>
         <p className="text-[12px] text-ink-3">{t(`auto.back.body.${s.settings.back}`)}</p>
         <p className="text-[12px] text-ink-3" data-auto-writes>
-          {t("auto.count", { n: s.writesToday, max: s.writesMax })}
+          {t(confirmsSaves ? "auto.count" : "auto.count.sent", { n: s.writesToday, max: s.writesMax })}
         </p>
         {s.lastError && (
           <p className="text-[12px] text-danger" data-auto-error>

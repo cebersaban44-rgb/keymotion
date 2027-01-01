@@ -37,6 +37,7 @@ import {
   unreadOf,
   allKeysGo,
   keysChangedBefore,
+  staysText,
   waitingText,
   withKindStop,
 } from "../app/src/lib/kindGuideRules.ts";
@@ -187,18 +188,18 @@ test("the guide goes on after any answer, and only after one", () => {
   assert.equal(canGoOn(light, { ...NOTHING, light: LIGHT }, true), true);
 });
 
-test("a stop is kept for the report, and one for good closes the guide", () => {
+test("a stop is kept for the report; whether the keyboard is locked is the backend's to say", () => {
   let p = { ...freshKind(KINDS.reads), accepted: true, at: "effect" };
   p = withKindStop(p, { state: "stopped", why: "wrong-answer", locked: "untilReplug", reports: ["0503"] });
   assert.deepEqual(p.stops, [{ step: "effect", why: "wrong-answer", reports: ["0503"] }]);
-  assert.equal(p.closed, undefined);
-  assert.equal(kindState(p), "partial");
   for (let i = 0; i < 9; i++) p = withKindStop(p, { state: "stopped", why: "no-answer", locked: "untilReplug" });
   assert.equal(p.stops.length, STOPS_MAX);
   p = withKindStop(p, { state: "stopped", why: "magnetic-changed", locked: "forGood" });
-  assert.equal(p.closed, "magnetic-changed");
-  assert.equal(kindState(p), "closed");
-  assert.equal(kindInvites(p), false);
+  assert.equal(kindState(p), "partial");
+  // Nor is it taken from the progress an earlier version kept.
+  assert.equal("closed" in parseKinds({ a: { ...p, closed: "magnetic-changed" } }).a, false);
+  assert.deepEqual(staysText(["effect", "live", "perKey", "keymap"]), ["kg.stays.light", "kg.stays.esc", "kg.stays.key"]);
+  assert.deepEqual(staysText(undefined), []);
 });
 
 test("the card and its mark", () => {
@@ -239,6 +240,11 @@ test("what still has to go back is said, as the keyboard takes it", () => {
   assert.deepEqual(waitingText(max, ["perKey"]), ["kg.waits.light.tells"]);
   assert.deepEqual(waitingText(freshKind(KINDS.oneColor), ["effect"]), ["kg.waits.light"]);
   assert.deepEqual(waitingText(max, ["live", "keymap"]), ["kg.waits.light.tells", "kg.waits.key"]);
+  // What was read goes back only on its profile and its side of the switch.
+  const reads = freshKind(KINDS.reads);
+  assert.deepEqual(waitingText(reads, ["keymap"], 1), ["kg.waits.key", "kg.waits.profile"]);
+  assert.deepEqual(waitingText(reads, ["keymap"]), ["kg.waits.key", "kg.waits.switch"]);
+  assert.deepEqual(waitingText(reads, undefined, 1), []);
 });
 
 test("only the keys a manual names are told as the keyboard's", () => {

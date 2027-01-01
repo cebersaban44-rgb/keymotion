@@ -175,8 +175,6 @@ export interface KindProgress {
   /** Whether the drawing it described looks like it. */
   drawing?: "yes" | "no";
   stops: KindStop[];
-  /** The guide stopped for good on it (`GuideLock`), and why. */
-  closed?: string;
   /** "Not now" on the card. */
   later: boolean;
   shared: boolean;
@@ -277,7 +275,6 @@ export function parseKinds(raw: unknown): Record<string, KindProgress> {
     const drawing = oneOf(["yes", "no"] as const, r.drawing);
     if (cable) p.cable = cable;
     if (drawing) p.drawing = drawing;
-    if (typeof r.closed === "string") p.closed = r.closed;
     out[key] = p;
   }
   return out;
@@ -363,20 +360,25 @@ export const halfway = (p: KindProgress, pressed: number) => isWay(p.at) && pres
 
 export function withKindStop(p: KindProgress, a: GuideAnswer): KindProgress {
   const why = a.why ?? "unknown";
-  const next: KindProgress = { ...p, stops: [...p.stops, { step: p.at, why, reports: a.reports ?? [] }].slice(-STOPS_MAX) };
-  return a.locked === "forGood" ? { ...next, closed: why } : next;
+  return { ...p, stops: [...p.stops, { step: p.at, why, reports: a.reports ?? [] }].slice(-STOPS_MAX) };
+}
+
+/** What a stop says that stays changed on the keyboard (`GuideAnswer.stays`),
+ *  once each. */
+export function staysText(steps: readonly string[] | undefined): ("kg.stays.light" | "kg.stays.esc" | "kg.stays.key" | "kg.stays.macro")[] {
+  const names = { effect: "kg.stays.light", live: "kg.stays.light", perKey: "kg.stays.esc", keymap: "kg.stays.key", macros: "kg.stays.macro" } as const;
+  return [...new Set((steps ?? []).flatMap((s) => (s in names ? [names[s as keyof typeof names]] : [])))];
 }
 
 /** The card shows: the guide was not begun, and the card not put away. */
-export const kindInvites = (p: KindProgress) => !p.later && !p.accepted && !p.closed;
+export const kindInvites = (p: KindProgress) => !p.later && !p.accepted;
 
 /** The mark in the pane on the left: the card was put away. */
-export const kindMarked = (p: KindProgress) => p.later && !p.accepted && !p.closed;
+export const kindMarked = (p: KindProgress) => p.later && !p.accepted;
 
-export type KindState = "new" | "partial" | "done" | "closed";
+export type KindState = "new" | "partial" | "done";
 
 export function kindState(p: KindProgress): KindState {
-  if (p.closed) return "closed";
   if (!p.accepted) return "new";
   return p.steps.every((s) => !isWay(s) || p.results[s]) ? "done" : "partial";
 }
@@ -413,10 +415,16 @@ export const keysInManual = (key: string | null) => key?.split("@")[0] === "ajaz
 /** What of its owner's is still to go back on the keyboard
  *  (`KeyboardInfo.putBackWaits`): said where the guide is, as it can take
  *  days. A keyboard that tells its light keeps one chosen meanwhile. */
-export function waitingText(p: KindProgress, steps: readonly string[] | undefined): ("kg.waits.light" | "kg.waits.light.tells" | "kg.waits.key")[] {
+export function waitingText(p: KindProgress, steps: readonly string[] | undefined, profile?: number) {
   const light = steps?.some((s) => s === "effect" || s === "live" || s === "perKey");
   const key = steps?.some((s) => s === "keymap" || s === "macros");
-  return [...(light ? [unreadOf(p, "light") ? ("kg.waits.light" as const) : ("kg.waits.light.tells" as const)] : []), ...(key ? ["kg.waits.key" as const] : [])];
+  const out: ("kg.waits.light" | "kg.waits.light.tells" | "kg.waits.key" | "kg.waits.profile" | "kg.waits.switch")[] = [];
+  if (light) out.push(unreadOf(p, "light") ? "kg.waits.light" : "kg.waits.light.tells");
+  if (key) out.push("kg.waits.key");
+  // What was read before goes back only where it was: its profile, and the
+  // side its Windows/Mac switch was on.
+  if (out.length && p.manner === "reads") out.push(profile === undefined ? "kg.waits.switch" : "kg.waits.profile");
+  return out;
 }
 
 // ---------------------------------------------------------------- the text

@@ -129,9 +129,12 @@ pub struct Facts {
     /// The keyboard corrects every colour for its LEDs itself, those of single
     /// keys too: a screen's colour goes as it is.
     pub corrects_colors: bool,
-    /// Its effects have numbers of their own, which the keyboard tells once it
-    /// is open (`KeyboardInfo.ownEffects`): none of the app's list is its.
+    /// Its effects have numbers of their own, which are known once it is open
+    /// (`KeyboardInfo.ownEffects`): none of the app's list is its.
     pub own_effects: bool,
+    /// The keyboard answers a save, or what it holds is read back after it.
+    /// Else the app can only say that it was sent.
+    pub confirms_saves: bool,
     /// The page says that the saved lighting comes back only some seconds
     /// after a preview ("AA": about 5). "04 xx" takes as long
     /// ([`Self::rest_after_live`]); its page doesn't say so.
@@ -186,6 +189,7 @@ const SONIX_FF13: Facts = Facts {
     colors_by_number: false,
     corrects_colors: false,
     own_effects: false,
+    confirms_saves: true,
     says_light_lingers: false,
     red_read_back_is_open: true,
     clock_turns_the_screen: true,
@@ -221,6 +225,7 @@ const AJAZZ_AA: Facts = Facts {
     colors_by_number: false,
     corrects_colors: false,
     own_effects: false,
+    confirms_saves: true,
     says_light_lingers: true,
     red_read_back_is_open: false,
     clock_turns_the_screen: false,
@@ -260,7 +265,8 @@ const SHINETEK_FF02: Facts = Facts {
     colors_read_back: false,
     colors_by_number: true,
     corrects_colors: false,
-    own_effects: false,
+    own_effects: true,
+    confirms_saves: false,
     says_light_lingers: false,
     red_read_back_is_open: false,
     clock_turns_the_screen: false,
@@ -305,6 +311,7 @@ const SPARK_LINK: Facts = Facts {
     colors_by_number: true,
     corrects_colors: true,
     own_effects: true,
+    confirms_saves: true,
     keys_read_back: true,
     // 16 places of their own, and keys that play one.
     macros_on_keys: false,

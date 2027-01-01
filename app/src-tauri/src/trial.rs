@@ -304,6 +304,10 @@ pub struct KeyboardTrial {
     /// The guide wrote its own settings to try them; what the keyboard held
     /// before is put back once that is over, after a restart too.
     pub settings_before: Option<SettingsBefore>,
+    /// The guide took a backup of it on this computer, and then wrote its light
+    /// as it was and read it back: a restore is the way back from whatever a
+    /// step did, and doesn't wait for the other steps.
+    pub backed_up: bool,
 }
 
 /// What the guide puts back after trying the keyboard's own settings.
@@ -361,6 +365,8 @@ struct KeptTrial {
     settings: Option<KeptStep>,
     #[serde(skip_serializing_if = "Option::is_none")]
     more_effects: Option<KeptStep>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    backed_up: bool,
 }
 
 /// The answer to a step of [`OWN`].
@@ -400,6 +406,7 @@ impl From<KeptTrial> for KeyboardTrial {
             followed: k.followed,
             screen: k.screen,
             settings_before: None,
+            backed_up: k.backed_up,
         };
         if let Some(s) = k.settings {
             t.settings_before = s.before;
@@ -426,6 +433,7 @@ impl From<KeyboardTrial> for KeptTrial {
             screen: t.screen,
             settings,
             more_effects,
+            backed_up: t.backed_up,
         }
     }
 }
@@ -615,6 +623,12 @@ impl Trials {
         }
     }
 
+    /// The guide took a backup of the keyboard `key` and saved something on it
+    /// that read back. Whether that is new.
+    pub fn backed_up(&mut self, key: &str) -> bool {
+        !std::mem::replace(&mut self.keyboards.entry(key.to_string()).or_default().backed_up, true)
+    }
+
     /// Unlocks brought in from somewhere else (the 1.4.0 beta's guide in
     /// the window's storage, Konu 4.11; an app backup): added, never taken
     /// away, and none for a keyboard whose owner has to read first what may
@@ -634,7 +648,8 @@ impl Trials {
         if changed {
             t.changed_ms = now_ms;
         }
-        if t.unlocked.is_empty() && t.failed.is_empty() && t.used.is_empty() && t.settings_before.is_none() {
+        let nothing = t.unlocked.is_empty() && t.failed.is_empty() && t.used.is_empty();
+        if nothing && t.settings_before.is_none() && !t.backed_up {
             self.keyboards.remove(key);
         }
         changed
@@ -680,12 +695,16 @@ fn open_steps(
         open.extend(still_used(t));
     }
     open.retain(|&step| offered(model, mode, step));
-    // Where the guide does each step itself it has none for a backup: what a
-    // restore writes is what those steps wrote, each put back from the backup.
+    // Where the guide does each step itself it has none for a backup. It goes
+    // back once the guide took one and its first save read back, as the way
+    // out of whatever a step did, or where every other way worked: a restore
+    // writes what those write.
     let facts = model.protocol_of(mode).facts();
     if !facts.results_carry {
         let asked = |s: &&UnlockStep| **s != UnlockStep::Restore && !OWN.contains(*s) && offered(model, mode, **s);
-        if facts.backups && UnlockStep::ALL.iter().filter(asked).all(|s| open.contains(s)) {
+        if facts.backups
+            && (kept.is_some_and(|t| t.backed_up) || UnlockStep::ALL.iter().filter(asked).all(|s| open.contains(s)))
+        {
             open.insert(UnlockStep::Restore);
         } else {
             open.remove(&UnlockStep::Restore);
@@ -811,6 +830,12 @@ mod tests {
             let open = open_steps(Standing::Untested, v2, &v2.modes[0], None, Some(&kept));
             assert_eq!((open.len(), open.contains(&UnlockStep::Restore)), (if n == 4 { 5 } else { n }, n == 4));
         }
+        // Or once the guide took one, whatever the steps did.
+        let kept = KeyboardTrial { backed_up: true, ..KeyboardTrial::default() };
+        let open = open_steps(Standing::Untested, v2, &v2.modes[0], None, Some(&kept));
+        assert_eq!(open.into_iter().collect::<Vec<_>>(), [UnlockStep::Restore]);
+        let again: KeyboardTrial = serde_json::from_value(serde_json::to_value(&kept).unwrap()).unwrap();
+        assert!(again.backed_up);
     }
 
     #[test]

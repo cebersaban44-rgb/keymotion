@@ -5,7 +5,8 @@
 
 import { Check, ChevronRight, Info, TriangleAlert, CircleCheck, CircleX, type LucideIcon } from "lucide-react";
 import { useRef, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
-import { useT } from "../lib/i18n";
+import type { Swatch } from "../lib/effects";
+import { useT, type MessageKey } from "../lib/i18n";
 import { keyTone, parseColor } from "../lib/keyColor";
 import { PALETTE } from "../lib/lighting";
 
@@ -180,6 +181,67 @@ export function ColorPicker({
           className={`mono ${inline ? "h-7 w-[88px] text-[12px]" : "h-8 w-28 text-[13px]"} rounded-md border border-line bg-bg-raise px-2.5 outline-none`}
           aria-label={`${label} HEX`}
         />
+      </div>
+    </div>
+  );
+}
+
+const COLOR_NAMES: Record<string, MessageKey> = {
+  "#ff0000": "color.red",
+  "#00ff00": "color.green",
+  "#0000ff": "color.blue",
+  "#ffff00": "color.yellow",
+  "#ff00ff": "color.magenta",
+  "#00ffff": "color.cyan",
+  "#ffffff": "color.white",
+  "#8800ff": "color.violet",
+};
+
+/** The colours a keyboard has for its effects, where it takes no others
+ *  (lib/effects.ts `swatchesOf`): one colour, a fade between two, or many at
+ *  once. */
+export function SwatchRow({ row, chosen, onChange, label }: { row: readonly Swatch[]; chosen: number; onChange: (s: Swatch) => void; label: string }) {
+  const t = useT();
+  const name = ({ shows }: Swatch, i: number) => {
+    if (!shows) return t("light.rainbow");
+    const [from, to] = shows.map((c) => COLOR_NAMES[c.toLowerCase()]);
+    if (shows.length === 2 && from && to) return t("light.fade", { from: t(from), to: t(to) });
+    return from ? t(from) : t("light.swatch", { n: i + 1 });
+  };
+  const list = useRef<HTMLDivElement>(null);
+  const onKey = (e: KeyboardEvent) => {
+    const by = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+    if (!by) return;
+    e.preventDefault();
+    const at = (Math.max(chosen, 0) + by + row.length) % row.length;
+    onChange(row[at]!);
+    (list.current?.children[at] as HTMLElement | undefined)?.focus();
+  };
+  return (
+    <div className="flex flex-col gap-2.5" data-swatches>
+      <span className="text-[13px] text-ink-2">{row[chosen] && name(row[chosen], chosen)}</span>
+      <div className="grid grid-cols-[repeat(8,minmax(0,36px))] gap-1.5" role="radiogroup" aria-label={label} ref={list} onKeyDown={onKey}>
+        {row.map((s, i) => (
+          <button
+            key={i}
+            type="button"
+            role="radio"
+            aria-checked={i === chosen}
+            aria-label={name(s, i)}
+            title={name(s, i)}
+            tabIndex={i === Math.max(chosen, 0) ? 0 : -1}
+            onClick={() => onChange(s)}
+            className="aspect-square rounded-md transition-[filter] hover:brightness-110"
+            style={{
+              background: !s.shows
+                ? "conic-gradient(#ff3b30, #ffcc00, #34c759, #32ade6, #5856d6, #ff2d92, #ff3b30)"
+                : s.shows.length === 2
+                  ? `linear-gradient(120deg, ${s.shows.join(", ")})`
+                  : s.shows[0],
+              boxShadow: i === chosen ? "0 0 0 2px var(--surface), 0 0 0 4px var(--ink)" : "inset 0 0 0 1px rgb(128 128 128 / 0.55)",
+            }}
+          />
+        ))}
       </div>
     </div>
   );
