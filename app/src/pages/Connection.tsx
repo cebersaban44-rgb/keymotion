@@ -15,7 +15,7 @@ import type { KeyboardInfo } from "../bindings/KeyboardInfo";
 import { ClockCard } from "../components/ClockCard";
 import { KeyboardFound } from "../components/ConnectNotes";
 import { KeyboardBackups } from "../components/KeyboardBackups";
-import { KeyboardNotices } from "../components/KeyboardNotices";
+import { KeyboardNotices, StalledNotice } from "../components/KeyboardNotices";
 import { WaitingNote } from "../components/LackNote";
 import { KeyboardSettingsCard } from "../components/KeyboardSettingsCard";
 import { ModeSwitch } from "../components/ModeSwitch";
@@ -38,6 +38,7 @@ const CHANNEL_KEY: Record<string, string> = { "1": "Fn+Q", "2": "Fn+W" };
  *  receiver: whether the keyboard answers behind it, and what works there
  *  (what the registry offers over the receiver, KeyboardInfo.features). */
 export function connectionSummary(kb: KeyboardInfo): MessageKey {
+  if (kb.stalled) return "conn.summary.stalled";
   if (kb.connection === "usb") {
     if (isFamily(kb.modelId)) return "conn.summary.family";
     return kb.trial?.standing === "untested" ? "conn.summary.untried" : "conn.summary.usb";
@@ -149,6 +150,7 @@ export function Connection({ kb }: { kb: KeyboardInfo }) {
       </header>
 
       <KeyboardFound kb={kb} />
+      <StalledNotice kb={kb} />
       <KeyboardNotices kb={kb} />
       <WaitingNote kb={kb} />
 
@@ -156,10 +158,10 @@ export function Connection({ kb }: { kb: KeyboardInfo }) {
         <div className="flex min-w-[280px] flex-1 flex-col gap-1">
           <span className="text-[12px] text-ink-3">{t("conn.current")}</span>
           <span className="flex items-center gap-2.5 text-[20px] font-semibold" data-connection-current={kb.connection}>
-            <Icon size={20} className={away ? "text-ink-3" : "text-signal"} aria-hidden />
+            <Icon size={20} className={away || kb.stalled ? "text-ink-3" : "text-signal"} aria-hidden />
             {away ? t("bt.off.short") : t(connectionKey(kb.connection))}
           </span>
-          <p className="text-[13px] text-ink-2" data-connection-summary={away ? "away" : (kb.link ?? kb.connection)}>
+          <p className="text-[13px] text-ink-2" data-connection-summary={away ? "away" : kb.stalled ? "stalled" : (kb.link ?? kb.connection)}>
             {away
               ? channel && CHANNEL_KEY[channel]
                 ? t("bt.off.bodyChannel", { channel, key: CHANNEL_KEY[channel] })

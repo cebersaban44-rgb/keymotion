@@ -46,6 +46,7 @@ use kb_core::shinetek::StError;
 use kb_core::sonix::{DisplayPort, FeaturePort, SonixFf13};
 use kb_core::spark::{Spark, SparkError};
 use kb_devices::{InterfaceRole, Model, Protocol};
+use kb_features::UnlockStep;
 use kb_protocol::sonix::keymap::Layer;
 use kb_protocol::sonix::macros::MacroStep;
 use kb_protocol::sonix::screen::ScreenAnimation;
@@ -157,6 +158,15 @@ impl Error {
             Self::Spark(e) => crate::spark::stops(e),
             Self::Ff13(_) | Self::Aa(_) | Self::AaScreen(_) | Self::Waits(_) | Self::NotNow | Self::Refused(_) => None,
         }
+    }
+
+    /// The keyboard takes nothing on its command channel
+    /// ([`kb_transport::TransportError::WriteStalled`]). Not a screen
+    /// channel that stalls by itself: the keyboard still answers then. "04
+    /// xx" commands are feature reports, so a stalled write there is the
+    /// screen's.
+    pub fn is_stalled(&self) -> bool {
+        !matches!(self, Self::Ff13(_) | Self::AaScreen(_)) && kb_transport::stalled(&self.to_string())
     }
 
     /// A refusal that happens now and then and needs no warning: the "04 xx"
@@ -522,6 +532,35 @@ impl<C: FeaturePort> Driver<C> {
         }
     }
 
+    /// What has to be put back on the keyboard, by the steps of the guide
+    /// that changed it: Shinetek's can't be asked, so the driver knows.
+    /// SparkLink's: what a save left half done.
+    pub fn left(&self) -> Vec<UnlockStep> {
+        match self {
+            Self::Ff13(_) | Self::Aa(_) => Vec::new(),
+            Self::Spark(d) => d.left(),
+            Self::St(d) => d.left(),
+        }
+    }
+
+    /// Hear what its owner chose on the keyboard while something waits to be
+    /// put back. Nothing is sent.
+    pub fn hear(&mut self) -> Result<()> {
+        match self {
+            Self::Ff13(_) | Self::Aa(_) | Self::Spark(_) => Ok(()),
+            Self::St(d) => d.hear(),
+        }
+    }
+
+    /// A live stream is open on the keyboard now, where that is a mode of its
+    /// own: the next frame opens none.
+    pub fn live_open(&self) -> bool {
+        match self {
+            Self::Ff13(_) | Self::Aa(_) | Self::Spark(_) => false,
+            Self::St(d) => d.live_open(),
+        }
+    }
+
     /// When the driver has something to do on its own ("AA": read the
     /// keyboard again; Shinetek's: put back what was left behind); "04 xx":
     /// never.
@@ -695,6 +734,16 @@ impl Ports {
         Self::Hid(Hid::new().map_err(|e| tracing::error!("HID init failed: {e}")).ok())
     }
 
+    /// What a family takes no writes for yet may still go: the simulator, but
+    /// for a test about exactly that.
+    pub fn always_written(&self) -> bool {
+        match self {
+            Self::Hid(_) => false,
+            #[cfg(any(test, feature = "sim"))]
+            Self::Sim(board) => !board.as_if_real(),
+        }
+    }
+
     /// No real device is reached: Bluetooth is not scanned either.
     pub fn simulated(&self) -> bool {
         match self {
@@ -761,6 +810,8 @@ impl Ports {
 
     /// Open the command channel at `path` in the keyboard's family. An "AA"
     /// keyboard is read whole before this returns (its driver's connect).
+    /// Opening only ever asks: nothing is written to the keyboard, so it can
+    /// be done twice (`Actor::with_open_as`).
     pub fn open_command(&self, path: &str, target: &OpenTarget<'_>) -> std::result::Result<Driver, String> {
         match (self, target.protocol) {
             (Self::Hid(Some(hid)), Protocol::SonixFf13) => {
@@ -1137,6 +1188,21 @@ mod tests {
     use kb_protocol::sonix::{screen, REPORT_LEN};
     use std::collections::HashMap;
     use std::time::Duration;
+
+    /// What an owner's log said (report 117) is told apart in every family
+    /// whose commands are output reports, and nothing else is.
+    #[test]
+    fn a_keyboard_that_takes_nothing_is_told_apart() {
+        use kb_transport::{hid::stalled_write, TransportError};
+        assert!(Error::Aa(AaError::Transport(stalled_write())).is_stalled());
+        assert!(Error::St(StError::Transport(stalled_write())).is_stalled());
+        assert!(Error::Spark(SparkError::Transport(stalled_write())).is_stalled());
+        assert!(!Error::Aa(AaError::Transport(TransportError::Refused("x"))).is_stalled());
+        assert!(!Error::St(StError::NoAnswer).is_stalled());
+        // Its screen's channel: the keyboard itself still answers.
+        assert!(!Error::AaScreen(AaError::Transport(stalled_write())).is_stalled());
+        assert!(!Error::Ff13(DriverError::Transport(stalled_write())).is_stalled());
+    }
 
     /// A "04 xx" keyboard, as in kb-core's tests: the feature report holds
     /// the latest echo (headers echoed with status 01, data packets as they

@@ -692,6 +692,7 @@ mod saves {
                 drop(d);
                 sim.state().faults = Default::default();
                 let mut d = driver(&sim, Some(&dir.0));
+                assert_eq!(d.left().is_empty(), d.next_due().is_none(), "a pause of macros holds it back");
                 while d.next_due().is_some_and(|t| t <= Instant::now()) {
                     d.run_due().unwrap();
                 }

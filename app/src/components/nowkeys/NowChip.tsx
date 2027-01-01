@@ -79,7 +79,7 @@ export function NowChip({ collapsed, showTip, hideTip }: { collapsed: boolean; s
 
 /** The keyboard as it is lit now, small. */
 function Mini({ kb }: { kb: KeyboardInfo }) {
-  const colors = useMirror(kb.hasCommandChannel && !!kb.geometry, kb.facts.redReadBackIsOpen, true);
+  const colors = useMirror(kb.hasCommandChannel && !kb.stalled && !!kb.geometry, kb.facts.redReadBackIsOpen, true);
   if (!kb.geometry) return null;
   return (
     <div className="now-mini" aria-hidden data-now-mini>

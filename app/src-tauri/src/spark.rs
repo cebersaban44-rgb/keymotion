@@ -24,6 +24,7 @@ use crate::keyboard_backups::{self as backups, now_ms, Target};
 use kb_core::aa::UsbIdentity;
 use kb_core::spark::macros::held_in;
 use kb_core::spark::{check, paint, Halfway, Proof, Read, Restored, Spark, SparkError, SparkSnapshot};
+use kb_features::UnlockStep;
 use kb_protocol::sonix::Rgb;
 use kb_protocol::spark::macros::Play;
 use serde::{Deserialize, Serialize};
@@ -442,6 +443,11 @@ impl SparkDriver {
         let shown = self.kb.shown(&cells);
         self.after_io();
         self.check(shown)
+    }
+
+    /// What a save left half done: [`Self::run_due`] writes to put it right.
+    pub fn left(&self) -> Vec<UnlockStep> {
+        self.broke_off().map(|_| UnlockStep::Macros).into_iter().collect()
     }
 
     /// When [`Self::run_due`] has something to do: a read that did not finish

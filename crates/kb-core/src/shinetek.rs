@@ -299,6 +299,12 @@ impl Keyboard {
         }
     }
 
+    /// Take in what the keyboard said since the last time: a light chosen on
+    /// it, a reset. Nothing is sent.
+    pub fn hear(&mut self) -> Result<()> {
+        self.drain()
+    }
+
     /// Ask for the colours the LEDs show now, by LED. Nothing changes. Only
     /// a keyboard that answered with its own ids is asked, and one that
     /// leaves a request unanswered is not asked again on this connection.

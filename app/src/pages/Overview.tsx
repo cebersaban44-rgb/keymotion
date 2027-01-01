@@ -14,7 +14,7 @@ import type { GeometryInfo } from "../bindings/GeometryInfo";
 import type { KeyboardInfo } from "../bindings/KeyboardInfo";
 import { KeyboardView } from "../components/KeyboardView";
 import { KeyboardFound, KnownKeyboardSteps, StepsToggle } from "../components/ConnectNotes";
-import { KeyboardNotices } from "../components/KeyboardNotices";
+import { KeyboardNotices, StalledNotice } from "../components/KeyboardNotices";
 import { TrialCard } from "../components/TestGuide";
 import { FamilyNote } from "../components/FamilyNote";
 import { WaitingNote } from "../components/LackNote";
@@ -180,7 +180,8 @@ export function Overview({ kb }: { kb: KeyboardInfo }) {
   // Sold without lights: the line under the drawing says so, and the rows
   // about its light have nothing to offer.
   const unlit = lacks(kb, "gauges") && !isFamily(kb.modelId);
-  const mirror = useMirror(live, kb.facts.redReadBackIsOpen);
+  // One that doesn't answer isn't asked, and its last colors are not drawn.
+  const mirror = useMirror(live && !kb.stalled, kb.facts.redReadBackIsOpen);
   const now = useNow();
   const showNow = useNowPanel((s) => s.show);
   const pressed = usePressedKeys(kb.geometry ?? null);
@@ -229,8 +230,13 @@ export function Overview({ kb }: { kb: KeyboardInfo }) {
         <div className="dev-caption">
           <span className="text-[14px] font-semibold text-ink">{modelTitle(t, kb.modelId, kb.modelName)}</span>
           <span className="flex items-center gap-[7px] text-[13px] text-ink" data-pill="connection">
-            <span className={`h-2 w-2 rounded-full ${(receiver && !answering) || !present ? "bg-ink-3" : "bg-ok"}`} aria-hidden />
+            <span className={`h-2 w-2 rounded-full ${(receiver && !answering) || !present || kb.stalled ? "bg-ink-3" : "bg-ok"}`} aria-hidden />
             {present ? t(connectionKey(kb.connection)) : t("bt.off.short")}
+            {kb.stalled && (
+              <span className="text-ink-2" data-pill-stalled>
+                · {t("conn.link.silent")}
+              </span>
+            )}
             {receiver && kb.link && !answering && (
               <span className="text-ink-2" data-pill-link={kb.link}>
                 · {t(kb.link === "silent" ? "conn.link.silent" : "conn.link.checking")}
@@ -283,8 +289,8 @@ export function Overview({ kb }: { kb: KeyboardInfo }) {
           <div className="dev-live">
             <span className="flex items-center gap-2" data-overview-live={live ? (onPress ? "on-press" : lightsOff ? "off" : "on") : "unavailable"}>
               <span className={`h-[7px] w-[7px] rounded-full ${live && mirror ? "bg-ok" : "bg-ink-3"}`} aria-hidden />
-              {unlit ? t("lack.lights.title") : !live ? t("overview.kb.usbOnly") : now && (now.main || now.over.length > 0) ? t("now.live", { name: now.said.name }) : onPress ? t("overview.kb.onPress") : lightsOff ? t("overview.kb.off") : t("overview.kb.live")}
-              {live && now && (
+              {unlit ? t("lack.lights.title") : kb.stalled ? t("overview.kb.stalled") : !live ? t("overview.kb.usbOnly") : now && (now.main || now.over.length > 0) ? t("now.live", { name: now.said.name }) : onPress ? t("overview.kb.onPress") : lightsOff ? t("overview.kb.off") : t("overview.kb.live")}
+              {live && !kb.stalled && now && (
                 <button type="button" className="link" onClick={showNow} data-now-open data-overview-why>
                   {t("now.why")}
                 </button>
@@ -296,7 +302,8 @@ export function Overview({ kb }: { kb: KeyboardInfo }) {
         {kb.geometry && <NotDrawn kb={kb} geometry={kb.geometry} />}
       </section>
 
-      {(kb.aaStatus || guideOffered(kb)) && (
+      <StalledNotice kb={kb} className="mt-6" />
+      {!kb.stalled && (kb.aaStatus || guideOffered(kb)) && (
         <div className="mt-6 flex flex-col gap-3">
           {kb.aaStatus && <KeyboardNotices kb={kb} />}
           <TrialCard kb={kb} />
