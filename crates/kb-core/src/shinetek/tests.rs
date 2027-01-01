@@ -490,6 +490,61 @@ fn a_key_is_changed_and_given_back() {
     }
 }
 
+/// "ab", each key let go again.
+fn ab() -> Vec<MacroKey> {
+    [(4, true), (4, false), (5, true), (5, false)].map(|(key, down)| MacroKey { key, down, wait_ms: 50 }).to_vec()
+}
+
+#[test]
+fn a_macro_goes_onto_a_key_and_off_again() {
+    for sim in both() {
+        let mut kb = connect(&sim);
+        kb.assign_key(0x4E, 0x48).unwrap();
+        // In the other key's place, and the other way round.
+        kb.assign_macro(0x4E, 3, &ab()).unwrap();
+        assert!(sim.state().keys.is_empty());
+        assert_eq!(sim.state().macros.get(&0x4E), Some(&(3, ab())));
+        kb.assign_key(0x4E, 0x48).unwrap();
+        assert!(sim.state().macros.is_empty());
+        kb.assign_macro(0x4E, 1, &ab()).unwrap();
+        kb.assign_macro(0x4B, 1, &ab()).unwrap();
+        kb.reset_key(0x4E).unwrap();
+        assert!(sim.state().keys.is_empty());
+        assert_eq!(sim.state().macros.keys().collect::<Vec<_>>(), [&0x4B]);
+        // Nothing of one that leaves a key down goes out.
+        let sent = sim.state().packets.len();
+        let held = kb.assign_macro(0x4E, 1, &ab()[..3]);
+        assert!(matches!(held, Err(StError::Invalid(CodecError::MacroHolds(5)))));
+        assert_eq!(sim.state().packets.len(), sent);
+        // Nor any of it into the live mode: it would stop half-way.
+        kb.status().unwrap();
+        let sent = sim.state().packets.len();
+        let notes = Notes::new();
+        let mut kb = notes.open(&sim);
+        kb.open_live(blue()).unwrap();
+        assert!(matches!(kb.assign_macro(0x4E, 1, &ab()), Err(StError::Blocked(Blocked::Order(..)))));
+        assert!(sim.state().packets[sent..].iter().all(|p| !cmd::MACRO_PARTS.contains(&p[5])));
+        kb.close_live().unwrap();
+    }
+}
+
+/// Cut off between its parts: the next connection gives the key its own
+/// code, and that is all there is to do.
+#[test]
+fn a_macro_cut_off_leaves_a_key_that_can_be_given_back() {
+    for part in 2..=4 {
+        let sim = Sim::ak820_max().with_faults(Faults { fail_write: Some(part), ..Faults::default() });
+        let mut kb = connect(&sim);
+        assert!(kb.assign_macro(0x4E, 1, &ab()).unwrap_err().needs_reopen());
+        assert!(matches!(kb.reset_key(0x4E), Err(StError::Broken)));
+        sim.state().faults = Faults::default();
+        let mut kb = connect(&sim);
+        kb.reset_key(0x4E).unwrap();
+        let s = sim.state();
+        assert!(s.keys.is_empty() && s.macros.is_empty());
+    }
+}
+
 #[test]
 fn a_reset_with_the_keyboards_own_keys_stops_everything() {
     let (sim, notes) = (Sim::ak820_max(), Notes::new());
@@ -556,6 +611,7 @@ fn the_ak820_takes_effects_and_nothing_else() {
     unsupported(kb.frame(&[]));
     unsupported(kb.paint(&[]));
     unsupported(kb.assign_key(0x4E, 0x48));
+    unsupported(kb.assign_macro(0x4E, 1, &ab()));
     unsupported(kb.status().map(|_| ()));
     unsupported(kb.colors().map(|_| ()));
     unsupported(kb.listen(FRESH).map(|_| ()));

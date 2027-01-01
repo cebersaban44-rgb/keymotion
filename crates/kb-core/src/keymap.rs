@@ -56,6 +56,7 @@ pub fn canonical(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use kb_devices::Protocol;
     use kb_protocol::sonix::keymap::{usage, MouseButton};
 
     fn ak980() -> &'static Model {
@@ -71,7 +72,10 @@ mod tests {
         for m in kb_devices::catalogue().unwrap() {
             let Some(g) = &m.geometry else { continue };
             for k in &g.keys {
-                let known = k.hid == FN_USAGE || usage(k.hid).is_some();
+                // The AK108 V2's volume, mute and calculator keys have codes
+                // of their maker's own.
+                let own = m.protocol == Protocol::ShinetekFf02 && matches!(k.hid, 0x8A | 0x8B | 0x90 | 0x91);
+                let known = k.hid == FN_USAGE || usage(k.hid).is_some() || own;
                 assert!(known, "{}: {} has unknown usage 0x{:02X}", m.id, k.id, k.hid);
                 if let Some(u) = usage(k.hid) {
                     assert_eq!(u.id, k.id, "{}: key id and usage id should agree", m.id);

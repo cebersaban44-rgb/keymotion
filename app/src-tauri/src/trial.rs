@@ -123,8 +123,8 @@ fn standing(model: &Model, mode: &ModeSpec, firmware: Option<u16>, kept: Option<
     let free = free(model, mode, firmware, kept);
     let mut steps = UnlockStep::ALL.iter().filter(|&&s| match s {
         s if OWN.contains(&s) => false,
-        UnlockStep::Restore => backups && offered(mode, s),
-        _ => offered(mode, s),
+        UnlockStep::Restore => backups && offered(model, mode, s),
+        _ => offered(model, mode, s),
     });
     if !free.is_empty() && steps.all(|s| free.contains(s)) {
         return Standing::Verified;
@@ -174,7 +174,7 @@ impl Tried<'_> {
         let same = |was: Option<[u8; 2]>| PictureFormat::of(was.unwrap_or_default()) == PictureFormat::of(self.screen);
         let worked = |t: &KeyboardTrial| t.unlocked.contains(&UnlockStep::Screen) && same(t.screen);
         self.mode.kind == ConnectionKind::Usb
-            && offered(self.mode, UnlockStep::Screen)
+            && offered(self.model, self.mode, UnlockStep::Screen)
             && self.screen[0] != NO_SCREEN
             && !self.screen_seen()
             && !self.kept.is_some_and(worked)
@@ -186,7 +186,7 @@ impl Tried<'_> {
     pub fn by_guide(&self, step: UnlockStep) -> bool {
         OWN.contains(&step)
             && self.mode.kind == ConnectionKind::Usb
-            && offered(self.mode, step)
+            && offered(self.model, self.mode, step)
             && !verified_steps(self.mode).contains(&step)
             && !self.free().contains(&step)
     }
@@ -214,10 +214,18 @@ impl Tried<'_> {
     pub fn open(&self) -> BTreeSet<UnlockStep> {
         let mut open = open_steps(self.model_stands(), self.model, self.mode, self.firmware, self.kept);
         if self.screen_waits() {
-            open.retain(|&step| step != UnlockStep::Screen && offered(self.mode, step));
+            open.retain(|&step| step != UnlockStep::Screen && offered(self.model, self.mode, step));
         }
-        open.retain(|step| !OWN.contains(step) || (offered(self.mode, *step) && !self.waits(*step)));
+        open.retain(|step| !OWN.contains(step) || (offered(self.model, self.mode, *step) && !self.waits(*step)));
         open
+    }
+
+    /// Those open because this computer saved with them before, and for no
+    /// other reason ([`Trials::used`]).
+    pub fn used(&self) -> BTreeSet<UnlockStep> {
+        let Some(t) = self.kept else { return BTreeSet::new() };
+        let (open, free) = (self.open(), self.free());
+        still_used(t).filter(|s| open.contains(s) && !free.contains(s) && !t.unlocked.contains(s)).collect()
     }
 
     /// Those open because owners of such keyboards saw them work ([`free`]).
@@ -270,6 +278,9 @@ pub struct KeyboardTrial {
     pub unlocked: BTreeSet<UnlockStep>,
     /// Steps answered "Didn't work", with what happened.
     pub failed: BTreeMap<UnlockStep, String>,
+    /// Ways of writing this computer saved with while they were open without
+    /// an answer ([`Trials::used`]).
+    pub used: BTreeSet<UnlockStep>,
     /// When it last changed (Unix ms).
     pub changed_ms: u64,
     /// The answers given while only its command family was known are in
@@ -328,6 +339,8 @@ struct KeptTrial {
     unlocked: Vec<String>,
     failed: BTreeMap<String, String>,
     changed_ms: u64,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    used: Vec<String>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     followed: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -370,6 +383,7 @@ impl From<KeptTrial> for KeyboardTrial {
         let mut t = Self {
             unlocked: k.unlocked.iter().filter_map(|s| UnlockStep::parse(s)).collect(),
             failed: k.failed.into_iter().filter_map(|(s, how)| Some((UnlockStep::parse(&s)?, how))).collect(),
+            used: k.used.iter().filter_map(|s| UnlockStep::parse(s)).collect(),
             changed_ms: k.changed_ms,
             followed: k.followed,
             screen: k.screen,
@@ -394,6 +408,7 @@ impl From<KeyboardTrial> for KeptTrial {
         Self {
             unlocked: t.unlocked.iter().map(|s| s.as_str().to_string()).collect(),
             failed: t.failed.into_iter().map(|(s, how)| (s.as_str().to_string(), how)).collect(),
+            used: t.used.iter().map(|s| s.as_str().to_string()).collect(),
             changed_ms: t.changed_ms,
             followed: t.followed,
             screen: t.screen,
@@ -408,6 +423,14 @@ impl From<KeyboardTrial> for KeptTrial {
 #[serde(rename_all = "camelCase", default)]
 pub struct Trials {
     pub keyboards: BTreeMap<String, KeyboardTrial>,
+    /// Since when [`KeyboardTrial::used`] is kept (Unix ms; 0: not yet). For
+    /// saves from before, the app's own records tell.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub used_since_ms: u64,
+}
+
+fn is_zero(n: &u64) -> bool {
+    *n == 0
 }
 
 /// What happened on a step that didn't work (Konu 4.4).
@@ -478,7 +501,7 @@ impl Trials {
     pub fn keep_known(&mut self) {
         let mut left = MAX_KEYBOARDS;
         self.keyboards.retain(|key, _| {
-            let keep = left > 0 && known_key(key);
+            let keep = left > 0 && known_key(key) && !tried_by_its_owner(key);
             left -= usize::from(keep);
             keep
         });
@@ -542,6 +565,36 @@ impl Trials {
         true
     }
 
+    /// Saves went well with `steps` on the keyboard `key`, which were open
+    /// there without the user's answer: because owners of others like it saw
+    /// them work. They stay open here, should a later version take that back
+    /// (an answer with no save behind it, `proofs.toml`): nobody finds a
+    /// feature locked that they use. No answer either: the guide still asks,
+    /// and "Didn't work" closes them. Where the user answered "Worked", that
+    /// alone counts, so that "Skip" still closes it. Whether anything
+    /// changed.
+    pub fn used(&mut self, key: &str, steps: &[UnlockStep]) -> bool {
+        let kept = self.keyboards.get(key);
+        let known = |t: &KeyboardTrial, s: &UnlockStep| {
+            t.used.contains(s) || t.unlocked.contains(s) || t.failed.contains_key(s)
+        };
+        let new = |s: &&UnlockStep| !kept.is_some_and(|t| known(t, s));
+        let steps: Vec<_> = steps.iter().filter(new).copied().collect();
+        if steps.is_empty() {
+            return false;
+        }
+        self.keyboards.entry(key.to_string()).or_default().used.extend(steps);
+        true
+    }
+
+    /// Whether a keyboard of this model has an answer or a save for `step` on
+    /// another firmware than `key`'s.
+    pub fn elsewhere(&self, key: &str, model_id: &str, step: UnlockStep) -> bool {
+        let known =
+            |t: &KeyboardTrial| t.used.contains(&step) || t.unlocked.contains(&step) || t.failed.contains_key(&step);
+        self.keyboards.iter().any(|(k, t)| k != key && is_of(k, model_id) && known(t))
+    }
+
     /// What the keyboard `key` said about its screen (`Tried::screen`) when
     /// the user answered the picture's step.
     pub fn screen_was(&mut self, key: &str, screen: [u8; 2]) {
@@ -552,10 +605,14 @@ impl Trials {
 
     /// Unlocks brought in from somewhere else (the 1.4.0 beta's guide in
     /// the window's storage, Konu 4.11; an app backup): added, never taken
-    /// away. Whether anything changed. The keyboard's own settings stay its
-    /// owner's to open on this computer: the guide has tried nothing here,
-    /// and would have nothing to put back.
+    /// away, and none for a keyboard whose owner has to read first what may
+    /// go wrong ([`tried_by_its_owner`]). Whether anything changed. The
+    /// keyboard's own settings stay its owner's to open on this computer: the
+    /// guide has tried nothing here, and would have nothing to put back.
     pub fn bring_in(&mut self, key: &str, steps: &[UnlockStep], now_ms: u64) -> bool {
+        if tried_by_its_owner(key) {
+            return false;
+        }
         let t = self.keyboards.entry(key.to_string()).or_default();
         let before = t.unlocked.len();
         let taken = |s: &UnlockStep| *s != UnlockStep::Settings && !t.failed.contains_key(s);
@@ -565,11 +622,20 @@ impl Trials {
         if changed {
             t.changed_ms = now_ms;
         }
-        if t.unlocked.is_empty() && t.failed.is_empty() && t.settings_before.is_none() {
+        if t.unlocked.is_empty() && t.failed.is_empty() && t.used.is_empty() && t.settings_before.is_none() {
             self.keyboards.remove(key);
         }
         changed
     }
+}
+
+/// Whether the keyboard kept under `key` is of a family nobody of the project
+/// has a keyboard of (`kb_devices::Facts::results_carry`): only the guide on
+/// this computer opens anything there, not a file from another one.
+fn tried_by_its_owner(key: &str) -> bool {
+    let id = key.rsplit_once('@').map_or(key, |(model, _)| model);
+    let model = kb_devices::catalogue().ok().and_then(|all| all.iter().find(|m| m.id == id));
+    model.is_some_and(|m| m.modes.iter().any(|mode| !m.protocol_of(mode).facts().results_carry))
 }
 
 /// The ways of writing open for everyone on this mode: those of the
@@ -599,15 +665,24 @@ fn open_steps(
     open.extend(verified_steps(mode));
     if let Some(t) = kept {
         open.extend(t.unlocked.iter().copied());
+        open.extend(still_used(t));
     }
-    open.retain(|&step| offered(mode, step));
+    open.retain(|&step| offered(model, mode, step));
     open
+}
+
+/// [`KeyboardTrial::used`], without what the user said doesn't work.
+fn still_used(t: &KeyboardTrial) -> impl Iterator<Item = UnlockStep> + '_ {
+    t.used.iter().copied().filter(move |s| !t.failed.contains_key(s))
 }
 
 /// Whether a keyboard nobody tried has something `step` writes: a step for
 /// what it doesn't have never opens, whatever was answered or brought in
 /// from a backup file.
-pub fn offered(mode: &ModeSpec, step: UnlockStep) -> bool {
+pub fn offered(model: &Model, mode: &ModeSpec, step: UnlockStep) -> bool {
+    if step == UnlockStep::Live && !model.protocol_of(mode).facts().live_lights {
+        return false;
+    }
     let has = |c: &Capability| mode.capabilities.contains(c);
     match step {
         // Macros are put back where the keyboard has them.
@@ -672,6 +747,21 @@ mod tests {
         assert_eq!(t.keyboards.len(), MAX_KEYBOARDS);
     }
 
+    /// A file from another computer opens nothing on a keyboard of a family
+    /// whose owners each read first what may go wrong.
+    #[test]
+    fn nothing_is_brought_in_for_the_new_families() {
+        for m in kb_devices::catalogue().unwrap() {
+            let carries = m.modes.iter().all(|mode| m.protocol_of(mode).facts().results_carry);
+            let key = key(&m.id, Some(0x0100));
+            let mut t = Trials::default();
+            assert_eq!(t.bring_in(&key, &[UnlockStep::Effect], 1), carries, "{}", m.id);
+            t.keyboards.insert(key, KeyboardTrial { unlocked: [UnlockStep::Effect].into(), ..Default::default() });
+            t.keep_known();
+            assert_eq!(t.keyboards.len(), usize::from(carries), "{}", m.id);
+        }
+    }
+
     #[test]
     fn what_a_keyboard_does_not_have_never_opens() {
         // Magnetic, without lights and without a screen: its keys only.
@@ -680,8 +770,12 @@ mod tests {
         let all = KeyboardTrial { unlocked: UnlockStep::ALL.iter().copied().collect(), ..KeyboardTrial::default() };
         let open = open_steps(Standing::Untested, m, &m.modes[0], None, Some(&all));
         assert_eq!(open.into_iter().collect::<Vec<_>>(), [UnlockStep::Keymap, UnlockStep::Macros, UnlockStep::Restore]);
-        let v2 = &model("ajazz-ak980-v2-pro").modes[0];
-        assert!(UnlockStep::ALL.iter().all(|&step| offered(v2, step) != OWN.contains(&step)));
+        let v2 = model("ajazz-ak980-v2-pro");
+        assert!(UnlockStep::ALL.iter().all(|&step| offered(v2, &v2.modes[0], step) != OWN.contains(&step)));
+        // An effect is all the older Shinetek board takes.
+        let ak820 = model("ajazz-ak820");
+        let open = open_steps(Standing::Untested, ak820, &ak820.modes[0], None, Some(&all));
+        assert_eq!(open.into_iter().collect::<Vec<_>>(), [UnlockStep::Effect]);
     }
 
     #[test]
@@ -733,7 +827,7 @@ mod tests {
             UnlockStep::ALL.iter().copied().filter(|s| !open.contains(s)).collect()
         };
         assert_eq!(shut, [UnlockStep::Keymap, UnlockStep::Macros, UnlockStep::Restore, OWN[0], OWN[1]]);
-        // Nobody has answered on a keyboard with magnetic switches.
+        // Of the keyboards with magnetic switches, one model on one firmware.
         let magnetic = models().iter().find(|m| m.listed() && m.magnetic).unwrap();
         assert!(open_steps(Standing::Untested, magnetic, &magnetic.modes[0], None, None).is_empty());
     }
@@ -858,7 +952,7 @@ mod tests {
         for m in models() {
             for mode in m.modes_of(ConnectionKind::Usb) {
                 let backups = match m.protocol_of(mode).as_str() {
-                    "sonix-ff13" => false,
+                    "sonix-ff13" | "shinetek-ff02" | "shinetek-ff01" => false,
                     "ajazz-aa" => true,
                     other => panic!("say here whether Keymotion keeps backups of {other} keyboards"),
                 };
@@ -866,7 +960,7 @@ mod tests {
                     let firmware = Some(release);
                     let open = free(m, mode, firmware, None);
                     // Its own settings wait on their own.
-                    let asked = |s: &&UnlockStep| !OWN.contains(*s) && offered(mode, **s);
+                    let asked = |s: &&UnlockStep| !OWN.contains(*s) && offered(m, mode, **s);
                     let missing: Vec<_> = UnlockStep::ALL.iter().filter(asked).filter(|s| !open.contains(s)).collect();
                     let nothing_left = match missing[..] {
                         [] => true,
@@ -928,21 +1022,21 @@ mod tests {
                     let model = standing(m, mode, firmware, None);
                     let plain = tried([0, 0]);
                     let mut open = open_steps(model, m, mode, firmware, None);
-                    open.retain(|s| !OWN.contains(s) || (offered(mode, *s) && !plain.waits(*s)));
+                    open.retain(|s| !OWN.contains(s) || (offered(m, mode, *s) && !plain.waits(*s)));
                     assert_eq!((plain.standing(), plain.open()), (model, open.clone()), "{}", m.id);
                     let own = free(m, mode, firmware, None);
                     let alone = OWN.iter().any(|&s| plain.by_guide(s)) && model == Standing::Verified;
                     let settled = if alone { open.clone() } else { own.clone() };
                     assert_eq!((plain.free(), plain.settled()), (own, settled), "{}", m.id);
                     assert_eq!(plain.to_ask(), to_ask(m, mode, firmware, None), "{}", m.id);
-                    if !offered(mode, UnlockStep::Screen) {
+                    if !offered(m, mode, UnlockStep::Screen) {
                         continue;
                     }
                     for screen in [[1, 0], [0, 1], [2, 0xFF]] {
                         let t = tried(screen);
                         assert_eq!(t.standing(), Standing::Untested, "{}", m.id);
                         let mut want = open.clone();
-                        want.retain(|&s| s != UnlockStep::Screen && offered(mode, s));
+                        want.retain(|&s| s != UnlockStep::Screen && offered(m, mode, s));
                         assert_eq!(t.open(), want, "{} {screen:?}", m.id);
                         assert!(!t.free().contains(&UnlockStep::Screen) && !t.settled().contains(&UnlockStep::Screen));
                         assert!(!t.to_ask().contains(&UnlockStep::Screen), "the guide asks, not the page");
@@ -1069,6 +1163,30 @@ mod tests {
         t.answer(NEW, UnlockStep::Effect, StepAnswer::Skipped, 9);
         let mut t: Trials = serde_json::from_str(&serde_json::to_string(&t).unwrap()).unwrap();
         assert!(!t.follow(&s75) && open(&t).is_empty());
+    }
+
+    /// What was saved counts once for a model (the records don't say on which
+    /// firmware), and never beside an answer.
+    #[test]
+    fn what_was_saved_is_kept_beside_the_answers() {
+        use UnlockStep::{Effect, Keymap, Macros};
+        let mut t = Trials::default();
+        t.answer("a@1.11", Effect, StepAnswer::Worked, 1);
+        t.answer("a@1.11", Macros, StepAnswer::Failed(FailedHow::Wrong), 2);
+        assert!(t.used("a@1.11", &[Effect, Keymap, Macros]) && !t.used("a@1.11", &[Effect, Keymap, Macros]));
+        assert_eq!(t.keyboards["a@1.11"].used, [Keymap].into());
+        for step in [Effect, Keymap, Macros] {
+            assert!(t.elsewhere("a@1.12", "a", step) && !t.elsewhere("a@1.11", "a", step));
+            assert!(!t.elsewhere("b@1.12", "b", step), "another model");
+        }
+        // 1.4.2 reads the file, and finds its own answers.
+        let file = serde_json::to_value(&t).unwrap();
+        let kept = &file["keyboards"]["a@1.11"];
+        assert_eq!(
+            (&kept["unlocked"], &kept["used"]),
+            (&serde_json::json!(["effect"]), &serde_json::json!(["keymap"]))
+        );
+        assert_eq!(serde_json::from_value::<Trials>(file).unwrap(), t);
     }
 
     #[test]

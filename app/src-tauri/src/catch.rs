@@ -197,6 +197,7 @@ pub fn trial_info(
         standing,
         open: tried.open().into_iter().collect(),
         proven: tried.settled().into_iter().collect(),
+        used: tried.used().into_iter().collect(),
         failed: kept.map(|k| k.failed.keys().copied().collect()).unwrap_or_default(),
         trying: trying.filter(shown),
         done: None,
@@ -249,7 +250,11 @@ pub fn feature_states(info: &KeyboardInfo, paused: impl Fn(FeatureId) -> bool) -
         // Live lights and the mirror work key by key: without the key layout
         // (a keyboard known only by its command family) there is nothing to
         // draw on.
-        let by_key = id == FeatureId::Mirror || spec.writes.contains(&kb_features::Write::Live);
+        let live = spec.writes.contains(&kb_features::Write::Live);
+        if live && !info.facts.live_lights {
+            return Some(Reason::Unsupported);
+        }
+        let by_key = id == FeatureId::Mirror || live;
         if by_key && info.connection == Connection::Usb && info.geometry.is_none() {
             return Some(Reason::Unsupported);
         }
