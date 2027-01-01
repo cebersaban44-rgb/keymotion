@@ -318,20 +318,20 @@ function scrollWhenShown(selector: string) {
  *  (`stepsFor`). */
 export function checkFacts(kb: KeyboardInfo | null | undefined): CheckFacts | null {
   if (!kb || kb.connection !== "usb") return null;
-  if (!kb.facts.backups) {
-    const backup = isFamily(kb.modelId) || useGuide.getState().backupFile !== null;
-    return { backup, writable: true, readBack: {} };
-  }
-  const s = aaStatusOf(kb);
-  if (!s) return null;
-  return { backup: s.backup !== null, writable: s.readOnly === null, readBack: s.readBack };
+  const s = kb.facts.readWhenOpened ? aaStatusOf(kb) : undefined;
+  if (s === null) return null;
+  const own = kb.facts.backups ? !!s?.backup : isFamily(kb.modelId) || useGuide.getState().backupFile !== null;
+  return { backup: own, writable: canWrite(kb), readBack: s?.readBack ?? {} };
 }
+
+/** Whether Keymotion can write to `kb` now, as far as its family and, once
+ *  it is read, the keyboard itself say. */
+const canWrite = (kb: KeyboardInfo) => kb.facts.writable && (!kb.facts.readWhenOpened || aaStatusOf(kb)?.readOnly === null);
 
 /** A keyboard the guide is for, and whether Keymotion can write to it. */
 function writableAa(kb: KeyboardInfo | null): { aaOnCable: boolean; writable: boolean } {
   const aaOnCable = guideOffered(kb);
-  const writable = kb?.facts.backups ? !!kb.aaStatus && kb.aaStatus.readOnly === null : true;
-  return { aaOnCable, writable: aaOnCable && writable };
+  return { aaOnCable, writable: aaOnCable && !!kb && canWrite(kb) };
 }
 
 /** Whether the invitation shows on the Overview now. */

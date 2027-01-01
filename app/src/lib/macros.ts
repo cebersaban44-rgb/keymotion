@@ -281,7 +281,14 @@ export function budgetUsed(slots: Slots, rule: MacroBudgetRule = "ff13", fixed: 
   // Macros made in another program take memory too (and are kept).
   const steps = used.reduce((n, m) => n + (m?.steps.length ?? 0), 0) + fixed.reduce((n, f) => n + f.steps, 0);
   const macros = used.filter((m) => m !== null).length + fixed.length;
-  return rule === "aa" ? (steps + macros) * 4 : (steps + used.length) * 8;
+  switch (rule) {
+    case "ff13":
+      return (steps + used.length) * 8;
+    case "aa":
+      return (steps + macros) * 4;
+    case "unknown":
+      return 0;
+  }
 }
 
 /** Slots without the macros made in another program (never changed from
@@ -294,7 +301,14 @@ function withoutFixed(slots: Slots, fixed: readonly MacroFixed[]): Slots {
  *  the "04 xx" family's), or in the "AA" family what the keyboard reports
  *  (`DeviceReport.macroBytes`, at most one flash page; 512 until it has). */
 export function budgetOf(rule: MacroBudgetRule, recordBudget: number, reported?: number | null): number {
-  return rule === "aa" ? (reported ?? AA_DEFAULT_BYTES) : recordBudget;
+  switch (rule) {
+    case "ff13":
+      return recordBudget;
+    case "aa":
+      return reported ?? AA_DEFAULT_BYTES;
+    case "unknown":
+      return 0;
+  }
 }
 
 /** "AA" macro memory before the keyboard reported its own: what AJAZZ's
