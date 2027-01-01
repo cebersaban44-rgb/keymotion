@@ -573,6 +573,32 @@ fn the_guides_steps_go_out_and_come_back() {
         assert_eq!(sim.state().keys.get(&PAGE_DOWN), Some(&PAUSE));
         d.key_back().unwrap();
         assert!(untouched(&sim) && !left_behind(&dir.0, RECORD));
+        // Its owner doesn't see it: the same goes out once more. Not when
+        // the guide is over, and not over keys saved since.
+        type Ends = fn(&mut StDriver);
+        let endings: [(bool, Ends); 4] = [
+            (true, |_| {}),
+            (false, |d| d.undo().unwrap()),
+            (false, |d| d.ask().map(|_| ()).unwrap()),
+            (false, |d| {
+                let key = LayerMap::from([(d.led_of(PAGE_DOWN).unwrap(), KeyAction::key(0x4A))]);
+                d.apply_keymap(Layer::Base, &key, &mut LayerMap::new()).unwrap();
+            }),
+        ];
+        for (again, ends) in endings {
+            d.change_key(&LayerMap::new()).unwrap();
+            d.key_back().unwrap();
+            ends(&mut d);
+            let keys = sim.state().sent(cmd::KEY);
+            assert_eq!(d.key_back().is_ok(), again);
+            assert_eq!(sim.state().sent(cmd::KEY) > keys, again);
+        }
+        assert_eq!(sim.state().keys.get(&PAGE_DOWN), Some(&0x4A));
+        let effects = sim.state().sent(cmd::EFFECT);
+        d.back().unwrap();
+        d.back().unwrap();
+        assert_eq!(sim.state().sent(cmd::EFFECT) - effects, 2 * usize::from(board.repeats()));
+        assert_eq!(sim.state().light, old);
     }
 }
 
