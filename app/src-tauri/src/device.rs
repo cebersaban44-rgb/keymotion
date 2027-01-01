@@ -4077,7 +4077,7 @@ impl Actor {
         if !self.command.as_mut().is_some_and(|c| c.driver.guide().is_some()) {
             return Ok(());
         }
-        self.guide_do(|s| s.undo()).map_err(|end| match end {
+        self.guide_do(|s| s.undo()).map_err(|end| match *end {
             Ok(stopped) => format!("stopped: {:?}", stopped.why),
             Err(e) => e,
         })
@@ -4132,7 +4132,7 @@ impl Actor {
             Ok(hears && (!action.needs_light() || s.light().is_some()))
         });
         let answer = match ready {
-            Err(end) => end,
+            Err(end) => *end,
             Ok(false) => Ok(GuideAnswer::not_now()),
             Ok(true) => {
                 if let Some(run) = action.run() {
@@ -4167,7 +4167,7 @@ impl Actor {
                 if *action == GuideAction::Ask && done.is_ok() {
                     self.guide.was_asked(key);
                 }
-                done.or_else(|end| end)
+                done.or_else(|end| *end)
             }
         };
         tracing::info!(action = action.name(), ?answer, "guide: answered");
@@ -4175,11 +4175,12 @@ impl Actor {
     }
 
     /// Have the driver do something of the guide's. An error of the
-    /// keyboard's stops the guide; `Err` is then what it is answered.
+    /// keyboard's stops the guide; `Err` is what it is answered when nothing
+    /// came of it.
     fn guide_do<T>(
         &mut self,
         f: impl FnOnce(&mut dyn Steps) -> driver::Result<T>,
-    ) -> Result<T, Result<GuideAnswer, String>> {
+    ) -> Result<T, Box<Result<GuideAnswer, String>>> {
         let (mut stop, mut not_now) = (None, false);
         let done = self.with_command(|d| {
             let Some(steps) = d.guide() else {
@@ -4193,9 +4194,9 @@ impl Actor {
             r
         });
         if not_now {
-            return Err(Ok(GuideAnswer::not_now()));
+            return Err(Box::new(Ok(GuideAnswer::not_now())));
         }
-        let Some(mut stop) = stop else { return done.map_err(Err) };
+        let Some(mut stop) = stop else { return done.map_err(|e| Box::new(Err(e))) };
         // A write fails when the cable goes, before the next look says so.
         let path = self.command_path.clone();
         let there = self.ports.interfaces().iter().any(|i| Some(&i.path) == path.as_ref());
@@ -4208,7 +4209,7 @@ impl Actor {
             self.guide.stop(key, stop);
         }
         self.next_enumerate = Instant::now();
-        Err(Ok(answer))
+        Err(Box::new(Ok(answer)))
     }
 
     /// The next piece of what runs for the guide.
@@ -4232,7 +4233,7 @@ impl Actor {
         match piece {
             Ok(None) => self.guide.goes_on(every),
             Ok(Some(light)) => self.guide.finish(Ok(GuideAnswer::with_light(light))),
-            Err(end) => self.guide.finish(end),
+            Err(end) => self.guide.finish(*end),
         }
     }
 
@@ -4250,7 +4251,7 @@ impl Actor {
                 s.undo()?;
                 Ok(GuideAnswer::with_light(s.light()))
             });
-            undone.or_else(|end| end)
+            undone.or_else(|end| *end)
         };
         self.guide.finish(answer.clone());
         answer

@@ -161,7 +161,7 @@ pub fn journal(data_dir: Option<&Path>, record_id: &str) -> Journal {
 /// The light `s` asks for, on `board`. The app's 0 is the lowest level, as
 /// everywhere else.
 fn light_of(board: Board, s: &EffectSettings) -> Result<Light> {
-    let effect = s.mode.checked_sub(effects_from(board)).unwrap_or(0);
+    let effect = s.mode.saturating_sub(effects_from(board));
     if s.direction > 1 {
         return Err(
             StError::Invalid(CodecError::Range { field: "direction", value: s.direction, min: 0, max: 1 }).into()
@@ -583,8 +583,9 @@ impl StDriver {
         }
     }
 
+    /// The light the guide's steps go back to.
     fn noted(&self) -> Result<Light> {
-        self.notes.light.map(NotedLight::light).ok_or_else(|| Error::Refused(NO_LIGHT_YET.into()))
+        self.notes.light.map(NotedLight::light).ok_or(Error::NotNow)
     }
 
     /// Have the guide's `light` shown instead of the one from before.
@@ -705,7 +706,7 @@ impl Steps for StDriver {
     fn back(&mut self) -> Result<GuideLight> {
         self.noted()?;
         self.bring_back()?;
-        self.light().ok_or_else(|| Error::Refused(NO_LIGHT_YET.into()))
+        self.light().ok_or(Error::NotNow)
     }
 
     fn show(&mut self) -> Result<bool> {
