@@ -9,6 +9,7 @@ use crate::trial::StepAnswer;
 use kb_core::shinetek::sim::Sim;
 use kb_core::shinetek::Light;
 use kb_protocol::shinetek::cmd;
+use std::sync::atomic::Ordering;
 
 fn actor_with(board: SimBoard, dir: &TempDir) -> Actor {
     crate::trial::NO_PROOFS.set(true);
@@ -626,6 +627,31 @@ fn a_cable_pulled_in_a_step_is_made_good_when_it_is_back() {
     }
 }
 
+/// A page's save in each way there is, and a profile's, which writes the same
+/// ways: all of them are refused.
+fn pages_are_refused(a: &mut Actor, at: &str) {
+    assert!(save(a, 201).is_err(), "{at}");
+    for by in [FeatureId::LightingPerKey, FeatureId::Profiles] {
+        let colors = vec![(15, [0, 200, 0])];
+        let r = call(a, |reply| Request::ApplyPerKey { colors, brightness: 5, by, reply });
+        assert!(r.is_err(), "{at}: colours, {by:?}");
+        let r = call(a, |reply| Request::ApplyEffect(effect(201), by, reply));
+        assert!(r.is_err(), "{at}: effect, {by:?}");
+        let entries = vec![(15, KeyAction::key(0x48))];
+        let r = call(a, |reply| Request::ApplyKeymap {
+            layer: Layer::Base,
+            entries,
+            base: None,
+            check_keys: true,
+            by,
+            reply,
+        });
+        assert!(r.is_err(), "{at}: keys, {by:?}");
+        let r = call(a, |reply| Request::ApplyMacros { slots: Vec::new(), base: None, check_keys: true, by, reply });
+        assert!(r.is_err(), "{at}: macros, {by:?}");
+    }
+}
+
 /// A real keyboard is as well kept as the simulated one: it is sent nothing
 /// before its owner starts the guide, and then only what they start.
 #[test]
@@ -648,9 +674,11 @@ fn a_real_keyboard_waits_for_its_owner() {
             a.send_live();
             a.send_mirror();
             look(&mut a);
-            assert!(save(&mut a, 201).is_err(), "{name}: {way:?}");
+            pages_are_refused(&mut a, &format!("{name}, {way:?}"));
         }
         show_step(&mut a, None);
+        pages_are_refused(&mut a, name);
+        call(&mut a, Request::PutBack).unwrap();
         assert!(sim.state().packets.is_empty(), "{name}");
 
         let old = sim.state().light;
@@ -664,6 +692,37 @@ fn a_real_keyboard_waits_for_its_owner() {
         assert_ne!(sim.state().light, old, "{name}");
         assert_eq!(step(&mut a, GuideAction::LightBack).state, GuideState::Done, "{name}");
     }
+}
+
+/// SparkLink's stay closed until `Facts::writable` says otherwise: a real one
+/// is sent nothing, by no page, no profile, not by the guide, not by itself,
+/// and its command channel is never opened.
+#[test]
+fn a_real_keyboard_is_sent_nothing_yet() {
+    assert!(!kb_devices::Protocol::SparkLink.facts().writable);
+    let dir = TempDir::new("guided-spark");
+    let mut board = SimBoard::new("sparklink-ak820v2", "").unwrap();
+    board.real = true;
+    let kind = board.kind().expect("one of them").clone();
+    let opened = board.opened.clone();
+    let mut a = actor_with(board, &dir);
+    plug(&mut a, false);
+    plug(&mut a, true);
+    a.handle(Request::Refresh);
+    a.mirror = Some(MirrorExpect::default());
+    a.handle(lit(LightLayer::Music));
+    let key = a.trial_key().unwrap_or_else(|| "ajazz-ak820-v2@1.00".into());
+    for action in [GuideAction::Ask, GuideAction::Backup, GuideAction::LightSteady, GuideAction::KeyChange] {
+        let (key, step) = (key.clone(), action.step());
+        let _ = call(&mut a, |reply| Request::TrialTry { key: key.clone(), step, reply });
+        let refused = call(&mut a, |reply| Request::GuideStep { key, action: action.clone(), reply });
+        assert!(refused.is_err(), "{action:?}");
+        a.send_live();
+        a.send_mirror();
+        look(&mut a);
+        pages_are_refused(&mut a, &format!("{action:?}"));
+    }
+    assert_eq!((kind.received(), opened.load(Ordering::SeqCst)), (0, 0));
 }
 
 /// Another program runs for hours. The owner chooses a light on the keyboard
@@ -741,7 +800,7 @@ fn a_stream_that_is_over_asks_again_before_the_next() {
 /// Keys can be painted where no effect was tried: the light goes back on that
 /// step too, as often as its owner asks, and not before anything changed.
 #[test]
-fn the_light_goes_back_on_the_painting_step() {
+fn the_light_goes_back_on_the_painting_and_the_live_step() {
     let dir = TempDir::new("guided-paint-back");
     let (mut a, sim) = guided("shinetek-ak820max", &dir);
     show_step(&mut a, Some(UnlockStep::PerKey));
@@ -758,6 +817,18 @@ fn the_light_goes_back_on_the_painting_step() {
         assert!(!sim.state().painted);
         assert_eq!(sim.state().light, Light::FACTORY);
     }
+    // After the live keys it went back by itself: once more, until the guide
+    // is over.
+    step(&mut a, GuideAction::LiveShow);
+    for _ in 0..2 {
+        let sent = sim.state().sent(cmd::EFFECT);
+        assert_eq!(ask(&mut a, GuideAction::LightBack), GuideState::Done);
+        assert!(sim.state().sent(cmd::EFFECT) > sent);
+    }
+    stop(&mut a);
+    step(&mut a, GuideAction::Ask);
+    show_step(&mut a, Some(UnlockStep::Live));
+    assert_eq!(ask(&mut a, GuideAction::LightBack), GuideState::NotNow);
     // On the key step there is no light to put back.
     show_step(&mut a, Some(UnlockStep::Keymap));
     assert_eq!(ask(&mut a, GuideAction::LightBack), GuideState::NotNow);
