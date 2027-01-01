@@ -38,7 +38,7 @@ pub mod sim;
 #[cfg(test)]
 mod tests;
 
-pub use channel::{command_board, fits};
+pub use channel::command_board;
 pub use journal::{Journal, LeftOpen};
 pub use kb_protocol::shinetek::light::{Colors, EffectSpec, Light};
 pub use kb_protocol::shinetek::status::{tells_its_light, Event, Link, Shown, Status};
@@ -237,8 +237,8 @@ impl Keyboard {
         self.talk.is_live()
     }
 
-    /// The reports that came in on this connection, each once, the first
-    /// [`MAX_REPLIES`] of them: for a support request.
+    /// The reports that came in on this connection, each once, the first 16
+    /// of them: for a support request.
     pub fn replies(&self) -> &[Vec<u8>] {
         &self.replies
     }
