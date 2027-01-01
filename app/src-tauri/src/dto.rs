@@ -574,6 +574,15 @@ pub enum KeyboardProtocol {
     /// AJAZZ "AA" (AK980 PRO firmware 769 and others).
     #[serde(rename = "ajazz-aa")]
     AjazzAa,
+    /// Shinetek, reports on FF02 (AK820 MAX, AK108 V2).
+    #[serde(rename = "shinetek-ff02")]
+    ShinetekFf02,
+    /// Shinetek's older board, reports on FF01 (AK820).
+    #[serde(rename = "shinetek-ff01")]
+    ShinetekFf01,
+    /// SparkLink (AK820 V2, AK980 MAX and other brands').
+    #[serde(rename = "sparklink")]
+    SparkLink,
 }
 
 impl From<kb_devices::Protocol> for KeyboardProtocol {
@@ -581,6 +590,9 @@ impl From<kb_devices::Protocol> for KeyboardProtocol {
         match p {
             kb_devices::Protocol::SonixFf13 => Self::SonixFf13,
             kb_devices::Protocol::AjazzAa => Self::AjazzAa,
+            kb_devices::Protocol::ShinetekFf02 => Self::ShinetekFf02,
+            kb_devices::Protocol::ShinetekFf01 => Self::ShinetekFf01,
+            kb_devices::Protocol::SparkLink => Self::SparkLink,
         }
     }
 }
@@ -592,6 +604,12 @@ impl From<kb_devices::Protocol> for KeyboardProtocol {
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct KeyboardFacts {
+    /// Keymotion can write to it at all.
+    pub writable: bool,
+    /// Keymotion reads it whole when it opens it, and says then whether it
+    /// may be written to and which saves read back
+    /// (`KeyboardInfo.aaStatus`).
+    pub read_when_opened: bool,
     /// Keymotion keeps backups of what the keyboard holds and can put one
     /// back; else its settings are in the app's own backup file only.
     pub backups: bool,
@@ -618,6 +636,8 @@ pub struct KeyboardFacts {
 impl From<&kb_devices::Facts> for KeyboardFacts {
     fn from(f: &kb_devices::Facts) -> Self {
         Self {
+            writable: f.writable,
+            read_when_opened: f.read_when_opened,
             backups: f.backups,
             reports_itself: f.reports_itself,
             says_light_lingers: f.says_light_lingers,
@@ -649,6 +669,9 @@ pub enum MacroBudgetRule {
     /// (512 until the keyboard reported).
     #[serde(rename = "aa")]
     Aa,
+    /// Not known: no macros are offered.
+    #[serde(rename = "unknown")]
+    Unknown,
 }
 
 /// What a screen upload may hold on this keyboard.
@@ -1348,8 +1371,9 @@ mod tests {
                 let aa = family == "ajazz-aa";
                 assert_eq!(json["recordId"], format!("{}{suffix}", m.id));
                 assert_eq!(json["batteryOverUsb"], battery, "{}", m.id);
-                // In step with the stand-ins of the pages (lib/offline.ts).
                 let facts = serde_json::json!({
+                    "writable": true,
+                    "readWhenOpened": aa,
                     "backups": aa,
                     "reportsItself": aa,
                     "saysLightLingers": aa,
@@ -1423,6 +1447,11 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let catalog = serde_json::to_string_pretty(&EffectInfo::catalog()).unwrap();
         std::fs::write(dir.join("lighting-catalog.json"), catalog + "\n").unwrap();
+        // What the stand-in keyboards of the pages take (lib/offline.ts).
+        let facts: std::collections::BTreeMap<&str, super::KeyboardFacts> =
+            kb_devices::Protocol::ALL.iter().map(|p| (p.as_str(), p.facts().into())).collect();
+        let facts = serde_json::to_string_pretty(&facts).unwrap();
+        std::fs::write(dir.join("family-facts.json"), facts + "\n").unwrap();
         let keymap = serde_json::to_string_pretty(&KeymapCatalog::build()).unwrap();
         std::fs::write(dir.join("keymap-catalog.json"), keymap + "\n").unwrap();
         for m in kb_devices::described() {

@@ -123,6 +123,9 @@ pub enum WriteBlock {
     /// A model nobody tried yet: this way of writing opens only through
     /// the guided test (trial.rs).
     Untested(UnlockStep),
+    /// Keymotion has no way of writing to this family's keyboards
+    /// (`kb_devices::Facts::writable`).
+    NoWriter,
 }
 
 impl std::fmt::Display for WriteBlock {
@@ -136,6 +139,7 @@ impl std::fmt::Display for WriteBlock {
             Self::NoBackup(e) => ReadOnly::NoBackup(e.clone()).fmt(f),
             Self::Paused(by) => write!(f, "paused remotely for now: {}", by.as_str()),
             Self::Untested(step) => write!(f, "not tried on this keyboard yet: {}", step.as_str()),
+            Self::NoWriter => f.write_str("nothing is written to this kind of keyboard yet"),
         }
     }
 }
@@ -250,7 +254,7 @@ fn note_block(app: &Ui, kind: WriteKind, by: Option<FeatureId>, block: &WriteBlo
         WriteBlock::Paused(_) => Some(Reason::Paused),
         WriteBlock::Program(_) => Some(Reason::Conflict),
         WriteBlock::NotSane(_) | WriteBlock::NoBackup(_) => Some(Reason::NoResponse),
-        WriteBlock::SeveralKeyboards | WriteBlock::UnverifiedFirmware(_) => None,
+        WriteBlock::SeveralKeyboards | WriteBlock::UnverifiedFirmware(_) | WriteBlock::NoWriter => None,
     };
     crate::usage::record(|t| {
         t.note_write("refused");
@@ -280,6 +284,7 @@ fn note_block(app: &Ui, kind: WriteKind, by: Option<FeatureId>, block: &WriteBlo
         WriteBlock::Untested(step) => {
             tracing::info!(?kind, feature, step = step.as_str(), "write refused: not tried on this keyboard yet")
         }
+        WriteBlock::NoWriter => tracing::info!(?kind, feature, "write refused: {block}"),
         WriteBlock::NoBackup(_) => {
             tracing::info!(?kind, feature, "write refused: {}", crate::diagnostics::cut(&block.to_string(), 300));
         }
@@ -391,9 +396,23 @@ const CLOCK_ATTEMPTS: u8 = 3;
 /// How long after a try that failed the settings the guide put aside are
 /// tried to be put back again: the first times soon, then now and then for
 /// as long as it takes (another keyboard on the cable, the maker's program).
+/// A page that went and did not land is sent no more than so many times on
+/// one connection: each is a write to the keyboard's memory.
 const SETTINGS_BACK_SOON: u8 = 3;
 const SETTINGS_BACK_RETRY: Duration = Duration::from_secs(10);
 const SETTINGS_BACK_LATER: Duration = Duration::from_secs(60);
+
+/// The way back of the settings the guide put aside.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct SettingsBack {
+    /// Whose they are ([`crate::trial::key`]).
+    key: String,
+    /// When they go; `None`: not again on this connection.
+    due: Option<Instant>,
+    /// Tries that failed so far, and how many of them had sent the page.
+    failed: u8,
+    sent: u8,
+}
 
 pub type Reply<T> = Sender<Result<T, String>>;
 
@@ -1657,9 +1676,8 @@ struct Actor {
     config_dir: Option<PathBuf>,
     /// When the next automatic clock sync is due, and attempts left.
     clock_due: Option<(Instant, u8)>,
-    /// When the settings the guide put aside go back on the keyboard, and
-    /// how many tries have failed so far.
-    settings_back: Option<(Instant, u8)>,
+    /// The settings the guide put aside are on their way back.
+    settings_back: Option<SettingsBack>,
     /// The keyboard whose settings the guide put back in this session, and
     /// how: for the guide to say so.
     settings_tried: Option<(String, crate::dto::SettingsTry)>,
@@ -2212,15 +2230,26 @@ impl Actor {
     /// open: a handle left from another keyboard (another path, another
     /// family) is not this keyboard's, and its state says nothing about it.
     fn aa_driver(&self) -> Option<&crate::aa::AaDriver> {
+        self.open_driver().and_then(Driver::aa)
+    }
+
+    /// The driver of the keyboard on the cable while its channel is open
+    /// (not one left from another keyboard).
+    fn open_driver(&self) -> Option<&Driver> {
         let c = self.command.as_ref()?;
         let current = Some(&c.path) == self.command_path.as_ref()
             && self.usb.as_ref().is_some_and(|u| u.protocol() == c.driver.protocol() && u.record_id == c.record_id);
-        current.then(|| c.driver.aa()).flatten()
+        current.then_some(&c.driver)
     }
 
-    /// Why the keyboard on the cable is read-only, if it is ("AA").
+    /// What is known about the family of the keyboard on the cable.
+    fn facts(&self) -> Option<&'static kb_devices::Facts> {
+        self.usb.as_ref().map(|u| u.protocol().facts())
+    }
+
+    /// Why the keyboard on the cable is read-only, as its open driver says.
     fn read_only(&self) -> Option<ReadOnly> {
-        self.aa_driver().and_then(crate::aa::AaDriver::read_only)
+        self.open_driver().and_then(Driver::read_only)
     }
 
     /// The effect the app last stored (the Lighting page's record),
@@ -2348,7 +2377,7 @@ impl Actor {
         if self.command_path.is_none() {
             return Err(NO_USB.into());
         }
-        if self.aa_driver().is_none() {
+        if self.open_driver().is_none() {
             // Opens (and reads) the keyboard on the cable; one that cannot
             // be read says so, not that the backup is another keyboard's.
             self.with_open(|_| Ok(())).map_err(|e| format!("{ERR_KEYBOARD_NOT_READ}: {e}"))?;
@@ -2579,7 +2608,7 @@ impl Actor {
             Some(aa) => aa.write_macros_from(&image, base.as_deref()),
             None => d.write_macros(&image),
         });
-        if self.aa_driver().is_some() {
+        if self.facts().is_some_and(|f| f.keys_read_back) {
             // The keyboard is the record ("AA"): what it holds now, with the
             // names the user just gave. A refused save still brings the
             // record up to the fresh read (and the UI hears it).
@@ -2643,7 +2672,7 @@ impl Actor {
             Some(aa) => aa.apply_keymap_from(layer, &map, base.as_deref()),
             None => d.apply_keymap(layer, &map).map(|()| 0),
         });
-        if self.aa_driver().is_some() {
+        if self.facts().is_some_and(|f| f.keys_read_back) {
             // The keyboard is the record ("AA"): what it holds now. A refused
             // save still brings the record up to the fresh read (and the UI
             // hears it).
@@ -2804,6 +2833,9 @@ impl Actor {
     fn gate_reason(&self, kind: WriteKind) -> Option<WriteBlock> {
         // Without a keyboard on the cable the write fails on its own.
         self.command_path.as_ref()?;
+        if self.facts().is_some_and(|f| !f.writable) {
+            return Some(WriteBlock::NoWriter);
+        }
         let step = self.write_step.or(match kind {
             WriteKind::Clock => Some(UnlockStep::Clock),
             WriteKind::Live => Some(UnlockStep::Live),
@@ -2944,7 +2976,7 @@ impl Actor {
     /// Whether a save on the keyboard on the cable asks about held keys
     /// first ([`Self::check_no_stuck_keys`]): its family's, open or not.
     fn asks_about_held_keys(&self) -> bool {
-        self.usb.as_ref().is_some_and(|u| u.protocol().facts().asks_about_held_keys)
+        self.facts().is_some_and(|f| f.asks_about_held_keys)
     }
 
     /// Before an "04 xx" keymap or macro write: a modifier key Windows sees
@@ -2980,7 +3012,7 @@ impl Actor {
     /// the save waits until the keyboard has left its real-time state. The
     /// stream comes back with the next frame after the save.
     fn settle_live_before_macros(&mut self) {
-        let Some(settle) = self.usb.as_ref().and_then(|u| u.protocol().facts().rest_after_live) else { return };
+        let Some(settle) = self.facts().and_then(|f| f.rest_after_live) else { return };
         let Some(last) = self.last_live_frame else { return };
         self.end_live();
         let wait = (last + settle).saturating_duration_since(Instant::now());
@@ -3238,8 +3270,12 @@ impl Actor {
         // The guide's value was left on it (the cable went, another keyboard
         // took its place, the app closed): put back what was there, unless
         // the guide is still at it.
+        let key = self.trial_key();
+        if !was_connected || self.settings_back.as_ref().is_some_and(|b| Some(&b.key) != key.as_ref()) {
+            self.settings_back = None;
+        }
         if self.settings_back.is_none() && self.settings_due().is_some() {
-            self.settings_back = Some((Instant::now() + CLOCK_SETTLE, 0));
+            self.settings_go_back(CLOCK_SETTLE);
         }
         let wired = kb_core::wired_count(&detected);
         if wired != self.wired && wired > 1 {
@@ -3303,7 +3339,7 @@ impl Actor {
                 if let Some(t) = &mut info.trial {
                     let told = self.settings_tried.as_ref().filter(|(k, _)| *k == t.key).map(|(_, s)| *s);
                     let aside = self.trials.keyboards.get(&t.key).is_some_and(|k| k.settings_before.is_some());
-                    let failed = self.settings_back.is_some_and(|(_, failed)| failed > 0);
+                    let failed = self.settings_back.as_ref().is_some_and(|b| b.failed > 0);
                     t.settings = match aside {
                         true if failed => Some(crate::dto::SettingsTry::Waiting),
                         true => Some(crate::dto::SettingsTry::Set),
@@ -3496,9 +3532,10 @@ impl Actor {
 
     /// The guide is done with the settings: they go back as soon as the
     /// keyboard is on the cable ([`Self::enumerate`] for one that is not).
-    fn settings_go_back(&mut self) {
-        if self.settings_back.is_none() && self.command_path.is_some() && self.settings_aside().is_some() {
-            self.settings_back = Some((Instant::now(), 0));
+    fn settings_go_back(&mut self, wait: Duration) {
+        let Some(key) = self.trial_key().filter(|_| self.command_path.is_some()) else { return };
+        if self.settings_back.is_none() && self.settings_aside().is_some() {
+            self.settings_back = Some(SettingsBack { key, due: Some(Instant::now() + wait), failed: 0, sent: 0 });
         }
     }
 
@@ -3507,12 +3544,14 @@ impl Actor {
     /// it held. Its lock doesn't hold this back (the answer may have been
     /// "didn't work"): the user agreed to both writes when the first went.
     fn run_settings_back(&mut self, now: Instant) {
-        let Some((due, failed)) = self.settings_back else { return };
-        if now < due || self.quiet != Quiet::Off {
+        let waits = |b: &SettingsBack| b.due.is_none_or(|due| now < due);
+        if self.quiet != Quiet::Off || self.settings_back.as_ref().is_none_or(waits) {
             return;
         }
-        self.settings_back = None;
-        let (Some(key), Some(before)) = (self.trial_key(), self.settings_due()) else { return };
+        let Some(mut back) = self.settings_back.take() else { return };
+        let Some(before) = self.settings_due().filter(|_| self.trial_key().as_ref() == Some(&back.key)) else { return };
+        let key = back.key.clone();
+        let mut went = false;
         let done = self.settings_page().and_then(|(usb, spec)| {
             let step = Some(UnlockStep::Settings);
             let firmware = self.usb_firmware.map(kb_devices::firmware_text).unwrap_or_default();
@@ -3525,7 +3564,7 @@ impl Actor {
             }
             let _write = self.flash.begin(FlashWrite::Settings);
             let s = before.saved.unwrap_or_else(|| KeyboardSettings::default_of(&spec));
-            self.write_settings_page(&usb, &spec, s, || ())
+            self.write_settings_page(&usb, &spec, s, || went = true)
         });
         match done {
             Ok(_) => {
@@ -3544,14 +3583,16 @@ impl Actor {
                 self.next_enumerate = Instant::now();
             }
             Err(e) => {
-                let failed = failed.saturating_add(1);
-                if failed <= SETTINGS_BACK_SOON {
-                    tracing::warn!(failed, "the keyboard's own settings not put back: {e}");
+                back.failed = back.failed.saturating_add(1);
+                back.sent += u8::from(went);
+                if back.failed <= SETTINGS_BACK_SOON {
+                    tracing::warn!(failed = back.failed, went, "the keyboard's own settings not put back: {e}");
                 } else {
-                    tracing::debug!(failed, "the keyboard's own settings still not put back: {e}");
+                    tracing::debug!(failed = back.failed, went, "the keyboard's own settings still not put back: {e}");
                 }
-                let wait = if failed < SETTINGS_BACK_SOON { SETTINGS_BACK_RETRY } else { SETTINGS_BACK_LATER };
-                self.settings_back = Some((Instant::now() + wait, failed));
+                let wait = if back.failed < SETTINGS_BACK_SOON { SETTINGS_BACK_RETRY } else { SETTINGS_BACK_LATER };
+                back.due = (back.sent < SETTINGS_BACK_SOON).then(|| Instant::now() + wait);
+                self.settings_back = Some(back);
                 // The card and the guide say so.
                 self.next_enumerate = Instant::now();
             }
@@ -3779,11 +3820,11 @@ impl Actor {
                 tracing::info!(keyboard = %key, step = step.as_str(), "guide: step open for the session");
                 self.trying = Some((key, step));
                 if step != UnlockStep::Settings {
-                    self.settings_go_back();
+                    self.settings_go_back(Duration::ZERO);
                 }
             }
             None => {
-                self.settings_go_back();
+                self.settings_go_back(Duration::ZERO);
                 if self.trying.take().is_some() {
                     tracing::info!("guide: no step open");
                 }
@@ -3815,7 +3856,7 @@ impl Actor {
             if let Some(b) = self.trials.keyboards.get_mut(key).and_then(|t| t.settings_before.as_mut()) {
                 b.answered = true;
             }
-            self.settings_go_back();
+            self.settings_go_back(Duration::ZERO);
         }
         tracing::info!(keyboard = %key, step = step.as_str(), answer = %answer.label(), "guide: step answered");
         let of = Some(step.of_feature());
@@ -4913,7 +4954,7 @@ mod tests {
             a.enumerate();
             assert_eq!(info(&a).trial.unwrap().settings, Some(SettingsTry::Set));
             // While the step is up nothing takes it back.
-            a.settings_go_back();
+            a.settings_go_back(Duration::ZERO);
             a.run_settings_back(Instant::now());
             assert_eq!(page(&sim), Some((1, 2)));
 
@@ -5064,26 +5105,46 @@ mod tests {
             let mine = KeyboardSettings::driver_default();
             assert_eq!(write_own(&mut a, mine), Err("not tried on this keyboard yet: settings".into()));
 
-            // A keyboard that says it got something else: tried again, a few
-            // times, and kept for the next connection.
+            // A keyboard that opens no session: tried again and again, soon and
+            // then now and then, for as long as it takes; the card says so.
+            start(&mut a);
+            sim.state().busy = true;
+            a.trial_try(key.clone(), None).unwrap();
+            let failed = |a: &Actor| a.settings_back.as_ref().map(|b| (b.failed, b.sent));
+            for n in 1..=4 {
+                a.run_settings_back(later() + SETTINGS_BACK_LATER);
+                assert_eq!(failed(&a), Some((n, 0)));
+            }
+            let due = a.settings_back.as_ref().and_then(|b| b.due).expect("not given up");
+            assert!(due.saturating_duration_since(Instant::now()) > SETTINGS_BACK_RETRY, "now and then from then on");
+            a.enumerate();
+            assert_eq!(info(&a).trial.unwrap().settings, Some(crate::dto::SettingsTry::Waiting));
+            sim.state().busy = false;
+            a.run_settings_back(later() + SETTINGS_BACK_LATER);
+            assert_eq!(page(&sim), Some((2, 2)));
+            assert!(a.settings_back.is_none() && a.settings_aside().is_none());
+
+            // One that says it got something else: a page that went is not
+            // sent for ever, and is kept for the next connection.
             start(&mut a);
             sim.state().garbles = true;
             a.trial_try(key.clone(), None).unwrap();
-            for failed in 1..=4 {
+            let sent = |sim: &kb_core::sonix::sim::Sim| sim.state().ops.iter().filter(|op| **op == 0x17).count();
+            let before = sent(&sim);
+            for _ in 0..6 {
                 a.run_settings_back(later() + SETTINGS_BACK_LATER);
-                assert_eq!(a.settings_back.map(|(_, n)| n), Some(failed));
+                a.enumerate();
             }
-            let wait = a.settings_back.unwrap().0.saturating_duration_since(Instant::now());
-            assert!(wait > SETTINGS_BACK_RETRY, "now and then from then on: {wait:?}");
+            assert_eq!(sent(&sim) - before, usize::from(SETTINGS_BACK_SOON));
+            assert_eq!(failed(&a), Some((3, 3)));
             assert!(a.settings_aside().is_some());
-            assert_eq!(page(&sim), Some((1, 2)));
-            a.enumerate();
             assert_eq!(info(&a).trial.unwrap().settings, Some(crate::dto::SettingsTry::Waiting));
-            // Not forgotten when another keyboard was on the cable for a
-            // while: this one being there is enough.
-            a.settings_back = None;
+            assert_eq!(page(&sim), Some((1, 2)));
+            // Another keyboard was on the cable for a while: this one being
+            // there again is enough.
+            a.settings_back.as_mut().unwrap().key = "another@1.00".into();
             a.enumerate();
-            assert!(a.settings_back.is_some());
+            assert_eq!(failed(&a), Some((0, 0)));
             drop(a);
 
             // Keymotion starts again with the keyboard on its cable.

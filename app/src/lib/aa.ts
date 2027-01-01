@@ -53,6 +53,7 @@ const READ_ONLY_SHORT: Record<ReadOnlyReason["kind"], MessageKey> = {
  *  the rest are each page's own checks). The read-only reason comes first,
  *  as in the backend's own order. */
 export function writeBlock(kb: KeyboardInfo | null | undefined, t: Translate, feature?: FeatureId): string | null {
+  if (kb && !kb.facts.writable) return t("err.noWriter");
   const r = aaStatusOf(kb)?.readOnly;
   if (r) return t(READ_ONLY_SHORT[r.kind]);
   return feature && featureUntested(kb, feature) ? t("trial.lock.short") : null;

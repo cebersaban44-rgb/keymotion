@@ -320,6 +320,7 @@ export const zhCN: Partial<Messages> = {
   "err.generic": "出现问题。请重试；如果反复出现，重启应用。",
   "err.paused": "在我们修复问题期间，Keymotion 暂时在你的键盘上停用了此功能。问题解决后会重新开启。",
   "err.notTried": "这项功能尚未在这把键盘上测试过。在测试向导中试一试：正常后就会解锁。",
+  "err.noWriter": "Keymotion 暂时还不能更改这类键盘上的任何内容。",
   "required.title": "请更新 Keymotion",
   "required.body": "此版本已不再受支持。要继续安全地使用你的键盘，需要 {version} 或更新的版本。",
   "required.open": "打开更新",
