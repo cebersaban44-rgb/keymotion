@@ -1568,6 +1568,7 @@ pub fn spawn(
     let keyboard_settings = config_dir.as_deref().map(settings::load_keyboard_settings).unwrap_or_default();
     let board = Board::new(config_dir.as_deref().map(LightOrder::load).unwrap_or_default());
     let snapshot = Arc::new(Mutex::new(Snapshot {
+        put_back_at_quit: false,
         keyboards: Vec::new(),
         unsupported: Vec::new(),
         calibration,
@@ -4166,7 +4167,7 @@ impl Actor {
                 if *action == GuideAction::Ask && done.is_ok() {
                     self.guide.was_asked(key);
                 }
-                done.unwrap_or_else(|end| end)
+                done.or_else(|end| end)
             }
         };
         tracing::info!(action = action.name(), ?answer, "guide: answered");
@@ -4249,7 +4250,7 @@ impl Actor {
                 s.undo()?;
                 Ok(GuideAnswer::with_light(s.light()))
             });
-            undone.unwrap_or_else(|end| end)
+            undone.or_else(|end| end)
         };
         self.guide.finish(answer.clone());
         answer
