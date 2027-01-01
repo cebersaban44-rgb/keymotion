@@ -2168,7 +2168,7 @@ const mockTrial = {
   trying: null as UnlockStep | null,
   settings: null as TrialInfo["settings"],
 };
-const ALL_STEPS: UnlockStep[] = ["effect", "live", "perKey", "keymap", "macros", "screen", "clock", "restore", "settings"];
+const ALL_STEPS: UnlockStep[] = ["effect", "live", "perKey", "keymap", "macros", "screen", "clock", "restore", "settings", "moreEffects"];
 
 /** The settings the guide put aside are back on the keyboard. */
 function mockSettingsBack() {
@@ -2194,18 +2194,23 @@ function withTrial(kb: KeyboardInfo): KeyboardInfo {
           ? "new-firmware"
           : null;
   // Its own settings are its owner's to try, but on the keyboard they were
-  // tried on.
-  const waits = kb.connection === "usb" && kb.features.includes("options") && !(kb.modelId === "ajazz-ak980-pro" && !kb.facts.reportsSettings);
-  const but = (s: UnlockStep) => s !== "settings" || (waits ? mockTrial.open.has(s) : kb.features.includes("options"));
+  // tried on; so are the makers' extra effects.
+  const own: UnlockStep[] = kb.connection !== "usb" ? [] : [
+    ...(kb.features.includes("options") && !(kb.modelId === "ajazz-ak980-pro" && !kb.facts.reportsSettings) ? (["settings"] as const) : []),
+    ...(kb.moreEffects.length ? (["moreEffects"] as const) : []),
+  ];
+  const waits = own.length > 0;
+  const but = (s: UnlockStep) =>
+    own.includes(s) ? mockTrial.open.has(s) : s === "moreEffects" ? false : s !== "settings" || kb.features.includes("options");
   const trial: TrialInfo | undefined = standing || waits
     ? {
         standing: standing ?? "verified",
         key: `${kb.modelId}@${kb.firmware ?? "-"}`,
         fingerprint: "0".repeat(64),
         open: standing === "untested" ? ALL_STEPS.filter((s) => mockTrial.open.has(s)) : ALL_STEPS.filter(but),
-        proven: standing ? [] : ALL_STEPS.filter((s) => s !== "settings"),
-        failed: ALL_STEPS.filter((s) => mockTrial.failed.has(s) && (standing === "untested" || s === "settings")),
-        trying: standing === "untested" || mockTrial.trying === "settings" ? mockTrial.trying : null,
+        proven: standing ? [] : ALL_STEPS.filter((s) => !own.includes(s)),
+        failed: ALL_STEPS.filter((s) => mockTrial.failed.has(s) && (standing === "untested" || own.includes(s))),
+        trying: standing === "untested" || own.some((s) => s === mockTrial.trying) ? mockTrial.trying : null,
         settings: mockTrial.settings,
       }
     : undefined;
@@ -2273,7 +2278,8 @@ function withBoard(kb: KeyboardInfo): KeyboardInfo {
     byChoice: b.byChoice,
     magnetic: b.magnetic || kb.magnetic,
     oneColor: b.oneColor || kb.oneColor,
-    effects: kb.effects.filter((e) => !b.noEffects.includes(e)),
+    effects: [...kb.effects.filter((e) => !b.noEffects.includes(e)), ...b.moreEffects],
+    moreEffects: b.moreEffects,
     // Its light as 1.4.2 left it, until something is saved.
     aaStatus: kb.aaStatus && { ...kb.aaStatus, belowTop: b.topLevel > 5 && mockReadBack.effect === null && mockReadBack.perKey === null },
     screen,
@@ -2317,6 +2323,7 @@ function mockKeyboardsBare(): KeyboardInfo[] {
         magnetic: false,
         oneColor: false,
         effects: MOCK_EFFECTS,
+        moreEffects: [],
         modelName: "AULA-S75Pro",
         vendor: "",
         layout: "",
@@ -2366,6 +2373,7 @@ function mockKeyboardsBare(): KeyboardInfo[] {
         magnetic: query.has("magnetic"),
         oneColor: query.has("onecolor"),
         effects: MOCK_EFFECTS,
+        moreEffects: [],
         modelName: "AULA F75 Max",
         vendor: "AULA",
         layout: "75",
@@ -2422,6 +2430,7 @@ function mockKeyboardsBare(): KeyboardInfo[] {
       magnetic: false,
       oneColor: false,
       effects: MOCK_EFFECTS,
+      moreEffects: [],
       modelName: "AJAZZ AK980 PRO",
       vendor: "AJAZZ",
       layout: "98",
@@ -2462,8 +2471,8 @@ function mockKeyboardsBare(): KeyboardInfo[] {
   ];
 }
 
-/** Every effect of the catalogue: most keyboards have them all. */
-const MOCK_EFFECTS = (mockCatalog as EffectInfo[]).map((e) => e.id);
+/** The family's own effects: most keyboards have them all. */
+const MOCK_EFFECTS = (mockCatalog as EffectInfo[]).map((e) => e.id).filter((id) => id < 20);
 
 /** The limits of a keyboard of AJAZZ's "AA" family (driver.rs
  *  `family::limits`): 140 frames (its own report says 146; never above the
@@ -2543,6 +2552,7 @@ function mockAaKeyboard(aa: MockAa): KeyboardInfo {
     magnetic: false,
     oneColor: false,
     effects: MOCK_EFFECTS,
+    moreEffects: [],
     modelName: aa.name,
     vendor: "AJAZZ",
     layout: "98",

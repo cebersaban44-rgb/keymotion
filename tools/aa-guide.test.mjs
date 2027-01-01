@@ -73,11 +73,11 @@ const ready = { aaOnCable: true, writable: true, laterNow: false, guideOpen: fal
 /** Every step answered with `result`. */
 const all = (result) => GUIDE_STEPS.reduce((p, s) => withResult(p, s, result), emptyProgress());
 
-test("the backup, then a step for each way of writing; eleven screens with what will happen", () => {
-  assert.deepEqual(GUIDE_STEPS, ["prepare", "effect", "live", "perKey", "keymap", "macros", "screen", "clock", "restore", "settings"]);
+test("the backup, then a step for each way of writing; twelve screens with what will happen", () => {
+  assert.deepEqual(GUIDE_STEPS, ["prepare", "effect", "live", "perKey", "keymap", "macros", "screen", "clock", "restore", "settings", "moreEffects"]);
   assert.deepEqual([...UNLOCK_STEPS], GUIDE_STEPS.slice(1), "every step after the backup opens one way of writing");
-  assert.equal(SUMMARY, 10);
-  assert.equal(SCREENS, 11, "what will happen, the backup and nine ways of writing");
+  assert.equal(SUMMARY, 11);
+  assert.equal(SCREENS, 12, "what will happen, the backup and ten ways of writing");
   assert.equal(screenNumber(INTRO), 1);
   assert.equal(screenNumber(GUIDE_STEPS.length - 1), SCREENS);
   assert.equal(GUIDE_GO.prepare, null);
@@ -559,11 +559,13 @@ test("steps opened before the keyboard was on the list count as answered in its 
 
 test("a keyboard has the steps of what it offers", () => {
   const all = ["lighting", "per-key-rgb", "keymap", "macros", "options", "screen", "clock", "battery"];
-  assert.equal(stepsFor("ajazz-ak980-v2-pro", all, true), GUIDE_STEPS, "everything: every step, as before");
+  assert.equal(stepsFor("ajazz-ak980-v2-pro", all, true, [], true), GUIDE_STEPS, "everything: every step");
+  const STEPS = GUIDE_STEPS.filter((s) => s !== "moreEffects");
+  assert.deepEqual(stepsFor("ajazz-ak980-v2-pro", all, true), STEPS, "its maker lists no extra effects");
   const without = (...f) => all.filter((x) => !f.includes(x));
   assert.deepEqual(
     stepsFor("aula-f75-max", all, false),
-    GUIDE_STEPS.filter((s) => s !== "restore"),
+    STEPS.filter((s) => s !== "restore"),
     "no keyboard backups in the 04 xx family",
   );
   assert.deepEqual(
@@ -573,7 +575,7 @@ test("a keyboard has the steps of what it offers", () => {
   );
   assert.deepEqual(
     stepsFor("board-x", without("macros"), true),
-    GUIDE_STEPS.filter((s) => s !== "macros"),
+    STEPS.filter((s) => s !== "macros"),
     "no macros (KD2): the keys still go back from a backup, as trial.rs says",
   );
   assert.deepEqual(
@@ -605,6 +607,27 @@ test("a keyboard's own settings are asked about on their card only", () => {
   // Without it, the summary as before.
   const without = { ...done, keyboard: { ...kb, steps: ["prepare", "effect"] }, at: 9 };
   assert.equal(openAt(without), SUMMARY);
+});
+
+test("the makers' extra effects are asked about on the Lighting page only", () => {
+  const all = ["lighting", "per-key-rgb", "keymap", "macros"];
+  const lights = ["effect", "live", "perKey"];
+  const steps = stepsFor("board-ace75-keyboard-aa", all, true, lights, true);
+  assert.deepEqual(steps, ["prepare", "keymap", "macros", "restore", "moreEffects"]);
+  const trial = { standing: "untested", proven: lights, open: lights };
+  const kb = { modelId: "board-ace75-keyboard-aa", model: "ACE75", firmware: "1.00", steps };
+  const p = { ...emptyProgress(), keyboard: kb };
+  assert.equal(onlyKeysLeft(p, { connection: "usb", trial }), true, "as without them");
+  assert.deepEqual(openedHere({ ...trial, open: [...lights, "moreEffects"] }), ["moreEffects"]);
+  // Who finished the guide on 1.4.2 is asked nothing, and finds the step.
+  const results = { prepare: "worked", keymap: "worked", macros: "worked", restore: "worked" };
+  const done = { ...p, opened: true, results, at: 9 };
+  assert.equal(inviteShown(done, ready), false);
+  assert.equal(markShown({ ...done, later: 1 }, true), false);
+  assert.equal(openAt(done), GUIDE_STEPS.indexOf("moreEffects"));
+  // Once owners saw them, there is nothing to ask.
+  assert.ok(!stepsFor(kb.modelId, all, true, [...lights, "moreEffects"], true).includes("moreEffects"));
+  assert.ok(!stepsFor(kb.modelId, ["keymap"], true, [], true).includes("moreEffects"), "no lights");
 });
 
 test("a step the user said didn't work is the guide's again", () => {

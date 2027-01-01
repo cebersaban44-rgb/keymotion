@@ -82,6 +82,10 @@ struct Board {
     /// it.
     #[serde(default)]
     no_effects: Vec<(u16, u16, Vec<u8>)>,
+    /// USB id and the effects past the family's own that every program of
+    /// the maker's shows for it.
+    #[serde(default)]
+    more_effects: Vec<(u16, u16, Vec<u8>)>,
     /// The maker's driver has no macro page for it.
     #[serde(default)]
     no_macros: bool,
@@ -247,7 +251,8 @@ fn model(b: Board, geometry: Arc<Geometry>) -> Model {
             settings: settings((vid, pid)),
             one_color: b.one_color.contains(&(vid, pid)),
             level_max: b.level_max.iter().find(|l| (l.0, l.1) == (vid, pid)).map(|l| l.2),
-            no_effects: b.no_effects.iter().find(|e| (e.0, e.1) == (vid, pid)).map(|e| e.2.clone()).unwrap_or_default(),
+            no_effects: effects_of(&b.no_effects, vid, pid),
+            more_effects: effects_of(&b.more_effects, vid, pid),
             verified: false,
             verified_firmware: Vec::new(),
             verified_features: Vec::new(),
@@ -275,6 +280,11 @@ fn model(b: Board, geometry: Arc<Geometry>) -> Model {
         by_choice: b.choice,
         magnetic: b.magnetic,
     }
+}
+
+/// What `list` has for these USB ids.
+fn effects_of(list: &[(u16, u16, Vec<u8>)], vid: u16, pid: u16) -> Vec<u8> {
+    list.iter().find(|e| (e.0, e.1) == (vid, pid)).map(|e| e.2.clone()).unwrap_or_default()
 }
 
 /// How sellers call a keyboard with this many keys. Number pads and one-hand
@@ -428,6 +438,13 @@ mod tests {
         assert_eq!(mode("board-cd108-hb-aa", 0x8006).no_effects.len(), 9);
         let sk98: Vec<u8> = (0..20).filter(|m| !mode("board-ajazz-sk98-aa", 0x800D).no_effects.contains(m)).collect();
         assert_eq!(sk98, [0, 2, 9, 13, 14, 19]);
+        assert_eq!(mode("board-ajazz-sk98-aa", 0x800D).more_effects, (26..=33).collect::<Vec<u8>>());
+        let more = all.iter().filter(|m| m.modes.iter().any(|q| q.more_effects == [23, 24, 25])).count();
+        assert!(more >= 179, "{more}");
+        // Another maker's record of the same name and id lists none.
+        assert!(mode("board-epomaker-th65-aa", 0x8011).more_effects.is_empty());
+        assert_eq!(mode("board-epomaker-th65-aa", 0x8012).more_effects, [23, 24, 25]);
+        assert!(mode("board-x87-aa", 0x80B2).more_effects.is_empty());
         let six = all.iter().filter(|m| m.modes.iter().any(|q| q.level_max == Some(6))).count();
         assert!(six >= 308, "{six}");
         for m in &all {
@@ -438,7 +455,8 @@ mod tests {
                 assert!(q.level_max.is_none_or(|l| l == 4 || l == 6), "{}: 5 is the family's", m.id);
                 // "Off" is everyone's, and the family's effects end at 19.
                 assert!(q.no_effects.iter().all(|e| (1..20).contains(e)) && q.no_effects.is_sorted(), "{}", m.id);
-                let plain = q.level_max.is_none() && q.no_effects.is_empty();
+                assert!(q.more_effects.iter().all(|e| (23..=33).contains(e)) && q.more_effects.is_sorted(), "{}", m.id);
+                let plain = q.level_max.is_none() && q.no_effects.is_empty() && q.more_effects.is_empty();
                 assert!(plain || m.protocol_of(q) == Protocol::AjazzAa, "{}: not measured there", m.id);
             }
         }
