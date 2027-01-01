@@ -45,6 +45,7 @@ import {
   nextKind,
   openKindGuide,
   ownChange,
+  readPageDown,
   sawMacro,
   pickLight,
   pressKind,
@@ -1169,8 +1170,8 @@ function MacroCame({ back, came, setCame }: { back: boolean; came: "new" | "old"
   );
 }
 
-type MacroOffState = "gone" | "gone-second" | "gone-other" | "still" | "other" | "stuck" | null;
-const MACRO_GONE = { gone: "kg.macro.gone", "gone-second": "kg.macro.gone.second", "gone-other": "kg.macro.gone.closed" } as const;
+type MacroOffState = "gone" | "gone-second" | "gone-other" | "gone-mine" | "still" | "other" | "stuck" | null;
+const MACRO_GONE = { gone: "kg.macro.gone", "gone-second": "kg.macro.gone.second", "gone-other": "kg.macro.gone.closed", "gone-mine": "kg.macro.gone.mine" } as const;
 /** By what its owner saw: the macro's keys, or something else. */
 const MACRO_LEFT = {
   still: ["kg.macro.still", "kg.macro.still.odd"],
@@ -1197,10 +1198,23 @@ function MacroOff({ came, off, setOff, resumed }: { came: boolean; off: MacroOff
   const manual = keysInManual(key);
   const tries = useRef(0);
   const [odd, setOdd] = useState(false);
+  const record = resumed ? kb?.recordId : undefined;
+  useEffect(() => {
+    const now = useApp.getState().keyboards.find((k) => k.recordId === record);
+    if (now) void readPageDown(now);
+  }, [record]);
   const gone = () => {
     const n = Math.min(tries.current, 2);
     setOff((["gone", "gone-second", "gone-other"] as const)[n]!);
-    void sawMacro((["first", "second", "other"] as const)[n]!);
+    // Of a step left before, nobody knows how many commands it took.
+    if (resumed && n < 2) void sawMacro("later", n === 0);
+    else void sawMacro((["first", "second", "other"] as const)[n]!);
+  };
+  // Its owner may have given it a job in AJAZZ's program meanwhile: nothing
+  // goes over that one.
+  const mine = () => {
+    setOff("gone-mine");
+    void sawMacro("later", resumed);
   };
   const left = (by: "macro" | "odd") => {
     const now = (["still", "other", "stuck"] as const)[Math.min(tries.current, 2)]!;
@@ -1219,7 +1233,7 @@ function MacroOff({ came, off, setOff, resumed }: { came: boolean; off: MacroOff
     tries.current++;
     setOff(null);
   };
-  const isGone = off === "gone" || off === "gone-second" || off === "gone-other";
+  const isGone = off === "gone" || off === "gone-second" || off === "gone-other" || off === "gone-mine";
   return (
     <>
       {(!resumed || !isGone) && <Ok data="macro">{t(resumed ? "kg.macro.resumed" : came ? "kg.macro.sent" : "kg.macro.sent.unseen")}</Ok>}
@@ -1255,6 +1269,9 @@ function MacroOff({ came, off, setOff, resumed }: { came: boolean; off: MacroOff
                   {t("kg.macro.job")}
                 </button>
               )}
+              <button type="button" className="btn-secondary btn-sm !h-auto min-h-7 text-left !whitespace-normal" disabled={busy !== null} onClick={mine} data-kind-mine>
+                {t("kg.macro.mine")}
+              </button>
               <button type="button" className="btn-subtle btn-sm !h-auto min-h-7 text-left !whitespace-normal" disabled={busy !== null} onClick={() => left("odd")} data-kind-odd>
                 {t("kg.macro.odd")}
               </button>

@@ -64,7 +64,7 @@ const shows = (effect: EffectRequest, change: LightChange = "same", exact = true
 
 const tell = () => (window as unknown as { __ksMockPlug: (what: null) => void }).__ksMockPlug(null);
 /** `&job=home` and `&job=mute`: Page Down has another job in Keymotion. */
-const pageDown: KeyActionInfo | undefined =
+export const pageDown: KeyActionInfo | undefined =
   q.get("job") === "home" ? { kind: "key", modifiers: 0, code: 0x4a } : q.get("job") === "mute" ? { kind: "media", usage: 0xe2 } : undefined;
 
 /** Another program painted some keys, or they were cleared: the keyboard's

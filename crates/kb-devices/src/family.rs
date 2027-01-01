@@ -148,6 +148,7 @@ fn make(board: Board<'_>) -> Option<Model> {
             level_max: None,
             no_effects: Vec::new(),
             more_effects: Vec::new(),
+            effects_known: false,
             verified: false,
             verified_firmware: Vec::new(),
             verified_features: Vec::new(),
