@@ -29,6 +29,11 @@ open: Array<UnlockStep>,
  */
 proven: Array<UnlockStep>, 
 /**
+ * Those open only because this computer saved with them before: nobody
+ * has answered, here or elsewhere, and the guide still asks.
+ */
+used: Array<UnlockStep>, 
+/**
  * Steps answered "Didn't work" on this keyboard.
  */
 failed: Array<UnlockStep>, 

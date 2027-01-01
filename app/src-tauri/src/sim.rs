@@ -27,12 +27,17 @@
 //! * `aa-he80`: an Epomaker HE80 (USB 0C45:8092, firmware 1.16) as its
 //!   owner measured it (issue #374): it never answers for its factory Fn
 //!   layer, and has no battery and no screen;
-//! * `shinetek-ak820max` (USB 1A2C:A036), `shinetek-ak820` (1A2C:6E81) and
-//!   `sparklink-ak820v2` (1CA6:090E): keyboards of two families Keymotion
-//!   recognizes and doesn't drive, with the collections of their owners'
-//!   reports (kb_core `shinetek::sim`, `spark::sim`). They take questions
-//!   only, and only when "Send keyboard details" is pressed. Of the faults
-//!   they know `silent` and `unplugged`.
+//! * `shinetek-ak820max` (USB 1A2C:A036), `shinetek-ak108v2` (1A2C:A143) and
+//!   `shinetek-ak820` (1A2C:6E81): Shinetek's boards, with the collections of
+//!   their owners' reports (kb_core `shinetek::sim`), tried through the
+//!   guide that has them do one thing at a time. Written to here and on no
+//!   real keyboard yet (device.rs `may_be_written`);
+//! * `shinetek-other` (1A2C:A036 under another name) and `sparklink-ak820v2`
+//!   (1CA6:090E, kb_core `spark::sim`): keyboards of the same families that
+//!   Keymotion recognizes and has no model for. They take questions only, and
+//!   only when "Send keyboard details" is pressed.
+//!
+//!   Of the faults these five know `silent` and `unplugged`.
 //!
 //! The device actor then lists this keyboard and nothing else: no HID
 //! device is enumerated or opened and Bluetooth is not scanned, so a real
@@ -324,7 +329,7 @@ impl Board {
     }
 }
 
-/// A keyboard of a family Keymotion recognizes and doesn't drive.
+/// A keyboard of a family nobody of this project has one of.
 #[derive(Debug, Clone)]
 pub enum Kind {
     Shinetek(kb_core::shinetek::sim::Sim),
@@ -336,6 +341,8 @@ impl Kind {
         use kb_core::{shinetek, spark};
         match name {
             "shinetek-ak820max" => Some(Self::Shinetek(shinetek::sim::Sim::ak820_max())),
+            "shinetek-ak108v2" => Some(Self::Shinetek(shinetek::sim::Sim::ak108_v2())),
+            "shinetek-other" => Some(Self::Shinetek(shinetek::sim::Sim::ak820_max().named("K87 Max"))),
             "shinetek-ak820" => Some(Self::Shinetek(shinetek::sim::Sim::ak820())),
             "sparklink-ak820v2" => Some(Self::Spark(spark::sim::Sim::ak820_v2(), &spark::sim::AK820_V2)),
             _ => None,
@@ -383,8 +390,7 @@ pub struct SimRadio {
 pub struct SimBoard {
     board: Board,
     sim: Sim,
-    /// The keyboard instead of `board`, when it is of a family that is not
-    /// driven.
+    /// The keyboard instead of `board`, when it is of such a family.
     kind: Option<Kind>,
     radio: SimRadio,
     /// The keyboard behind the receiver (`rx980` only).
@@ -417,8 +423,8 @@ impl SimBoard {
         let kind = Kind::named(name);
         let Some(board) = Board::named(name).or(kind.as_ref().map(|_| Board::Ak980)) else {
             return Err(format!(
-                "{ENV}={name}: the simulator knows `aa769`, `aa8802`, `aa-mk87`, `aa-sk98`, `aa-unknown`, \
-                 `aa-nameless`, `aa-he80`, `ff13-aks075`, `rx980`, `shinetek-ak820max`, `shinetek-ak820` and \
+                "{ENV}={name}: the simulator knows `aa769`, `aa8802`, `aa-mk87`, `aa-sk98`, `aa-unknown`, `aa-nameless`, \
+                 `aa-he80`, `ff13-aks075`, `rx980`, `shinetek-ak820max`, `shinetek-ak108v2`, `shinetek-ak820`, `shinetek-other` and \
                  `sparklink-ak820v2`"
             ));
         };
@@ -724,10 +730,18 @@ impl SimBoard {
         }
     }
 
-    /// The keyboard of a family that is not driven, if it is one.
+    /// The keyboard of a family nobody here has one of, if it is one.
     #[cfg(test)]
     pub fn kind(&self) -> Option<&Kind> {
         self.kind.as_ref()
+    }
+
+    /// The same simulated keyboard, plugged in again.
+    #[cfg(test)]
+    pub fn again(&self) -> Self {
+        let mut board = Self::new("aa769", "").expect("a board");
+        board.kind = self.kind.clone();
+        board
     }
 
     /// The Shinetek keyboard whose command collection is at `path`.
@@ -965,8 +979,7 @@ mod tests {
     fn keyboards_of_the_new_families_are_recognised_and_not_driven() {
         use kb_devices::Protocol;
         for (name, key, speaks, product) in [
-            ("shinetek-ak820max", "1A2C:A036:usb", Protocol::ShinetekFf02, "AK820MAX"),
-            ("shinetek-ak820", "1A2C:6E81:usb", Protocol::ShinetekFf01, "AK820"),
+            ("shinetek-other", "1A2C:A036:usb", Protocol::ShinetekFf02, "K87 Max"),
             ("sparklink-ak820v2", "1CA6:090E:usb", Protocol::SparkLink, "AJAZZ AK820 V2"),
         ] {
             let board = SimBoard::new(name, "").unwrap();

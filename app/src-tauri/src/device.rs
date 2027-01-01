@@ -3264,6 +3264,8 @@ impl Actor {
         if let (Some(usb), Some(step)) = (&self.usb, step) {
             check.verified &= crate::trial::verified_steps(usb.mode).contains(&step);
             check.verified |= self.tried(usb).free().contains(&step);
+            // Nor one this computer saves with already.
+            check.verified |= self.tried(usb).used().contains(&step);
         }
         Some(check)
     }
@@ -3961,6 +3963,11 @@ impl Actor {
         }
         if usb.is_some_and(|k| self.trials.follow(k)) {
             tracing::info!(record = ?self.usb.as_ref().map(|k| &k.record_id), "answers from before it was on the list kept");
+            if let Err(e) = self.store_trials() {
+                tracing::warn!("{e}");
+            }
+        }
+        if self.bring_used() {
             if let Err(e) = self.store_trials() {
                 tracing::warn!("{e}");
             }
@@ -4731,7 +4738,7 @@ impl Actor {
         // What the keyboard doesn't have stays shut however well known it
         // is: a profile may still hold it (a design key by key, for lights
         // of one colour).
-        if !crate::trial::offered(usb.mode, step) {
+        if !crate::trial::offered(usb.model, usb.mode, step) {
             return true;
         }
         let tried = self.tried(usb);
@@ -4976,7 +4983,7 @@ impl Actor {
                     GuideAction::AfterReplug => s.after_replug().map(light),
                     GuideAction::Compare => s.compare().map(|()| GuideAnswer::done()),
                     GuideAction::PaintBack => s.paint_back().map(|()| GuideAnswer::done()),
-                    GuideAction::MacroPut => s.put_macro().map(|()| GuideAnswer::done()),
+                    GuideAction::MacroPut => s.put_macro(&held).map(|()| GuideAnswer::done()),
                     GuideAction::MacroBack => s.macro_back().map(|()| GuideAnswer::done()),
                     // They run, and were started above.
                     GuideAction::Listen | GuideAction::LiveShow => Ok(GuideAnswer::not_now()),
@@ -5111,6 +5118,9 @@ impl Actor {
     /// looks at the keyboard for what a per-app rule or an agent saves.
     fn count_write(&mut self, well: bool) {
         let Some(step) = self.write_step else { return };
+        if well {
+            self.keep_used(step);
+        }
         if matches!(self.write_by, Some(FeatureId::ProfilesByApp | FeatureId::Agents)) {
             return;
         }
@@ -5119,6 +5129,58 @@ impl Actor {
         } else if self.went_out {
             self.step_failed(step);
         }
+    }
+
+    /// A save of `step` went well, whoever asked for it. Was it open without
+    /// the user's answer, it stays open here ([`Trials::used`]); on the step
+    /// the guide shows, the answer decides.
+    ///
+    /// [`Trials::used`]: crate::trial::Trials::used
+    fn keep_used(&mut self, step: UnlockStep) {
+        let Some(usb) = self.usb.as_ref().filter(|u| !u.model.tested() && !crate::trial::OWN.contains(&step)) else {
+            return;
+        };
+        let key = crate::trial::key(&usb.model.id, self.usb_firmware);
+        if self.trying.as_ref().is_some_and(|(k, s)| *k == key && *s == step) {
+            return;
+        }
+        if self.trials.used(&key, &[step]) {
+            if let Err(e) = self.store_trials() {
+                tracing::warn!("{e}");
+            }
+        }
+    }
+
+    /// The same for what was saved before [`Self::keep_used`] was: the app's
+    /// records of this keyboard's keys and macros say when it last wrote
+    /// them. Only for what owners' results open: on any other keyboard, a save
+    /// was the guide's, and its answer counts. They don't say on which
+    /// firmware, so they count for the first one seen: after an update of the
+    /// keyboard, its keys are asked about like anybody's. Whether anything
+    /// changed.
+    fn bring_used(&mut self) -> bool {
+        let Some(usb) = self.usb.as_ref().filter(|u| !u.model.tested() && self.usb_firmware.is_some()) else {
+            return false;
+        };
+        let first = self.trials.used_since_ms == 0;
+        if first {
+            self.trials.used_since_ms = now_ms();
+        }
+        let since = self.trials.used_since_ms;
+        let before = |at: Option<u64>| at.is_some_and(|ms| ms < since);
+        let keys = self.keymaps.models.get(&usb.record_id);
+        let macros = self.macros.models.get(&usb.record_id);
+        let mut steps = Vec::new();
+        if keys.is_some_and(|k| before(k.base.written_ms) || before(k.fn_layer.written_ms)) {
+            steps.push(UnlockStep::Keymap);
+        }
+        if macros.is_some_and(|m| before(m.written_ms)) {
+            steps.push(UnlockStep::Macros);
+        }
+        let key = crate::trial::key(&usb.model.id, self.usb_firmware);
+        let free = self.tried(usb).free();
+        steps.retain(|&s| free.contains(&s) && !self.trials.elsewhere(&key, &usb.model.id, s));
+        self.trials.used(&key, &steps) || first
     }
 
     /// Something was written, or shown, the way `step` is about.
@@ -5500,6 +5562,9 @@ fn read_battery(_address: u64) -> Option<Battery> {
     let _ = (SystemTime::now(), UNIX_EPOCH);
     None
 }
+
+#[cfg(test)]
+mod guided_tests;
 
 #[cfg(test)]
 mod tests {
@@ -7474,6 +7539,93 @@ mod tests {
             assert!(!trial.proven.contains(&UnlockStep::Effect) && trial.failed.contains(&UnlockStep::Effect));
         }
 
+        /// What owners' results opened and somebody uses stays open for them
+        /// when a later version takes the results back. For saves from before,
+        /// the app's own records tell; not where only the guide can have made
+        /// them: there the answer counts.
+        #[test]
+        fn what_was_saved_before_stays_open_when_its_proof_goes() {
+            use crate::trial::{FailedHow, StepAnswer, NO_PROOFS};
+            let dir = TempDir::new("actor-used-before");
+            let (mut a, _) = actor_on("aa-he80", &dir.0, "", |_| {});
+            let usb = a.usb.as_ref().unwrap();
+            let (record, key) = (usb.record_id.clone(), crate::trial::key(&usb.model.id, a.usb_firmware));
+            let led = usb.model.geometry.as_ref().unwrap().keys.iter().find(|k| k.hid == 4).unwrap().led;
+            // A key saved by 1.4.2, which never heard whether it was right.
+            a.keymaps.models.entry(record).or_default().base.written_ms = Some(5);
+            let state = |a: &Actor| {
+                let t = info(a).trial.unwrap();
+                (t.open, t.used, t.proven)
+            };
+            // No owner saw this keyboard work (`actor_on`): the guide's save.
+            a.enumerate();
+            assert_eq!(state(&a), (vec![], vec![], vec![]), "never confirmed, so not opened");
+
+            NO_PROOFS.set(false);
+            a.enumerate();
+            assert_eq!(Trials::load(&dir.0).keyboards[&key].used, [UnlockStep::Keymap].into());
+            NO_PROOFS.set(true);
+            a.enumerate();
+            let key_step = vec![UnlockStep::Keymap];
+            assert_eq!(state(&a), (key_step.clone(), key_step.clone(), vec![]), "its keys alone");
+            call(&mut a, |reply| Request::ApplyKeymap {
+                layer: Layer::Base,
+                entries: vec![(led, KeyAction::key(0x05))],
+                base: None,
+                check_keys: false,
+                by: FeatureId::Keymap,
+                reply,
+            })
+            .expect("without the guide, and without the question about its firmware");
+
+            // "Skip" in the guide takes nothing away; "Didn't work" does.
+            a.trial_answer(&key, UnlockStep::Keymap, StepAnswer::Skipped).unwrap();
+            a.enumerate();
+            assert_eq!(state(&a).0, key_step);
+            a.trial_answer(&key, UnlockStep::Keymap, StepAnswer::Failed(FailedHow::Wrong)).unwrap();
+            a.enumerate();
+            assert!(state(&a).0.is_empty());
+            drop(a);
+            let (a, _) = actor_on("aa-he80", &dir.0, "", |_| {});
+            assert!(state(&a).0.is_empty(), "after a restart too");
+        }
+
+        /// From now on each save tells, but for those of the guide's step and
+        /// of what the user answered for: there the answer alone counts.
+        #[test]
+        fn what_is_saved_here_stays_open_when_its_proof_goes() {
+            use crate::trial::{StepAnswer, NO_PROOFS};
+            const EFFECT: UnlockStep = UnlockStep::Effect;
+            let dir = TempDir::new("actor-used");
+            let (mut a, _) = actor_on("aa8802", &dir.0, "", |_| {});
+            let key = info(&a).trial.unwrap().key;
+            let open = |a: &Actor| info(a).trial.unwrap().open;
+            let save = |a: &mut Actor, by| call(a, |r| Request::ApplyEffect(settings(), by, r));
+            a.handle(Request::ConfirmFirmware("1.29".into()));
+            a.trial_try(key.clone(), Some(EFFECT)).unwrap();
+            save(&mut a, FeatureId::LightingEffect).unwrap();
+            a.trial_answer(&key, EFFECT, StepAnswer::Worked).unwrap();
+            a.trial_try(key.clone(), None).unwrap();
+            save(&mut a, FeatureId::LightingEffect).unwrap();
+            a.enumerate();
+            assert_eq!(open(&a), [EFFECT]);
+            a.trial_answer(&key, EFFECT, StepAnswer::Skipped).unwrap();
+            a.enumerate();
+            assert!(open(&a).is_empty(), "\"Skip\" closes what only the answer opened");
+
+            // Open because owners saw it work, and saved, whoever asked.
+            NO_PROOFS.set(false);
+            a.enumerate();
+            save(&mut a, FeatureId::ProfilesByApp).unwrap();
+            let kept = Trials::load(&dir.0).keyboards[&key].clone();
+            assert!(kept.used == [EFFECT].into() && kept.unlocked.is_empty());
+            a.enumerate();
+            assert!(info(&a).trial.unwrap().used.is_empty(), "owners' results open it, as long as they stand");
+            drop(a);
+            let (a, _) = actor_on("aa8802", &dir.0, "", |_| {});
+            assert_eq!(open(&a), [EFFECT]);
+        }
+
         #[test]
         fn a_known_model_on_a_new_firmware_has_no_lock() {
             let dir = TempDir::new("actor-trial-b");
@@ -7535,11 +7687,9 @@ mod tests {
         /// details; then questions only, and the answers in the text.
         #[test]
         fn a_keyboard_of_a_known_family_is_asked_only_with_its_details() {
-            for (name, id, tells) in [
-                ("shinetek-ak820max", "1A2C:A036:usb", true),
-                ("sparklink-ak820v2", "1CA6:090E:usb", true),
-                ("shinetek-ak820", "1A2C:6E81:usb", false),
-            ] {
+            for (name, id, tells) in
+                [("shinetek-other", "1A2C:A036:usb", true), ("sparklink-ak820v2", "1CA6:090E:usb", true)]
+            {
                 let dir = TempDir::new("actor-kind");
                 let (mut a, _) = actor_on(name, &dir.0, "", |_| {});
                 let received = |a: &Actor| match &a.ports {
@@ -7576,7 +7726,7 @@ mod tests {
                 assert_eq!((asked.is_ok(), received(&a) > 0), (tells, tells), "{name}: {asked:?}");
                 let text = a.describe_unsupported(id).unwrap();
                 assert_eq!(text.contains("questions only: "), tells, "{text}");
-                assert_eq!(text.contains("firmware 0.37"), name == "shinetek-ak820max", "{text}");
+                assert_eq!(text.contains("firmware 0.37"), name == "shinetek-other", "{text}");
                 assert!(!text.contains("SERIALNUMBER"), "{text}");
                 let sent = received(&a);
                 a.enumerate();

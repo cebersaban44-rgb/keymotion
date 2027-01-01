@@ -84,11 +84,6 @@ pub struct Facts {
     /// asked about: a macro still playing on the keyboard would go on for
     /// good (M5, 2026-12-12). "AA" stops one on every command.
     pub asks_about_held_keys: bool,
-    /// Live lights (music, games, gauges, previews) can show on it. Not where
-    /// no maker's program shows how a stream ends: SparkLink's keyboards keep
-    /// the last colours (K0), and putting their own light back would be a
-    /// write for every one of them.
-    pub live_lights: bool,
     /// How long after a live stream the keyboard must be left alone before
     /// it shows its own effect and takes macros again. "04 xx" goes back only
     /// after a few seconds without any command, and a colour read (`04 F5`)
@@ -100,6 +95,11 @@ pub struct Facts {
     /// pages (M4, 2026-12-12: the save failed with a byte sum of 0 while the
     /// agent light streamed). "AA": not measured, no wait.
     pub rest_after_live: Option<Duration>,
+    /// It shows live frames at all. Else its light is an effect, and music,
+    /// gauges, games and reminders don't show on its keys. SparkLink's would:
+    /// no maker's program shows how a stream ends, they keep the last colours
+    /// (K0), and putting their own light back would be a write each time.
+    pub live_lights: bool,
     /// A light of a few seconds (an alert, a reminder, an agent's signal)
     /// may open a live stream of its own. Not where a stream ends with a
     /// write the keyboard may keep in its memory: there only lights that stay
@@ -163,8 +163,8 @@ const SONIX_FF13: Facts = Facts {
     keys_read_back: false,
     backups: false,
     asks_about_held_keys: true,
-    live_lights: true,
     rest_after_live: Some(Duration::from_secs(6)),
+    live_lights: true,
     brief_lights: true,
     colors_read_back: true,
     colors_by_number: false,
@@ -196,8 +196,8 @@ const AJAZZ_AA: Facts = Facts {
     keys_read_back: true,
     backups: true,
     asks_about_held_keys: false,
-    live_lights: true,
     rest_after_live: None,
+    live_lights: true,
     brief_lights: true,
     colors_read_back: true,
     colors_by_number: false,
@@ -232,8 +232,8 @@ const SHINETEK_FF02: Facts = Facts {
     keys_read_back: false,
     backups: false,
     asks_about_held_keys: true,
-    live_lights: true,
     rest_after_live: None,
+    live_lights: true,
     brief_lights: false,
     colors_read_back: false,
     colors_by_number: true,
@@ -254,6 +254,7 @@ const SHINETEK_FF01: Facts = Facts {
     name: "shinetek-ff01",
     record_suffix: ".st1",
     usb_ids: UsbIds::Only(&[AK820_FF01]),
+    live_lights: false,
     battery_on_cable: false,
     reports_itself: false,
     ..SHINETEK_FF02

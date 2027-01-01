@@ -67,7 +67,8 @@ fn shows_painted(sim: &Sim, colors: &[Rgb]) -> bool {
 /// The keyboard is as its owner had it.
 fn untouched(sim: &Sim) -> bool {
     let s = sim.state();
-    s.light == old_light(s.board) && !s.live && !s.painted && s.keys.iter().all(|(key, code)| key == code)
+    let shows_it = s.light == old_light(s.board) && !s.live && !s.painted;
+    shows_it && s.macros.is_empty() && s.keys.iter().all(|(key, code)| key == code)
 }
 
 #[test]
@@ -760,6 +761,37 @@ fn page_down_goes_back_to_what_the_app_had_it_do() {
     assert!(d.next_due().is_none());
 }
 
+/// The guide's macro types its word on Page Down, and goes again: to the
+/// key's own code, or to the other key the app had it be.
+#[test]
+fn the_guides_macro_goes_onto_page_down_and_off_again() {
+    for make in [Sim::ak820_max, Sim::ak108_v2] {
+        let (sim, dir) = (make(), TempDir::new("st-macro"));
+        let mut d = known(&sim, &dir);
+        assert!(matches!(d.macro_back(), Err(Error::NotNow)), "there is none");
+        d.put_macro(&LayerMap::new()).unwrap();
+        let (times, steps) = sim.state().macros.get(&PAGE_DOWN).cloned().unwrap();
+        let word: String = steps.iter().filter(|s| s.down).map(|s| char::from(b'a' + s.key - 4)).collect();
+        assert_eq!((times, word.as_str(), steps.len()), (1, "keymotion", 18));
+        assert_eq!(d.left(), [UnlockStep::Keymap], "its way back is a key's");
+        d.macro_back().unwrap();
+        d.macro_back().unwrap();
+        assert!(untouched(&sim) && !left_behind(&dir.0, RECORD));
+
+        // The app went down with it on the key.
+        let led = d.led_of(PAGE_DOWN).unwrap();
+        d.put_macro(&LayerMap::from([(led, KeyAction::key(0x4A))])).unwrap();
+        std::mem::forget(d);
+        let mut d = connect(&sim, &dir);
+        d.run_due().unwrap();
+        assert!(sim.state().macros.is_empty());
+        assert_eq!(sim.state().keys.get(&PAGE_DOWN), Some(&0x4A));
+    }
+    let (sim, dir) = (Sim::ak820(), TempDir::new("st-macro-none"));
+    assert!(connect(&sim, &dir).put_macro(&LayerMap::new()).is_err());
+    assert!(sim.state().packets.is_empty());
+}
+
 /// The light is heard from the keyboard itself, without a single packet.
 #[test]
 fn a_light_changed_on_the_keyboard_is_heard() {
@@ -789,7 +821,7 @@ fn a_light_changed_on_the_keyboard_is_heard() {
 /// One of the guide's steps, by name.
 type Step = (&'static str, fn(&mut StDriver) -> Result<()>);
 
-const STEPS: [Step; 7] = [
+const STEPS: [Step; 9] = [
     ("dimmer", |d| d.dimmer().map(|_| ())),
     ("steady", |d| d.steady().map(|_| ())),
     ("back", |d| {
@@ -810,6 +842,11 @@ const STEPS: [Step; 7] = [
     ("key back", |d| {
         d.change_key(&LayerMap::new())?;
         d.key_back()
+    }),
+    ("macro", |d| d.put_macro(&LayerMap::new())),
+    ("macro back", |d| {
+        d.put_macro(&LayerMap::new())?;
+        d.macro_back()
     }),
 ];
 

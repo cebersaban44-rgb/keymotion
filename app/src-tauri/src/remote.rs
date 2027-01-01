@@ -199,8 +199,19 @@ fn matches(p: &Pause, feature: FeatureId, model: &str, firmware: &str, now: jiff
         && p.until.as_deref().is_none_or(|u| parse_time(u).is_some_and(|u| now < u))
 }
 
+#[cfg(test)]
+thread_local! {
+    /// A feature a test pauses on every keyboard: the document itself is
+    /// shared by all tests.
+    pub(crate) static PAUSED: std::cell::Cell<Option<FeatureId>> = const { std::cell::Cell::new(None) };
+}
+
 /// Whether the document pauses `feature`'s writes on this keyboard now.
 pub fn paused(feature: FeatureId, model: &str, firmware: &str) -> bool {
+    #[cfg(test)]
+    if PAUSED.get() == Some(feature) {
+        return true;
+    }
     let now = jiff::Timestamp::now();
     CURRENT
         .read()

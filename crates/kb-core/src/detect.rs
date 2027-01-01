@@ -2156,11 +2156,37 @@ mod tests {
         }))
     }
 
+    /// Shinetek's three with a model file are those keyboards, by their ids
+    /// and the names their owners' gave; whether anything is written to them
+    /// is the family's to say (`Facts::writable`).
+    #[test]
+    fn shineteks_keyboards_are_told_by_ids_and_name() {
+        for ((vid, pid, name, speaks, collections), id) in
+            NEW_KINDS.into_iter().zip(["ajazz-ak820-max", "ajazz-ak820-max", "ajazz-ak108-v2", "ajazz-ak820"])
+        {
+            let found = classify(&on_usb(vid, pid, name, collections), &[], new_layouts);
+            let [k] = &found.keyboards[..] else { panic!("{name}: {:?}", found.unknown) };
+            assert_eq!((k.model.id.as_str(), k.protocol()), (id, speaks));
+            let usage = k.command.as_ref().map(|i| (i.usage_page, i.usage));
+            assert!(usage.is_some_and(|(p, u)| crate::shape::command_usage(p, u) == Some(speaks)), "{name}");
+            assert!(k.display.is_none() && found.unknown.is_empty());
+            assert!(!speaks.facts().writable);
+            // Every key's light is the one the family's own table has.
+            let board = kb_protocol::shinetek::Board::from_usb(vid, pid).unwrap();
+            let keys = &k.model.geometry.as_ref().unwrap().keys;
+            let of = |hid| if hid == kb_protocol::shinetek::FN_KEY { 0xAF } else { hid };
+            let lights: std::collections::BTreeMap<u8, u8> = board.leds().map(|(led, hid)| (led, of(hid))).collect();
+            assert_eq!(keys.iter().map(|k| (k.led, k.hid)).collect::<std::collections::BTreeMap<_, _>>(), lights);
+        }
+    }
+
     /// Known, listed with what it speaks, and not driven: no channel of it is
-    /// among the ones the app opens.
+    /// among the ones the app opens. Shinetek's under a name nobody gave yet,
+    /// SparkLink's all.
     #[test]
     fn the_new_families_are_known_and_not_driven() {
         for (vid, pid, name, speaks, collections) in NEW_KINDS {
+            let name = if speaks == Protocol::SparkLink { name } else { "K87 Max" };
             let found = classify(&on_usb(vid, pid, name, collections), &[], new_layouts);
             assert!(found.keyboards.is_empty(), "{name}");
             let [k] = &found.unknown[..] else { panic!("{name}: {:?}", found.unknown) };

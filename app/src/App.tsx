@@ -32,6 +32,7 @@ import {
 import { watchAttention } from "./lib/attention";
 import { follow } from "./lib/follow";
 import { useGuideFollow } from "./lib/aaGuide";
+import { useKindGuideFollow } from "./lib/kindGuide";
 import { cardsBack } from "./lib/catchCards";
 import { unknownOnCable } from "./lib/connectRules";
 import { isFamily } from "./lib/aaGuideRules";
@@ -438,6 +439,7 @@ export default function App() {
   useUnsupportedFollow();
   useTray();
   useGuideFollow();
+  useKindGuideFollow();
   const guard = useCloseGuard();
   const safetyOpen = useSafetyDialogOpen();
   const updateOpen = useUpdates((s) => dialogShows(s.dialog, s.state?.status));

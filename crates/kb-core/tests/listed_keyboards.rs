@@ -158,14 +158,23 @@ fn the_model_files_keep_their_record_ids() {
     let mut records: Vec<String> = kb_devices::described()
         .iter()
         .flat_map(|m| m.modes.iter().map(move |q| (m, m.protocol_of(q))))
-        .map(|(m, p)| if p == Protocol::AjazzAa { format!("{}.aa", m.id) } else { m.id.clone() })
+        .map(|(m, p)| match p {
+            Protocol::SonixFf13 => m.id.clone(),
+            Protocol::AjazzAa => format!("{}.aa", m.id),
+            Protocol::ShinetekFf02 => format!("{}.st", m.id),
+            Protocol::ShinetekFf01 => format!("{}.st1", m.id),
+            Protocol::SparkLink => format!("{}.spark", m.id),
+        })
         .collect();
     records.sort();
     records.dedup();
     assert_eq!(
         records,
         [
+            "ajazz-ak108-v2.st",
+            "ajazz-ak820-max.st",
             "ajazz-ak820-pro",
+            "ajazz-ak820.st1",
             "ajazz-ak980-pro",
             "ajazz-ak980-pro.aa",
             "ajazz-ak980-v2-pro.aa",
@@ -188,6 +197,8 @@ fn every_keyboard_answers_as_its_family_does() {
             let (suffix, settings, battery) = match family {
                 "sonix-ff13" => ("", true, false),
                 "ajazz-aa" => (".aa", true, true),
+                "shinetek-ff02" => (".st", false, true),
+                "shinetek-ff01" => (".st1", false, false),
                 other => panic!("say here what a keyboard of the {other} family answers"),
             };
             let driven = |c: &Capability| match c {
@@ -202,5 +213,6 @@ fn every_keyboard_answers_as_its_family_does() {
             *seen.entry(family).or_default() += 1;
         }
     }
+    assert_eq!((seen.remove("shinetek-ff02"), seen.remove("shinetek-ff01")), (Some(2), Some(1)));
     assert!(seen.len() == 2 && seen.values().all(|&n| n > 50), "{seen:?}");
 }
