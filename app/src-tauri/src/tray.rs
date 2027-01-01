@@ -407,7 +407,7 @@ pub fn show_main(app: &AppHandle) {
     let _ = window.unminimize();
     let _ = window.show();
     let _ = window.set_focus();
-    let _ = app.emit(EVENT_WINDOW_SHOWN, true);
+    window_shows(app);
     crate::usage::record(|t| t.note_run(RunNote::Window));
 }
 
@@ -423,7 +423,20 @@ pub fn follow_minimized(window: &tauri::Window) {
         return;
     }
     tracing::debug!(minimized, "window minimized or restored");
-    let _ = app.emit(EVENT_WINDOW_SHOWN, !minimized);
+    if minimized {
+        let _ = app.emit(EVENT_WINDOW_SHOWN, false);
+    } else {
+        window_shows(app);
+    }
+}
+
+/// The window is on screen again. Someone looks: a keyboard that took
+/// nothing so far is asked now ([`crate::device::Request::LookedAt`]).
+fn window_shows(app: &AppHandle) {
+    let _ = app.emit(EVENT_WINDOW_SHOWN, true);
+    if let Some(device) = app.try_state::<Arc<DeviceHandle>>() {
+        let _ = device.send(crate::device::Request::LookedAt);
+    }
 }
 
 /// The window's close button (or Alt+F4): hide the window instead, when the
@@ -495,6 +508,8 @@ struct KeyboardLine {
     /// Bluetooth: Windows sees it connected (`KeyboardInfo::ble_connected`);
     /// always true on the other connections.
     connected: bool,
+    /// On the cable, and it takes nothing (`KeyboardInfo::stalled`).
+    stalled: bool,
     battery: Option<u8>,
     /// The keyboard reports its battery on the cable too
     /// (`KeyboardInfo::battery_over_usb`); else a reading there is the last
@@ -688,6 +703,9 @@ fn view_of(t: &TrayTexts, f: &Facts, now_ms: f64, tz: &TimeZone) -> View {
                 format!("{name} · {}", t.conn_bluetooth_off)
             } else {
                 let mut parts = vec![name, connection_word(t, k.connection).to_string()];
+                if k.stalled {
+                    parts.push(t.conn_silent.clone());
+                }
                 if let Some(n) = k.battery.filter(|_| k.connection != Connection::Usb || k.battery_over_usb) {
                     parts.push(fill(t, &t.battery, &[("n", &n.to_string())]));
                 }
@@ -821,6 +839,7 @@ fn keyboard_line(app: &AppHandle) -> Option<KeyboardLine> {
         name,
         connection: k.connection,
         connected: k.connection != Connection::Bluetooth || k.ble_connected,
+        stalled: k.stalled,
         battery: k.battery.as_ref().filter(|b| fresh_battery(b.read_at_ms, unix_ms())).map(|b| b.percent),
         battery_over_usb: k.battery_over_usb,
     })
@@ -1312,6 +1331,7 @@ mod tests {
             name: "AJAZZ AK980 PRO".into(),
             connection,
             connected: true,
+            stalled: false,
             battery,
             battery_over_usb: true,
         }
@@ -1429,6 +1449,7 @@ mod tests {
                 name: "AJAZZ AK980 PRO".into(),
                 connection: Connection::Bluetooth,
                 connected: true,
+                stalled: false,
                 battery: Some(80),
                 battery_over_usb: false,
             }),
@@ -1481,6 +1502,7 @@ mod tests {
             name: "AJAZZ AK980 PRO".into(),
             connection: Connection::Usb,
             connected: true,
+            stalled: false,
             battery: Some(80),
             battery_over_usb: false,
         });
@@ -1495,6 +1517,10 @@ mod tests {
         if let Some(k) = f.keyboard.as_mut() {
             k.battery_over_usb = false;
         }
+        // One that is on the cable and takes nothing.
+        let silent = f.keyboard.clone().map(|k| KeyboardLine { stalled: true, ..k });
+        let v = view_of(&t, &Facts { keyboard: silent, ..f.clone() }, now, &tz);
+        assert_eq!(v.keyboard, "AJAZZ AK980 PRO · USB cable · no answer");
         // The UI's name for the model, in Chinese the name it is sold under.
         let mut zh = t.clone();
         zh.model_names.insert("ajazz-ak980-pro".into(), "黑爵 AK980 V2（带屏版）".into());

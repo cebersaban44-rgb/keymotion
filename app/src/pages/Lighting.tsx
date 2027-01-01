@@ -90,7 +90,7 @@ export function Lighting({ kb }: { kb: KeyboardInfo }) {
   const answering = kb.link === "answering";
   // Without the key layout nothing is drawn, and no live light runs.
   const drawn = !!kb.geometry;
-  const mirror = useMirror(usb && drawn && tab === "effects", kb.facts.redReadBackIsOpen);
+  const mirror = useMirror(usb && drawn && !kb.stalled && tab === "effects", kb.facts.redReadBackIsOpen);
   const perKey = useLighting((s) => s.perKey);
   // The gauges draw the keys while on: the saved lighting does not show.
   const gaugesOn = useGauges((s) => !!s.state?.settings.enabled);

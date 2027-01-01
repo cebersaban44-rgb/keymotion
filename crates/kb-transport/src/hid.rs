@@ -218,13 +218,14 @@ impl HidChannel {
     ///
     /// On Windows hidapi (2.6, C backend) writes with overlapped I/O and
     /// waits at most 1 s, its default, which the crate cannot change. A
-    /// write that times out is reported as an error but stays pending, and
-    /// the next write reuses its OVERLAPPED: after a failed write, drop the
-    /// channel (closing it cancels pending I/O) and open it again.
+    /// write that times out is reported as an error
+    /// ([`TransportError::WriteStalled`]) but stays pending, and the next
+    /// write reuses its OVERLAPPED: after a failed write, drop the channel
+    /// (closing it cancels pending I/O) and open it again.
     pub fn write_output(&self, report: &[u8]) -> Result<usize> {
         check_len(report.len(), self.output_limit)?;
         tracing::trace!(len = report.len(), data = %shown(self.info.usage_page, report), "OUTPUT");
-        Ok(self.device.write(report)?)
+        self.device.write(report).map_err(write_error)
     }
 
     /// Wait up to `timeout_ms` for one input report. A negative timeout
@@ -240,6 +241,31 @@ impl HidChannel {
         tracing::trace!(len = n, data = %shown(self.info.usage_page, &buf), "INPUT");
         Ok(buf)
     }
+}
+
+/// How long hidapi waits for one write (`write_timeout_ms`, its own default).
+const WRITE_WAIT_MS: u32 = 1000;
+
+/// What a failed write means. hidapi gives words only: the step that
+/// failed, Windows' code and Windows' text for it, which is in the
+/// computer's language. The first two are enough: the wait for the write
+/// ended, and it is still pending (`ERROR_IO_PENDING`).
+fn write_error(e: hidapi::HidError) -> TransportError {
+    match &e {
+        hidapi::HidError::HidApiError { message }
+            if message.starts_with("hid_write/WaitForSingleObject: (0x000003E5)") =>
+        {
+            TransportError::WriteStalled(WRITE_WAIT_MS)
+        }
+        _ => e.into(),
+    }
+}
+
+/// What a write gives on a keyboard that takes nothing, in the words of an
+/// owner's log (report 117, 2027-01-01). For the simulated keyboards.
+pub fn stalled_write() -> TransportError {
+    let message = "hid_write/WaitForSingleObject: (0x000003E5) Overlapped I/O operation is in progress.";
+    write_error(hidapi::HidError::HidApiError { message: message.into() })
 }
 
 fn check_len(len: usize, max: usize) -> Result<()> {
@@ -293,6 +319,32 @@ pub fn hex(bytes: &[u8]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Windows' words come in its own language; the step and the code don't.
+    #[test]
+    fn a_write_windows_still_holds_is_a_keyboard_that_takes_nothing() {
+        let of = |message: &str| write_error(hidapi::HidError::HidApiError { message: message.into() });
+        for said in [
+            "hid_write/WaitForSingleObject: (0x000003E5) Overlapped I/O operation is in progress.",
+            "hid_write/WaitForSingleObject: (0x000003E5) Протекает наложенное событие ввода/вывода.",
+            "hid_write/WaitForSingleObject: (0x000003E5) ",
+        ] {
+            let e = of(said);
+            assert!(matches!(e, TransportError::WriteStalled(WRITE_WAIT_MS)), "{e}");
+            assert!(crate::stalled(&e.to_string()) && crate::stalled(&format!("keyboard write failed: {e}")));
+        }
+        assert!(crate::stalled(&stalled_write().to_string()));
+        // The keyboard went, or Windows refused: as before.
+        for said in [
+            "WriteFile: (0x0000048F) The device is not connected.",
+            "hid_write/GetOverlappedResult: (0x0000001F) A device attached to the system is not functioning.",
+            "hid_write/WaitForSingleObject: (0x00000006) The handle is invalid.",
+        ] {
+            let e = of(said);
+            assert!(matches!(e, TransportError::Hid(_)) && !crate::stalled(&e.to_string()), "{e}");
+        }
+        assert!(!crate::stalled(&TransportError::Timeout(1000).to_string()));
+    }
 
     #[test]
     fn report_limits() {
