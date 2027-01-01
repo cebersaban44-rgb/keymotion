@@ -299,6 +299,16 @@ mod tests {
         notice_xml(&Notice { title, body, ..Notice::default() }, None)
     }
 
+    /// Windows drops a notification of an id it does not know, without a
+    /// word: on the owner's computer not one of a build appeared whose id
+    /// was not registered, and the log said they had been shown.
+    #[cfg(windows)]
+    #[test]
+    fn an_id_windows_does_not_know_is_an_error() {
+        let id = format!("dev.keymotion.test-{}", std::process::id());
+        assert!(show(&id, "A test of Keymotion", "").is_err());
+    }
+
     #[test]
     fn notification_text_is_escaped() {
         let xml = toast_xml("Su <iç> & \"dinlen\"", "");

@@ -496,6 +496,26 @@ mod tests {
         assert_eq!(hands.press(0, a), ActionOutcome::Ran);
     }
 
+    /// As in the owner's log of 1 January 2027: Notepad took two and a half
+    /// seconds to open, and meanwhile the key was pressed on, twice each
+    /// time. That is impatience, no stuck key.
+    #[test]
+    fn pressing_on_while_it_opens_is_no_stuck_key() {
+        let (hands, a) = (Fake::new(), site());
+        hands.takes.set(ms(2_600));
+        let start = hands.now();
+        assert_eq!(hands.press(0, &a), ActionOutcome::Ran);
+        for at in [200, 1_400, 1_600] {
+            assert_eq!(hands.press_of(0, &a, start + ms(at)), ActionOutcome::TooSoon);
+        }
+        for at in [2_650, 2_940] {
+            hands.now.set(start + ms(at));
+            assert_eq!(hands.press(0, &a), ActionOutcome::TooSoon);
+        }
+        hands.now.set(start + ms(3_800));
+        assert_eq!(hands.press(0, &a), ActionOutcome::Ran, "once more, now that it is open");
+    }
+
     /// Two keys used one right after the other, day by day: the hours
     /// between count, though the second always comes just after a run.
     #[test]
