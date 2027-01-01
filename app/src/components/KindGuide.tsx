@@ -823,6 +823,8 @@ function Way({ p, way }: { p: KindProgress; way: KindWay }) {
   const unseen = useApp((s) => s.keyboards.some((k) => k.trial?.key === key && !!k.macroUnseen));
   const resumed = apart && pressed === 0 && (unseen || off !== null);
   const unseenFirst = resumed && unseen;
+  // Read and accepted before the macro goes on; then the box is what counts.
+  const warns = apart && !unseenFirst && pressed === 0;
   const escStays = useKindGuide((s) => s.answer?.escStays === true);
   const typed = way === "keymap" || way === "macros";
   const reads = p.manner === "reads";
@@ -862,18 +864,18 @@ function Way({ p, way }: { p: KindProgress; way: KindWay }) {
           {t("kg.paint.warn")}
         </Hint>
       )}
-      {(way === "keymap" || (apart && !unseenFirst)) && unreadOf(p, "keys") && (
+      {(way === "keymap" || warns) && unreadOf(p, "keys") && (
         <Hint warn icon={TriangleAlert} data="lost">
           {t(apart ? "kg.macro.lost" : "kg.key.lost")}
         </Hint>
       )}
-      {apart && !unseenFirst && (
+      {warns && (
         <>
           <Hint warn icon={TriangleAlert} data="macro-risk">
             {t("kg.macro.risk")}
           </Hint>
           <label className="mt-3 flex cursor-pointer items-start gap-2.5 rounded-md border border-line px-3 py-2.5 text-[13px]">
-            <input type="checkbox" className="mt-0.5" checked={!!p.agreed} disabled={pressed > 0} onChange={(e) => updateKind((now) => ({ ...now, agreed: e.target.checked }))} data-kind-agree />
+            <input type="checkbox" className="mt-0.5" checked={!!p.agreed} onChange={(e) => updateKind((now) => ({ ...now, agreed: e.target.checked }))} data-kind-agree />
             <span>{t("kg.macro.accept")}</span>
           </label>
         </>
