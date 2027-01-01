@@ -4869,7 +4869,7 @@ impl Actor {
                     GuideAction::AfterReplug => s.after_replug().map(light),
                     GuideAction::Compare => s.compare().map(|()| GuideAnswer::done()),
                     GuideAction::PaintBack => s.paint_back().map(|()| GuideAnswer::done()),
-                    GuideAction::MacroPut => s.put_macro().map(|()| GuideAnswer::done()),
+                    GuideAction::MacroPut => s.put_macro(&held).map(|()| GuideAnswer::done()),
                     GuideAction::MacroBack => s.macro_back().map(|()| GuideAnswer::done()),
                     // They run, and were started above.
                     GuideAction::Listen | GuideAction::LiveShow => Ok(GuideAnswer::not_now()),
