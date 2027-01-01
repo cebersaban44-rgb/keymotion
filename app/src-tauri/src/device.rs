@@ -3633,6 +3633,11 @@ impl Actor {
             self.device_report = None;
             self.device_read = None;
         }
+        if usb_keyboard.is_none() && self.facts().is_some_and(|f| !f.results_carry) {
+            // Plugged in again it is a new connection: what has to be put
+            // back on it doesn't wait for the old one's pause.
+            self.aa_reopen_after = None;
+        }
         self.usb = usb_keyboard;
         self.usb_firmware = usb.and_then(|k| k.firmware);
         if self.usb.is_none() {

@@ -496,3 +496,182 @@ mod saves {
         assert_eq!((keys(0), keys(2)), (0x14, 0x05));
     }
 }
+
+mod guide {
+    use super::*;
+    use crate::guide::{GuideState, LightChange, Steps, StopReason};
+    use kb_core::spark::snapshot::find_key;
+    use kb_protocol::spark::keymap::Code;
+
+    fn light(sim: &Sim) -> [u8; 6] {
+        sim.state().profile().areas[0].base
+    }
+
+    fn page_down(sim: &Sim) -> u16 {
+        let s = driver(sim, None).snapshot().unwrap().clone();
+        let cell = (0..126).find(|&c| s.factory_code(kb_protocol::spark::System::Windows, 0, c) == Some(Code(0x4E)));
+        sim.state().profile().keys[0][usize::from(cell.unwrap())]
+    }
+
+    fn stopped<T: std::fmt::Debug>(r: Result<T, Error>) -> StopReason {
+        r.unwrap_err().stops().expect("the keyboard's own error")
+    }
+
+    #[test]
+    fn the_whole_guide_leaves_the_keyboard_as_it_was() {
+        let (sim, dir) = (with_macros(), TempDir::new("spark-guide"));
+        let before = sim.state().profiles.clone();
+        let mut d = driver(&sim, Some(&dir.0));
+        let asked = d.ask().unwrap();
+        assert_eq!((asked.state, asked.firmware.as_deref()), (GuideState::Done, Some("1.2.0.1")));
+        assert_eq!((asked.unread, asked.tells_light), (Some(Vec::new()), None));
+        let old = asked.light.unwrap();
+        assert_eq!((old.effect.mode, old.exact, old.change), (67, true, LightChange::Same));
+
+        let (_, drawing) = d.backup().unwrap();
+        assert_eq!((drawing.keys.len(), drawing.knob.is_some()), (95, true));
+        assert_eq!(writes(&sim), 0, "questions only");
+
+        assert_eq!(d.same_light().unwrap(), old);
+        assert_eq!(writes(&sim), 1);
+        let dimmer = d.dimmer().unwrap();
+        assert_eq!((light(&sim), dimmer.change), ([1, 3, 60, 50, 0, 0], LightChange::Dimmer));
+        // The next effect, and everything else as it was before the guide.
+        let other = d.other_light().unwrap();
+        assert_eq!((light(&sim), other.effect.mode, other.change), ([1, 4, 80, 50, 0, 0], 68, LightChange::Same));
+        assert_eq!(d.back().unwrap(), old);
+        d.compare().unwrap();
+
+        // The cable out and in again.
+        drop(d);
+        let mut d = driver(&sim, Some(&dir.0));
+        d.ask().unwrap();
+        assert_eq!(d.after_replug().unwrap(), old);
+
+        d.change_key(&Default::default()).unwrap();
+        assert_eq!(page_down(&sim), 0x48);
+        d.key_back().unwrap();
+        d.put_macro().unwrap();
+        assert_eq!(page_down(&sim), 0xF50F);
+        assert_eq!(sim.state().profile().macros[15].steps.len(), 18, "nine letters, down and up");
+        d.macro_back().unwrap();
+        // Nothing it could answer with a light of its own.
+        assert!(matches!(d.paint_esc(), Err(Error::NotNow)));
+        assert!(matches!(d.show(), Err(Error::Waits(_))));
+        d.end_show().unwrap();
+        d.undo().unwrap();
+        assert_eq!(sim.state().profiles, before);
+        assert!(!left_behind(&dir.0, "ak980-max.spark") && d.next_due().is_none());
+    }
+
+    #[test]
+    fn what_an_interrupted_step_changed_goes_back_on_the_next_connection() {
+        type Step = fn(&mut SparkDriver) -> Result<(), Error>;
+        let steps: [Step; 4] = [
+            |d| d.other_light().map(drop),
+            |d| d.dimmer().map(drop),
+            |d| d.change_key(&Default::default()),
+            |d| d.put_macro(),
+        ];
+        for (i, step) in steps.into_iter().enumerate() {
+            for cut in [false, true] {
+                let (sim, dir) = (with_macros(), TempDir::new("spark-interrupted"));
+                let before = sim.state().profiles.clone();
+                let mut d = driver(&sim, Some(&dir.0));
+                d.ask().unwrap();
+                sim.state().faults.gone_after_write = cut;
+                assert_eq!(step(&mut d).is_err(), cut, "step {i}");
+                drop(d);
+                assert_ne!(sim.state().profiles, before, "step {i}");
+                sim.state().faults = Default::default();
+
+                assert!(left_behind(&dir.0, "ak980-max.spark") && !left_behind(&dir.0, "ak820-v2.spark"));
+                let mut d = driver(&sim, Some(&dir.0));
+                // Its light is the one from before, not the one that shows.
+                assert_eq!(Steps::light(&d).unwrap().effect.mode, 67);
+                assert!(matches!(d.backup(), Err(Error::NotNow)), "its owner's settings first");
+                assert!(d.next_due().is_some_and(|t| t <= Instant::now()));
+                d.run_due().unwrap();
+                assert_eq!(sim.state().profiles, before, "step {i}, cut: {cut}");
+                assert!(d.next_due().is_none() && !left_behind(&dir.0, "ak980-max.spark"));
+            }
+        }
+    }
+
+    #[test]
+    fn what_cannot_go_back_now_is_tried_again_later() {
+        let (sim, dir) = (Sim::ak980_max(), TempDir::new("spark-later"));
+        let mut d = driver(&sim, Some(&dir.0));
+        d.other_light().unwrap();
+        // Its owner switches the profile: the other one's light is theirs.
+        sim.state().switch_profile(1);
+        let (n, other) = (writes(&sim), sim.state().profiles[1].clone());
+        d.run_due().unwrap();
+        assert_eq!((writes(&sim), &sim.state().profiles[1]), (n, &other));
+        assert!(d.next_due().is_some_and(|t| t > Instant::now() + Duration::from_secs(20)));
+        assert_eq!(stopped(d.back()), StopReason::SettingsChanged);
+        sim.state().switch_profile(0);
+        d.back().unwrap();
+        assert_eq!(light(&sim), [1, 3, 80, 50, 0, 0]);
+        assert!(d.next_due().is_none());
+    }
+
+    #[test]
+    fn anything_unexpected_stops_the_guide() {
+        let with = |name: &str, change: &dyn Fn(&mut kb_core::spark::sim::SimState)| {
+            let (sim, dir) = (Sim::ak980_max(), TempDir::new(name));
+            let mut d = driver(&sim, Some(&dir.0));
+            d.ask().unwrap();
+            d.backup().unwrap();
+            change(&mut sim.state());
+            (sim, dir, d)
+        };
+        let (_sim, _dir, mut d) = with("spark-stop-write", &|s| s.faults.ignore_writes = true);
+        assert_eq!(stopped(d.other_light()), StopReason::WriteFailed);
+        let (_sim, _dir, mut d) = with("spark-stop-silent", &|s| s.faults.mute_from = Some(s.requests.len() + 1));
+        assert_eq!(stopped(d.other_light()), StopReason::NoAnswer);
+        let (_sim, _dir, mut d) = with("spark-stop-profile", &|s| {
+            s.faults.switched_silently = Some((s.requests.len() + 40, 1));
+        });
+        assert_eq!(stopped(d.other_light()), StopReason::SettingsChanged);
+        // A key's magnetic settings: for good.
+        let (_sim, dir, mut d) = with("spark-stop-magnetic", &|s| s.faults.touched = Some(30));
+        assert_eq!(stopped(d.other_light()), StopReason::MagneticChanged);
+        assert_eq!(StopReason::MagneticChanged.lock(), crate::guide::GuideLock::ForGood);
+        assert_eq!(stopped(d.ask()), StopReason::MagneticChanged);
+        assert!(d.next_due().is_none(), "nothing more goes out, not even the way back");
+        drop(dir);
+    }
+
+    #[test]
+    fn the_comparison_is_with_the_guides_backup() {
+        let (sim, dir) = (Sim::ak980_max(), TempDir::new("spark-compare"));
+        let mut d = driver(&sim, Some(&dir.0));
+        assert!(matches!(d.compare(), Err(Error::NotNow)), "no backup yet");
+        d.backup().unwrap();
+        d.compare().unwrap();
+        // Changed by nobody anybody heard of, on the same connection.
+        sim.state().profile_mut().magnetic[30][1] ^= 1;
+        assert_eq!(stopped(d.compare()), StopReason::MagneticChanged);
+
+        // On a later one nobody can tell who it was: no lock.
+        let (sim, dir) = (Sim::ak980_max(), TempDir::new("spark-compare-later"));
+        driver(&sim, Some(&dir.0)).backup().unwrap();
+        sim.state().profile_mut().magnetic[30][1] ^= 1;
+        let mut d = driver(&sim, Some(&dir.0));
+        assert_eq!(stopped(d.compare()), StopReason::SettingsChanged);
+        assert_eq!(d.read_only(), None);
+    }
+
+    #[test]
+    fn without_a_page_down_or_a_free_slot_the_step_is_not_now() {
+        let (sim, dir) = (Sim::ak980_max(), TempDir::new("spark-none"));
+        let mut d = driver(&sim, Some(&dir.0));
+        let cell = find_key(d.snapshot().unwrap(), Code(0x4E)).unwrap();
+        sim.state().profile_mut().keys[0][usize::from(cell)] = 0x05;
+        d.connect();
+        assert!(matches!(d.change_key(&Default::default()), Err(Error::NotNow)));
+        assert!(matches!(d.put_macro(), Err(Error::NotNow)));
+        assert_eq!(writes(&sim), 0);
+    }
+}
