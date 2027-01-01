@@ -155,6 +155,7 @@ fn what_the_pages_offer_is_taken() {
                     brightness: 4,
                     speed: 2,
                     direction: u8::from(e.direction),
+                    swatch: None,
                 };
                 d.apply_effect(&settings(&r)).unwrap();
                 let shown = sim.state().light;

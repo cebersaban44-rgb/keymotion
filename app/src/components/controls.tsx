@@ -199,8 +199,20 @@ const COLOR_NAMES: Record<string, MessageKey> = {
 
 /** The colours a keyboard has for its effects, where it takes no others
  *  (lib/effects.ts `swatchesOf`): one colour, a fade between two, or many at
- *  once. */
-export function SwatchRow({ row, chosen, onChange, label }: { row: readonly Swatch[]; chosen: number; onChange: (s: Swatch) => void; label: string }) {
+ *  once. `onColor`: the chosen one becomes another. */
+export function SwatchRow({
+  row,
+  chosen,
+  onChange,
+  onColor,
+  label,
+}: {
+  row: readonly Swatch[];
+  chosen: number;
+  onChange: (s: Swatch) => void;
+  onColor?: (hex: string) => void;
+  label: string;
+}) {
   const t = useT();
   const name = ({ shows }: Swatch, i: number) => {
     if (!shows) return t("light.rainbow");
@@ -243,6 +255,18 @@ export function SwatchRow({ row, chosen, onChange, label }: { row: readonly Swat
           />
         ))}
       </div>
+      {onColor && row[chosen]?.ask.swatch && (
+        <label className="btn-secondary relative self-start" data-swatch-change>
+          {t("light.swatch.change")}
+          <input
+            type="color"
+            value={row[chosen].shows?.[0]}
+            onChange={(e) => onColor(e.target.value)}
+            className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+            aria-label={t("light.swatch.change")}
+          />
+        </label>
+      )}
     </div>
   );
 }

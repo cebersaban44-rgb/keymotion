@@ -715,8 +715,15 @@ mod tests {
 
     #[test]
     fn what_writes_needs_its_step_and_a_way_back() {
-        let light =
-            EffectRequest { mode: 204, color: "#0000ff".into(), rainbow: false, brightness: 3, speed: 3, direction: 0 };
+        let light = EffectRequest {
+            mode: 204,
+            color: "#0000ff".into(),
+            rainbow: false,
+            brightness: 3,
+            speed: 3,
+            direction: 0,
+            swatch: None,
+        };
         use GuideAction::*;
         for a in [Ask, Listen, OldLight { light }, Backup, Compare, AfterReplug] {
             assert_eq!((a.step(), a.needs_light()), (None, false), "{a:?}");

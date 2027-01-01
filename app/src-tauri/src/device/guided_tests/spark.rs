@@ -83,6 +83,7 @@ fn the_guide_goes_through_its_steps_and_the_pages_open() {
     look(&mut a);
     let k = info(&a);
     assert_eq!((k.key_count, k.geometry.unwrap().keys.len(), k.own_effects.unwrap().len()), (82, 82, 21));
+    assert!(k.own_colors.is_some_and(|row| row.change && row.colors.len() == 7));
 
     let restores = |a: &mut Actor| {
         look(a);
@@ -356,7 +357,7 @@ fn a_real_one_is_asked_nothing_yet() {
         // The pages, and a profile, which writes the same ways.
         assert_eq!(save(&mut a, 65).unwrap_err(), no, "{name}");
         for by in [FeatureId::LightingPerKey, FeatureId::Profiles] {
-            let r = call(&mut a, |reply| Request::ApplyEffect(effect(65), by, reply));
+            let r = call(&mut a, |reply| Request::ApplyEffect(effect(65), None, by, reply));
             assert_eq!(r.unwrap_err(), no, "{name}: effect, {by:?}");
             let colors = vec![(0, [0, 200, 0])];
             let r = call(&mut a, |reply| Request::ApplyPerKey { colors, brightness: 5, by, reply });

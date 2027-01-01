@@ -41,7 +41,7 @@ export function effectsOf(kb: Pick<KeyboardInfo, "effects" | "ownEffects">, ever
 /** One square of a keyboard's own row of colours. */
 export interface Swatch {
   /** What choosing it asks for. */
-  ask: Pick<EffectRequest, "color" | "rainbow">;
+  ask: Pick<EffectRequest, "color" | "rainbow" | "swatch">;
   /** One colour, or the two it fades between; `null`: many at once. */
   shows: readonly string[] | null;
 }
@@ -56,13 +56,24 @@ export function swatchesOf(kb: Pick<KeyboardInfo, "ownEffects" | "ownColors">, m
   const shows = kind === "fades" ? row.fades : [...row.colors.map((c) => [c]), null];
   return shows.map((s, i) => {
     const color = row.colors[i];
-    return { shows: s, ask: color ? { color, rainbow: false } : { color: "#ffffff", rainbow: true } };
+    const ask = color ? { color, rainbow: false } : { color: "#ffffff", rainbow: true };
+    // Where the colors can be changed, two can be the same.
+    return { shows: s, ask: row.change ? { ...ask, swatch: color ? i + 1 : undefined } : ask };
   });
 }
 
 /** Which of them `effect` has; -1: a colour that isn't there. */
-export const swatchAt = (row: readonly Swatch[], effect: Pick<EffectRequest, "color" | "rainbow">) =>
-  row.findIndex((s) => s.ask.rainbow === effect.rainbow && (effect.rainbow || s.ask.color === effect.color.toLowerCase()));
+export function swatchAt(row: readonly Swatch[], effect: Swatch["ask"]): number {
+  const color = effect.color.toLowerCase();
+  const named = effect.rainbow || !effect.swatch ? -1 : row.findIndex((s) => s.ask.swatch === effect.swatch);
+  return named >= 0 ? named : row.findIndex((s) => s.ask.rainbow === effect.rainbow && (effect.rainbow || s.ask.color === color));
+}
+
+/** The row with the colour `effect` gives one of them. */
+export function withChange(row: readonly Swatch[], effect: Swatch["ask"]): Swatch[] {
+  const at = swatchAt(row, effect);
+  return row.map((s, i) => (i === at && s.ask.swatch ? { ...s, shows: [effect.color] } : s));
+}
 
 /** Changing to `mode`: a colour it can't have becomes its last one, many at
  *  once. */

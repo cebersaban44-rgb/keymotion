@@ -420,30 +420,64 @@ mod saves {
         let mut d = driver(&sim, Some(&dir.0));
         let own = d.own_effects().unwrap();
         assert_eq!((own.len(), own[0].mode, own[1].mode, own[20].mode), (21, 0, 64, 83));
-        assert!(own[0].colors == OwnColors::None && own[1].colors == OwnColors::Any);
+        assert!(own[0].colors == OwnColors::None && own[1].colors == OwnColors::Row);
         // The simulator's [1, 3, 80, 50, 0, 0]: effect 3, many colours.
         let now = d.effect_now().unwrap();
         assert_eq!((now.mode, now.rainbow, now.brightness, now.speed, now.direction), (67, true, 4, 3, 0));
 
         // A new colour takes the place of the first of its eight.
         let new = EffectSettings { mode: 70, color: [1, 2, 3], rainbow: false, brightness: 5, speed: 2, direction: 1 };
-        d.apply_effect(&new).unwrap();
+        d.apply_effect(&new, None).unwrap();
         let light = || sim.state().profile().areas[0].clone();
         assert_eq!((light().base, &light().palette[4..7]), ([1, 6, 100, 40, 1, 1], &[3, 2, 1][..]));
         assert_eq!(d.effect_now(), Some(new));
         assert!(d.status().read_back.effect.is_some());
         // One it has already is only chosen.
         let before = light().palette;
-        d.apply_effect(&EffectSettings { color: [8, 255 - 48, 48], ..new }).unwrap();
+        d.apply_effect(&EffectSettings { color: [8, 255 - 48, 48], ..new }, None).unwrap();
         assert_eq!((light().base[5], light().palette), (3, before));
         // Off, and the rest stays for the next time.
-        d.apply_effect(&EffectSettings { mode: 0, ..new }).unwrap();
+        d.apply_effect(&EffectSettings { mode: 0, ..new }, None).unwrap();
         assert_eq!(light().base, [0, 6, 100, 40, 1, 3]);
         assert_eq!(d.effect_now().unwrap().mode, 0);
 
         let n = writes(&sim);
         for other in [1, 11, 63, 84, 127, 200] {
-            assert!(refusal(d.apply_effect(&EffectSettings { mode: other, ..new })).contains("no effect"));
+            assert!(refusal(d.apply_effect(&EffectSettings { mode: other, ..new }, None)).contains("no effect"));
+        }
+        assert_eq!(writes(&sim), n);
+    }
+
+    /// "Change this color" is about the square it is pressed for, also where
+    /// another has the same color.
+    #[test]
+    fn a_color_changes_in_its_own_square() {
+        let (sim, dir) = (Sim::ak980_max(), TempDir::new("spark-swatches"));
+        let mut d = driver(&sim, Some(&dir.0));
+        let row = |d: &SparkDriver| d.own_colors().unwrap();
+        let first = row(&d);
+        assert_eq!((first.colors.len(), first.fades.len(), first.change), (7, 0, true));
+        assert_eq!((first.colors[2].as_str(), d.swatch_now()), ("#08cf30", None), "many at once is on");
+
+        let new = EffectSettings { mode: 70, color: [1, 2, 3], rainbow: false, brightness: 5, speed: 2, direction: 1 };
+        let mut wanted = first.colors.clone();
+        for n in [3, 5] {
+            d.apply_effect(&new, Some(n)).unwrap();
+            wanted[usize::from(n) - 1] = "#010203".into();
+            assert_eq!((row(&d).colors, d.swatch_now()), (wanted.clone(), Some(n)));
+        }
+        d.apply_effect(&EffectSettings { color: [9, 9, 9], ..new }, Some(5)).unwrap();
+        wanted[4] = "#090909".into();
+        assert_eq!((row(&d).colors, d.swatch_now()), (wanted.clone(), Some(5)), "the third keeps it");
+        // Chosen without a change, and many at once.
+        d.apply_effect(&new, Some(3)).unwrap();
+        assert_eq!((row(&d).colors, d.swatch_now()), (wanted.clone(), Some(3)));
+        d.apply_effect(&EffectSettings { rainbow: true, ..new }, None).unwrap();
+        assert_eq!((row(&d).colors, d.swatch_now()), (wanted, None));
+
+        let n = writes(&sim);
+        for none in [0, 8] {
+            assert!(refusal(d.apply_effect(&new, Some(none))).contains("no color"));
         }
         assert_eq!(writes(&sim), n);
     }
@@ -583,7 +617,7 @@ mod saves {
         assert_eq!(sim.state().profile().areas[0].base, [1, 3, 80, 50, 0, 0]);
         d.apply_per_key(vec![(W, [5, 5, 5])], 5).unwrap();
         let effect = EffectSettings { mode: 70, color: [0; 3], rainbow: true, brightness: 5, speed: 2, direction: 0 };
-        d.apply_effect(&effect).unwrap();
+        d.apply_effect(&effect, None).unwrap();
         assert!(painted(&sim).iter().all(Option::is_none), "the design would hide the effect");
         assert_eq!(sim.state().profile().areas[0].base[1], 6);
     }
@@ -615,7 +649,7 @@ mod saves {
             assert!(matches!(r, Err(Error::Spark(SparkError::PaintedByOthers(_)))), "{r:?}");
             let effect =
                 EffectSettings { mode: 70, color: [0; 3], rainbow: true, brightness: 5, speed: 2, direction: 0 };
-            d.apply_effect(&effect).unwrap();
+            d.apply_effect(&effect, None).unwrap();
             assert_eq!(sim.state().profile().areas[0].painted, painted, "an effect runs under it");
             assert!(d.status().painted_elsewhere, "and the page says so");
 
@@ -638,7 +672,7 @@ mod saves {
         }
         // An effect runs under them.
         let effect = EffectSettings { mode: 70, color: [0; 3], rainbow: true, brightness: 5, speed: 2, direction: 0 };
-        d.apply_effect(&effect).unwrap();
+        d.apply_effect(&effect, None).unwrap();
         assert_eq!(sim.state().profile().areas[0].painted[usize::from(W)], Some([5, 5, 5]));
         assert_eq!(sim.state().requests.iter().filter(|r| r[..2] == [5, 4]).count(), 0);
         // Another profile has other keys painted.
@@ -793,7 +827,7 @@ mod saves {
         let mut d = driver(&sim, Some(&dir.0));
         change_key(&sim, 0x05);
         let effect = EffectSettings { mode: 70, color: [0; 3], rainbow: true, brightness: 5, speed: 2, direction: 0 };
-        d.apply_effect(&effect).unwrap();
+        d.apply_effect(&effect, None).unwrap();
         assert_eq!(reasons(&dir), [Reason::FirstConnect, Reason::Changed]);
     }
 

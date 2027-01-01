@@ -130,7 +130,7 @@ fn effect(mode: u8) -> EffectSettings {
 }
 
 fn save(a: &mut Actor, mode: u8) -> Result<(), String> {
-    call(a, |reply| Request::ApplyEffect(effect(mode), FeatureId::LightingEffect, reply))
+    call(a, |reply| Request::ApplyEffect(effect(mode), None, FeatureId::LightingEffect, reply))
 }
 
 fn lit(layer: LightLayer) -> Request {
@@ -687,7 +687,7 @@ fn pages_are_refused(a: &mut Actor, at: &str) {
         let colors = vec![(15, [0, 200, 0])];
         let r = call(a, |reply| Request::ApplyPerKey { colors, brightness: 5, by, reply });
         assert!(r.is_err(), "{at}: colours, {by:?}");
-        let r = call(a, |reply| Request::ApplyEffect(effect(201), by, reply));
+        let r = call(a, |reply| Request::ApplyEffect(effect(201), None, by, reply));
         assert!(r.is_err(), "{at}: effect, {by:?}");
         let entries = vec![(15, KeyAction::key(0x48))];
         let r = call(a, |reply| Request::ApplyKeymap {

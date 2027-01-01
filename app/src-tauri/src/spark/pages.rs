@@ -15,7 +15,7 @@
 
 use super::*;
 use crate::aa::{macro_elsewhere, AaContents, LayerContents, MacroContents, ERR_KEYS_CHANGED, ERR_MACROS_CHANGED};
-use crate::dto::{OwnColors, OwnEffect};
+use crate::dto::{hex, ColorRow, OwnColors, OwnEffect};
 use kb_core::keymap::LayerMap;
 use kb_core::spark::snapshot::{self, MacroRecord};
 use kb_core::spark::{Left, Light, NewMacro, Over};
@@ -154,8 +154,21 @@ impl SparkDriver {
         let keys = self.snapshot()?.area(0)?;
         let off = OwnEffect { mode: OFF, name: None, speed: false, direction: false, colors: OwnColors::None };
         let own =
-            |n| OwnEffect { mode: EFFECTS_FROM + n, name: None, speed: true, direction: true, colors: OwnColors::Any };
+            |n| OwnEffect { mode: EFFECTS_FROM + n, name: None, speed: true, direction: true, colors: OwnColors::Row };
         Some(std::iter::once(off).chain((0..keys.effects.min(EFFECTS)).map(own)).collect())
+    }
+
+    /// The colours they are chosen from. The first of the eight is no effect's.
+    pub fn own_colors(&self) -> Option<ColorRow> {
+        let palette = self.snapshot()?.area(0)?.palette()?;
+        let colors = palette.0[1..].iter().map(|s| hex(s.rgb)).collect();
+        Some(ColorRow { colors, fades: Vec::new(), change: true })
+    }
+
+    /// Which of them the effect of the keys has; `None`: many at once.
+    pub fn swatch_now(&self) -> Option<u8> {
+        let held = self.snapshot()?.area(0)?.effect()?.base().colour;
+        (1..SWATCHES as u8).contains(&held).then_some(held)
     }
 
     /// The effect of the keys as the app's pages have one.
@@ -234,9 +247,10 @@ impl SparkDriver {
     }
 
     /// Store an effect for the keys. "Off" turns them off and keeps the rest.
-    /// A colour that is none of the keyboard's eight takes the place of the
-    /// one that is chosen now, as on AJAZZ's page.
-    pub fn apply_effect(&mut self, s: &EffectSettings) -> Result<(), Error> {
+    /// Its colour becomes the one with the number `swatch`. Without a number,
+    /// one that is none of the keyboard's takes the place of the one that is
+    /// chosen now, as on AJAZZ's page.
+    pub fn apply_effect(&mut self, s: &EffectSettings, swatch: Option<u8>) -> Result<(), Error> {
         self.fresh(None, |_| None, "")?;
         let (Some(keys), double_lamps) =
             (self.snapshot().and_then(|s| s.area(0)), self.snapshot().is_some_and(|s| s.double_lamps))
@@ -247,10 +261,13 @@ impl SparkDriver {
         if s.mode != OFF && !own.contains(&s.mode) {
             return Err(refused(format!("this keyboard has no effect {}", s.mode)));
         }
+        if let Some(n) = swatch.filter(|n| !(1..SWATCHES as u8).contains(n)) {
+            return Err(refused(format!("this keyboard has no color {n}")));
+        }
         let s = *s;
         let light = move |kb: &mut Spark, backup: &SparkSnapshot| {
             let now = kb.light(0)?;
-            kb.set_light(backup, 0, &wanted(&now, &s, double_lamps)?).map(drop)
+            kb.set_light(backup, 0, &wanted(&now, &s, swatch, double_lamps)?).map(drop)
         };
         // A design of Keymotion's would hide the effect. Keys painted in
         // another program keep their colours.
@@ -667,13 +684,14 @@ fn chosen(held: Base) -> Base {
 }
 
 /// The light `s` asks for, from the one that is there.
-fn wanted(now: &Light, s: &EffectSettings, double_lamps: bool) -> kb_core::spark::Result<Light> {
+fn wanted(now: &Light, s: &EffectSettings, swatch: Option<u8>, double_lamps: bool) -> kb_core::spark::Result<Light> {
     let held = now.effect.base();
     if s.mode == OFF {
         // The rest stays as the keyboard has it.
         return Ok(Light { effect: Effect::chosen(Base { on: 0, ..chosen(held) })?, palette: now.palette });
     }
-    let (colour, palette) = if s.rainbow { (0, now.palette) } else { color(&now.palette, held.colour, s.color)? };
+    let (colour, palette) =
+        if s.rainbow { (0, now.palette) } else { color(&now.palette, held.colour, swatch, s.color)? };
     let both = if double_lamps { 3 } else { 1 };
     let on = if (1..=both).contains(&held.on) { held.on } else { both };
     let effect = Effect::chosen(Base {
@@ -687,12 +705,12 @@ fn wanted(now: &Light, s: &EffectSettings, double_lamps: bool) -> kb_core::spark
     Ok(Light { effect, palette })
 }
 
-/// The number of the colour `rgb`, and the eight colours with it.
-fn color(palette: &Palette, chosen: u8, rgb: Rgb) -> kb_core::spark::Result<(u8, Palette)> {
+/// The number of the colour `rgb`, `swatch` if there is one, and the eight
+/// colours with it.
+fn color(palette: &Palette, chosen: u8, swatch: Option<u8>, rgb: Rgb) -> kb_core::spark::Result<(u8, Palette)> {
     let numbers = 1..SWATCHES as u8;
-    if let Some(n) = numbers.clone().find(|&n| palette.0[usize::from(n)].rgb == rgb) {
-        return Ok((n, *palette));
-    }
-    let n = if numbers.contains(&chosen) { chosen } else { 1 };
-    Ok((n, palette.with(n, rgb)?))
+    let is_it = |n: u8| palette.0[usize::from(n)].rgb == rgb;
+    let chosen = if numbers.contains(&chosen) { chosen } else { 1 };
+    let n = swatch.or_else(|| numbers.clone().find(|&n| is_it(n))).unwrap_or(chosen);
+    Ok((n, if is_it(n) { *palette } else { palette.with(n, rgb)? }))
 }
