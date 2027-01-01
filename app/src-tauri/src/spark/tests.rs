@@ -876,7 +876,7 @@ mod guide {
             |d| d.other_light().map(drop),
             |d| d.dimmer().map(drop),
             |d| d.change_key(&Default::default()),
-            |d| d.put_macro(),
+            |d| d.put_macro(&Default::default()),
         ];
         for (i, step) in steps.into_iter().enumerate() {
             for cut in [false, true] {
@@ -993,7 +993,7 @@ mod guide {
         sim.state().profile_mut().keys[0][usize::from(cell)] = 0x05;
         d.connect();
         assert!(matches!(d.change_key(&Default::default()), Err(Error::NotNow)));
-        assert!(matches!(d.put_macro(), Err(Error::NotNow)));
+        assert!(matches!(d.put_macro(&Default::default()), Err(Error::NotNow)));
         assert_eq!(writes(&sim), 0);
     }
 }
