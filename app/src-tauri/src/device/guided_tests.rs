@@ -43,6 +43,18 @@ fn look(a: &mut Actor) {
         if a.driver_due().is_some_and(|due| Instant::now() >= due) {
             a.run_driver_due();
         }
+        if a.hear_due().is_some_and(|due| Instant::now() >= due) {
+            a.hear();
+        }
+    }
+}
+
+/// A minute in which nobody does anything.
+fn idle(a: &mut Actor, sim: &Sim) {
+    for _ in 0..12 {
+        sim.wait(Duration::from_secs(5));
+        std::thread::sleep(HEAR_EVERY);
+        look(a);
     }
 }
 
@@ -749,6 +761,65 @@ fn a_light_chosen_while_the_old_one_waits() {
         assert_eq!(sim.state().light, if tells { theirs } else { Light::FACTORY }, "{name}");
         assert!(sim.state().keys.is_empty() && a.driver_due().is_none(), "{name}");
     }
+}
+
+/// A light the app sent a while ago, the guide's blue or one saved since, is a
+/// choice like any other when its owner picks it on the keyboard: it is no
+/// echo any more, though nothing else was asked of the keyboard meanwhile.
+#[test]
+fn a_light_sent_before_can_be_chosen_later() {
+    let dir = TempDir::new("guided-long-ago");
+    let (mut a, sim) = guided("shinetek-ak820max", &dir);
+    step(&mut a, GuideAction::LightSteady);
+    let blue = sim.state().light;
+    step(&mut a, GuideAction::LightBack);
+    stop(&mut a);
+    worked(&mut a, &[UnlockStep::Effect, UnlockStep::Live]);
+    save(&mut a, 203).unwrap();
+    let saved = sim.state().light;
+    save(&mut a, 204).unwrap();
+    look(&mut a);
+    for theirs in [blue, saved] {
+        let sent = sim.state().packets.len();
+        idle(&mut a, &sim);
+        assert_eq!(sim.state().packets.len(), sent, "hearing sends nothing");
+        sim.state().press_light_keys(theirs);
+        // Nothing is heard until the music starts: its first frame waits for
+        // that.
+        a.handle(lit(LightLayer::Music));
+        for _ in 0..3 {
+            a.send_live();
+        }
+        assert!(sim.state().live);
+        a.handle(Request::SetLayer(LightLayer::Music, None));
+        a.end_live();
+        assert!(!sim.state().live);
+        assert_eq!(sim.state().light, theirs);
+    }
+}
+
+/// The guide waits for a light to be picked on the keyboard, and the app hears
+/// it in between two of the guide's questions: the guide is told all the same.
+#[test]
+fn a_light_heard_in_between_is_told_to_the_guide() {
+    let dir = TempDir::new("guided-in-between");
+    let (mut a, sim) = guided("shinetek-ak820max", &dir);
+    let theirs = Light { effect: 9, ..Light::FACTORY };
+    sim.state().press_light_keys(theirs);
+    std::thread::sleep(HEAR_EVERY);
+    look(&mut a);
+    let key = a.trial_key().unwrap();
+    let listen = |a: &mut Actor| {
+        let (tx, rx) = mpsc::channel();
+        a.handle(Request::GuideStep { key: key.clone(), action: GuideAction::Listen, reply: tx });
+        a.run_guide();
+        a.guide.hurry();
+        a.run_guide();
+        rx.try_recv().expect("answered").unwrap()
+    };
+    let light = listen(&mut a).light.expect("told");
+    assert_eq!(light.effect.mode, 209);
+    assert!(listen(&mut a).light.is_none(), "once");
 }
 
 /// A pause holds back only what was changed that way.
