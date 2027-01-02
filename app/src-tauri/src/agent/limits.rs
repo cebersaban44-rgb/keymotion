@@ -1,6 +1,7 @@
 //! How often agents may write the keyboard's memory: profile lighting (at
 //! most [`PROFILE_WRITES`] in any 24 hours) and screen cards (the user's
-//! number in any hour); and how many reminders they may set ([`REMINDERS`]).
+//! number in any hour); how many reminders they may set ([`REMINDERS`]), and
+//! how many proposals for the keys they may make ([`PROPOSALS`]).
 //!
 //! An agent's name is whatever its `--source` says, so it cannot be
 //! trusted: the limits are for **all agents together**; the counts per
@@ -20,6 +21,11 @@ pub const DAY_MS: u64 = 24 * HOUR_MS;
 pub const PROFILE_WRITES: usize = 10;
 /// Reminders set by all agents together, in any 24 hours.
 pub const REMINDERS: usize = 10;
+/// Proposals for the keys by all agents together, in any hour: each comes
+/// with a notification, also one sent in place of another.
+pub const PROPOSALS: usize = 6;
+/// And in any 24 hours.
+pub const PROPOSALS_A_DAY: usize = 10;
 /// The file the times are kept in.
 pub const FILE: &str = "agent-limits.json";
 
@@ -57,11 +63,16 @@ impl Window {
     /// Room for one more (`limit` in `span`), or the ms until there is.
     pub fn room(&mut self, limit: usize, now: u64, span: u64) -> Result<(), u64> {
         self.prune(now, span);
-        if self.entries.len() < limit.max(1) {
+        self.room_within(limit, now, span)
+    }
+
+    /// [`Self::room`] in a part of the span the writes are kept for.
+    pub fn room_within(&self, limit: usize, now: u64, span: u64) -> Result<(), u64> {
+        let at = self.entries.iter().map(|e| e.at.min(now)).filter(|at| now - at < span);
+        if at.clone().count() < limit.max(1) {
             return Ok(());
         }
-        let oldest = self.entries.iter().map(|e| e.at).min().unwrap_or(now);
-        Err((oldest + span).saturating_sub(now).max(1))
+        Err((at.min().unwrap_or(now) + span).saturating_sub(now).max(1))
     }
 
     /// Take a slot for `agent`'s write `id` (after [`Self::room`]).
@@ -97,6 +108,26 @@ pub struct Limits {
     pub profile_writes: Window,
     pub cards: Window,
     pub reminders: Window,
+    pub proposals: Window,
+    /// When the user last did not want a proposal for the keys (Unix ms).
+    pub keys_declined_at: Option<u64>,
+}
+
+impl Limits {
+    /// Times ahead of the clock (it was wrong, and is right again) count from
+    /// now: whether any was. To be kept, or each start of the app would count
+    /// them from its own now.
+    pub fn settle(&mut self, now: u64) -> bool {
+        let Self { profile_writes, cards, reminders, proposals, keys_declined_at } = self;
+        let mut ahead = false;
+        let windows = [profile_writes, cards, reminders, proposals];
+        let times = windows.into_iter().flat_map(|w| &mut w.entries).map(|e| &mut e.at).chain(keys_declined_at);
+        for at in times.filter(|at| **at > now) {
+            *at = now;
+            ahead = true;
+        }
+        ahead
+    }
 }
 
 #[cfg(test)]
@@ -119,6 +150,37 @@ mod tests {
         // A day after the first: one free.
         assert!(w.room(PROFILE_WRITES, T + DAY_MS, DAY_MS).is_ok());
         assert_eq!(w.count(T + DAY_MS, DAY_MS), 9);
+    }
+
+    #[test]
+    fn a_shorter_span_counts_within_the_longer_one() {
+        let mut w = Window::default();
+        for i in 0..PROPOSALS as u64 {
+            w.take("a", &format!("k{i}"), T + i);
+        }
+        assert!(w.room(PROPOSALS_A_DAY, T + 10, DAY_MS).is_ok());
+        assert_eq!(w.room_within(PROPOSALS, T + 10, HOUR_MS), Err(HOUR_MS - 10));
+        let later = T + HOUR_MS + 10;
+        assert!(w.room_within(PROPOSALS, later, HOUR_MS).is_ok());
+        for i in 0..(PROPOSALS_A_DAY - PROPOSALS) as u64 {
+            w.take("b", &format!("l{i}"), later);
+        }
+        assert!(w.room_within(PROPOSALS, later, HOUR_MS).is_ok());
+        assert_eq!(w.room(PROPOSALS_A_DAY, later, DAY_MS), Err(DAY_MS - HOUR_MS - 10), "until the first is a day old");
+    }
+
+    /// A clock that was a year ahead when they were counted.
+    #[test]
+    fn times_ahead_of_the_clock_count_from_now_and_stay_there() {
+        let year = T + 365 * DAY_MS;
+        let mut l = Limits { keys_declined_at: Some(year), ..Limits::default() };
+        l.reminders.take("a", "r1", year);
+        l.cards.take("a", "c1", T - 5);
+        assert!(l.settle(T) && !l.settle(T), "once");
+        assert_eq!((l.keys_declined_at, l.reminders.entries[0].at, l.cards.entries[0].at), (Some(T), T, T - 5));
+        // Read again a day later, as after a restart: it is over.
+        let mut read: Limits = serde_json::from_value(serde_json::to_value(&l).unwrap()).unwrap();
+        assert!(!read.settle(T + DAY_MS) && read.reminders.room(1, T + DAY_MS, DAY_MS).is_ok());
     }
 
     #[test]

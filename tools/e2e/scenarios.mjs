@@ -5,6 +5,9 @@
 // night. Texts are checked through data attributes, not words, so the
 // runner's Windows language doesn't matter.
 
+import { rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { KIND_GUIDE, KIND_GUIDE_APP, KIND_GUIDE_CARE } from "./kind-guide.mjs";
 
 const KEYBOARDS = `(await window.__TAURI_INTERNALS__.invoke("keyboards"))`;
@@ -1074,6 +1077,95 @@ export const SCENARIOS = [
       h.check(!/Dağıtıma|Look at the tests|doctor/.test(h.log()), "none of their titles is in the log");
       const log = await h.cli("log");
       h.check(!/tests|Dağıtıma/.test(JSON.stringify(log)), "nor in what agents can read back");
+    },
+  },
+  {
+    // An agent proposes keys and macros: refused while its switch is off,
+    // nothing written before the user opens it and saves, and after a "no"
+    // none for an hour. A file as Windows PowerShell writes one is read.
+    name: "agent-proposal",
+    sim: "aa769",
+    short: true,
+    async run(h) {
+      const kb = await h.until(`${KEYBOARDS}.find((k) => k.modelId === "ajazz-ak980-pro") ?? null`, "the simulated AK980 PRO", 40000);
+      // The question the app asks before the first write to this firmware.
+      await h.invoke("confirm_firmware", { firmware: kb.firmware });
+      const led = (id) => kb.geometry.keys.find((k) => k.id === id).led;
+      const { settings } = await h.invoke("agents_state");
+      await h.invoke("agents_save", { settings: { ...settings, enabled: true } });
+      const mute = ["keymap", "propose", "--key", "f9", "--does", "mute"];
+      for (const args of [["keymap", "list"], mute]) {
+        const r = await h.cli(...args);
+        h.check(r.code === 77 && r.error.code === "permission_off", `its switch is off: ${args[1]}`);
+      }
+      const click = tapper(h);
+      const tap = async (selector) => {
+        await h.until(`!!document.querySelector(${JSON.stringify(`${selector}:not([disabled])`)})`, `${selector} to be there`);
+        await click(selector);
+      };
+      await tap('[data-nav="agents"]');
+      await tap('[data-row="may-propose-keys"] [role="switch"]');
+      await h.until(`document.querySelector('[data-row="may-propose-keys"] [role="switch"]').getAttribute("aria-checked") === "true"`, "the switch on");
+
+      const before = await h.cli("keymap", "list");
+      h.check(before.ok && Array.isArray(before.data.keys), `what the keys do now${before.ok ? "" : ` (${before.error?.message})`}`);
+      const bad = await h.cli("keymap", "propose", "--key", "fn", "--does", "mute");
+      h.check(!bad.ok && /Fn itself/.test(bad.error.message), "the page's rules answer: not Fn");
+      const file = join(tmpdir(), `keymotion-e2e-keys-${process.pid}.json`);
+      const list = [
+        { key: "f9", macro: "ctrl+k, ctrl+c", name: "Yorum satırı" },
+        { key: "f10", does: "mute" },
+      ];
+      writeFileSync(file, Buffer.from(`\ufeff${JSON.stringify(list)}`, "utf16le"));
+      const asked = await h.cli("--source", "codex:91be", "keymap", "propose", file);
+      rmSync(file, { force: true });
+      h.check(asked.ok && asked.data.state === "waiting_for_user" && asked.data.changes === 2, "a proposal waits for the user");
+      const id = asked.data.request;
+      const second = await h.cli(...mute);
+      h.check(second.code === 75 && second.error.code === "not_now", "one at a time");
+
+      const onKeyboard = async () => {
+        const { base } = await h.invoke("keymap_state", { recordId: kb.recordId });
+        const { slots } = await h.invoke("macros_state", { recordId: kb.recordId });
+        const of = (key) => base.assignments.find((a) => a.led === led(key))?.action ?? null;
+        return { f9: of("f9")?.kind ?? null, f10: of("f10")?.usage ?? null, macros: slots.filter(Boolean).map((m) => m.steps.filter((s) => s.kind === "key-down").map((s) => s.code)) };
+      };
+      await h.until(`!!document.querySelector("[data-proposal-dot]")`, "a dot on Key mapping");
+      await tap('[data-nav="keymap"]');
+      await h.until(`document.querySelector("[data-proposal-keys]")?.dataset.proposalKeys === "2"`, "both keys in the strip");
+      h.check((await h.page(`return document.querySelector("[data-proposal]").innerText;`)).includes("Codex"), "it says whose they are");
+      const empty = { f9: null, f10: null, macros: [] };
+      h.check(JSON.stringify(await onKeyboard()) === JSON.stringify(empty), "nothing is written");
+      await tap("[data-proposal-open]");
+      await h.until(`!!document.querySelector('[data-infobar="proposal-opened"]')`, "opened");
+      h.check(JSON.stringify(await onKeyboard()) === JSON.stringify(empty), "opened, and still nothing is written");
+      h.check((await h.cli("keymap", "request", id)).data.state === "opened", "the agent hears that it is open");
+      await h.until(`!document.querySelector('[data-infobar="action"] [data-action-save]').disabled`, "it can be saved");
+      await tap('[data-infobar="action"] [data-action-save]');
+      const end = Date.now() + 20000;
+      let state = "";
+      while (state !== "saved" && Date.now() < end) {
+        await h.sleep(500);
+        state = (await h.cli("keymap", "request", id)).data.state;
+      }
+      h.check(state === "saved", `saved by the user: ${state}`);
+      const now = await onKeyboard();
+      h.check(JSON.stringify(now) === JSON.stringify({ f9: "macro", f10: 0xe2, macros: [[0xe0, 0x0e, 0xe0, 0x06]] }), `the keyboard has it: ${JSON.stringify(now)}`);
+      const named = (await h.cli("keymap", "list")).data.keys;
+      h.check(named.some((k) => k.key === "f9" && k.does === "macro" && k.name === "Yorum satırı" && k.presses === 4), `the agent sees the macro's name and how many keys it presses: ${JSON.stringify(named)}`);
+
+      const more = await h.cli("keymap", "propose", "--key", "f11", "--does", "stop");
+      await h.until(`!!document.querySelector("[data-proposal-decline]")`, "another one");
+      await tap("[data-proposal-decline]");
+      await h.until(`!!document.querySelector('[data-infobar="proposal-gone"]')`, "gone");
+      h.check((await h.cli("keymap", "request", more.data.request)).data.state === "declined", "the agent hears the no");
+      const again = await h.cli("keymap", "propose", "--key", "f11", "--does", "stop");
+      h.check(again.code === 75 && again.error.retry_after_ms > 3500000, "and none for an hour");
+      await tap("[data-proposal-again]");
+      await h.until(`!document.querySelector("[data-proposal-again]")`, "the hour ended by the user");
+      const allowed = await h.cli("keymap", "propose", "--key", "f11", "--does", "stop");
+      h.check(allowed.ok && allowed.data.state === "waiting_for_user", "allowed again, one can come at once");
+      h.check(!h.log().includes("Yorum"), "the macro's name is not in the log");
     },
   },
   {

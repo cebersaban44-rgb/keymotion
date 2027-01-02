@@ -523,7 +523,7 @@ pub fn clicked(app: &AppHandle, link: &Link) {
             }
             kind.map(Kind::name)
         }
-        Link::Open | Link::Background | Link::NewsOff { .. } => None,
+        Link::Open | Link::Background | Link::Keymap | Link::NewsOff { .. } => None,
     };
     if let Some(about) = about {
         crate::usage::record(|t| t.note_notice(NoticeNote::Clicked(about)));

@@ -32,21 +32,21 @@ Your own lights (ideas, not rules)
   keymotion-cli light --keys f1-f12 --color green --effect wave --times 1
       "tests passed": one green wave across the F row
   keymotion-cli light --keys all --color amber --effect pulse --for 30m --id ask
-  keymotion-cli spell "DONE" --color green
-      a word on its keys, letter after letter (--speed 1-5, --times N)
+  keymotion-cli spell "DONE" --color green   a word on its keys (--speed 1-5)
   keymotion-cli scene s.json --repeat 2 --save qw
       your own timeline; s.json: [{"keys":"q","color":"red","for":"400ms"},
       {"keys":"w","color":"blue","effect":"pulse"}]. Later: pattern play qw
-  keymotion-cli progress 40 --label build
-      a bar on a row of keys, 0 to 100; send it again as work goes on
+  keymotion-cli progress 40 --label build   a bar, 0 to 100; send it again
   keymotion-cli clear --id ask      that light off; plain clear: all of yours
 
 When the user allowed it (77 otherwise: tell the user, do not retry)
   keymotion-cli remind add "Check the deploy" --in 20m
       a reminder that comes when you are done and gone; calendar: when their
       meetings are. Before the first: keymotion-cli guide reminders
-  keymotion-cli focus start --for 50m
-      a 50-minute focus block on the user's timer; pause, skip, stop, status
+  keymotion-cli keymap propose --key kp-plus --does mute
+      what keys do, and macros: the user looks at it and saves it, not you.
+      Before the first: keymotion-cli guide keymap
+  keymotion-cli focus start --for 50m   a focus block; pause, skip, stop, status
   keymotion-cli profile show "Night Owl" --for 30s
       a profile's lights for a while; profile list; apply NAME --write-flash
   keymotion-cli card "Deployed\n4 min" --title CI --write-flash
@@ -112,11 +112,63 @@ Quotes: in PowerShell put the title in single quotes ('It''s done'); in Bash in
 double ones. Any language is fine.
 "#;
 
+/// `keymotion-cli guide keymap`.
+pub const KEYMAP: &str = r#"What the keys do, and macros, through Keymotion. You propose; the user looks at
+every key there and saves it, or does not want it. Nothing changes before that.
+It has a permission of its own, off until the user turns it on in Keymotion >
+Tools > AI agents. Exit code 77 means it is off: tell the user and go on without
+it. Do not retry, and do not look for another way round it.
+
+Look first
+  keymotion-cli keys --json          the ids of this keyboard's keys
+  keymotion-cli keymap list --json   keys that do something else already
+
+Propose
+  keymotion-cli keymap propose --key kp-plus --does mute
+  keymotion-cli keymap propose --key f9 --macro "ctrl+k, ctrl+c" --name "Note"
+  keymotion-cli keymap propose keys.json
+      up to 24 keys at once. keys.json:
+      [{"key":"kp-plus","does":"mute"},
+       {"key":"f9","layer":"fn","does":"ctrl+shift+m"},
+       {"key":"kp1","macro":"ctrl+k, ctrl+c","name":"Comment line"}]
+  does    a key or a shortcut (f13, ctrl+shift+m, win), nothing, default, or
+          play-pause next previous stop volume-up volume-down mute media-player
+          mail calculator my-computer browser-home browser-back browser-forward
+          browser-stop browser-refresh browser-favorites browser-search
+          mouse-left mouse-right mouse-middle mouse-back mouse-forward
+          wheel-up wheel-down
+          With ctrl, alt or win a letter is the key of that shortcut; alone or
+          with shift it is what the key types on the user's layout, and a
+          character no single key types there is refused.
+  layer   "fn" for what the key does together with Fn
+  macro   up to 20 presses, one after another; its name has at most 24
+          characters, in the user's language. Up to 4 macros at once.
+          One with Enter, something after Win, or Space after Tab is shown with
+          a warning that it may start a program: say what it is for.
+Not for you: a program, a file, a web page or a saved text on a key. The user
+can choose those on Key mapping themselves. The list says of such a key only
+opens-program, opens-website, types-text and the like.
+Take keys they can spare: a letter, a digit, Enter, Ctrl, Shift, Win or Alt that
+does something else is missing at the Windows sign-in too.
+
+Then
+  "waiting_for_user": tell the user what you proposed, and that it waits for an
+  hour in Keymotion, on Key mapping. Go on with something else, or end your
+  turn. Do not poll, and do not say that it is done: only they can save it.
+  keymotion-cli keymap request k1    when they ask, or say that they saved it:
+      waiting_for_user, opened (not saved yet), saved, partly_saved, declined,
+      outdated (the keys changed meanwhile), expired, withdrawn, gone
+  keymotion-cli keymap withdraw k1   you changed your mind, and it still waits
+One proposal at a time, 6 an hour and 10 in 24 hours, from all agents together.
+After a no there is none for an hour. Exit code 75 then: do not ask again.
+"#;
+
 /// The page for `topic`, or the guide itself.
 pub fn text(topic: Option<Topic>) -> &'static str {
     match topic {
         None => GUIDE,
         Some(Topic::Reminders) => REMINDERS,
+        Some(Topic::Keymap) => KEYMAP,
     }
 }
 
@@ -132,7 +184,7 @@ mod tests {
 
     #[test]
     fn the_guide_stays_short() {
-        for text in [GUIDE, REMINDERS] {
+        for text in [GUIDE, REMINDERS, KEYMAP] {
             let lines = text.lines().count();
             assert!(lines <= 60, "the guide has {lines} lines; keep it at 60 or fewer");
             for line in text.lines() {
@@ -158,8 +210,25 @@ mod tests {
     }
 
     #[test]
+    fn the_keymap_page_says_the_real_limits_and_proposes_nothing_wrong() {
+        use kb_agent::protocol::{
+            KeymapArgs, KeymapAsk, MAX_KEY_CHANGES, MAX_KEY_MACROS, MAX_MACRO_NAME_CHARS, MAX_MACRO_PRESSES,
+        };
+        let flat = KEYMAP.split_whitespace().collect::<Vec<_>>().join(" ");
+        assert!(flat.contains(&format!("up to {MAX_KEY_CHANGES} keys at once")));
+        assert!(flat.contains(&format!("up to {MAX_MACRO_PRESSES} presses")));
+        assert!(flat.contains(&format!("at most {MAX_MACRO_NAME_CHARS} characters")));
+        assert!(flat.contains(&format!("Up to {MAX_KEY_MACROS} macros")));
+        assert!(flat.contains("Do not poll") && flat.contains("do not say that it is done"));
+        let json = &KEYMAP[KEYMAP.find("[{").unwrap()..KEYMAP.find("}]").unwrap() + 2];
+        let changes = crate::cli::changes_from_json(serde_json::from_str(json).unwrap()).unwrap();
+        let ask = KeymapArgs { action: "propose".into(), changes, id: None }.validate();
+        assert!(matches!(ask, Ok(KeymapAsk::Propose(c)) if c.len() == 3));
+    }
+
+    #[test]
     fn every_example_is_a_command_this_build_takes() {
-        let lines = GUIDE.lines().chain(REMINDERS.lines());
+        let lines = GUIDE.lines().chain(REMINDERS.lines()).chain(KEYMAP.lines());
         let examples: Vec<&str> = lines.filter_map(|l| l.trim_start().strip_prefix("keymotion-cli ")).collect();
         assert!(examples.len() >= 15, "{examples:?}");
         for example in examples {
@@ -168,8 +237,10 @@ mod tests {
             let words = shell_words(command);
             let args = std::iter::once("keymotion-cli".to_string()).chain(words);
             match parse(args, &Env::default()) {
-                // A scene's file is the agent's: the JSON is checked below.
-                Parsed::Run(inv) if command.starts_with("scene ") => assert_eq!(inv.command.name(), "scene"),
+                // The file is the agent's: its JSON is checked by itself.
+                Parsed::Run(inv) if command.contains(".json") => {
+                    assert!(["scene", "keymap"].contains(&inv.command.name()));
+                }
                 Parsed::Run(inv) => {
                     if let Err(e) = inv.command.plan() {
                         panic!("{command}: {e:?}");

@@ -12,7 +12,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use kb_agent::protocol::Remind;
+use kb_agent::protocol::{KeymapAsk, Remind};
 use kb_agent::transport::serve;
 use kb_agent::{AgentError, Channel, Command, ErrorCode, ServerInfo};
 use kb_winsys::pipe::{Incoming, PipeServer};
@@ -139,6 +139,14 @@ fn fake_app(pipe: &str) -> (PipeServer, Arc<Fake>) {
                 }
                 Remind::List => json!({"reminders": [], "most": 5, "on": true}),
                 Remind::Cancel { id } => json!({"id": id, "cancelled": true}),
+            }),
+            Command::Keymap(a) => Ok(match a.validate()? {
+                KeymapAsk::List => json!({"model": "ajazz-ak980-pro", "keys": []}),
+                KeymapAsk::Propose(changes) => json!({
+                    "request": "k1", "state": "waiting_for_user", "model": "ajazz-ak980-pro", "changes": changes.len(),
+                    "unchanged": [], "needs_cable": false, "expires_in_ms": 3_600_000,
+                }),
+                KeymapAsk::Request { id } | KeymapAsk::Withdraw { id } => json!({"request": id, "state": "declined"}),
             }),
             Command::Calendar(_) => Ok(json!({
                 "now": "2027-01-02T14:05+01:00", "until": "2027-01-03T14:05+01:00",
@@ -369,6 +377,81 @@ fn reminders_and_meetings_reach_the_app() {
         assert_eq!(run(&pipe, args).code, code, "{args:?}");
     }
     assert_eq!(fake.seen.lock().unwrap().len(), before, "refused before anything is sent");
+}
+
+#[test]
+fn a_proposal_reaches_the_app_from_the_line_and_from_a_file() {
+    let pipe = unique_pipe();
+    let (_server, fake) = fake_app(&pipe);
+    fake.access.store(true, Ordering::SeqCst);
+    let r = run(&pipe, &["--source", "codex", "keymap", "propose", "--key", "kp-plus", "--does", "mute"]);
+    assert_eq!(r.code, 0, "{r:?}");
+    assert!(r.stdout.starts_with("Proposal k1: 1 key for the user to look at and save"), "{r:?}");
+    assert_eq!(
+        fake.last(),
+        (
+            "codex".into(),
+            "keymap".into(),
+            json!({"action": "propose", "changes": [{"key": "kp-plus", "does": "mute"}]})
+        )
+    );
+    assert_eq!(run(&pipe, &["keymap", "request", "k1"]).stdout, "Proposal k1: declined.\n");
+    assert_eq!(run(&pipe, &["keymap", "list"]).stdout, "Every key does what is printed on it.\n");
+    let file = std::env::temp_dir().join(format!("km-cli-keys-{}.json", std::process::id()));
+    let json = r#"{"changes": [{"key": "f9", "layer": "fn", "macro": "ctrl+k, ctrl+c", "name": "Açıklama 注释"}]}"#;
+    let wide: Vec<u8> = [0xFF, 0xFE].into_iter().chain(json.encode_utf16().flat_map(u16::to_le_bytes)).collect();
+    for bytes in [json.as_bytes().to_vec(), wide] {
+        std::fs::write(&file, bytes).unwrap();
+        let r = run(&pipe, &["keymap", "propose", file.to_str().unwrap(), "--json"]);
+        assert_eq!(r.code, 0, "{r:?}");
+        assert_eq!(fake.last().2["changes"][0]["name"], json!("Açıklama 注释"));
+    }
+    let before = fake.seen.lock().unwrap().len();
+    for (bytes, says) in [
+        // "ışık" in Windows' Turkish code page.
+        (&b"[{\"key\":\"f9\",\"does\":\"\xFD\xFE\xFDk\"}]"[..], "Set-Content -Encoding utf8"),
+        (b"[{\"key\":\"f9\",\"do\":\"mute\"}]", "unknown field"),
+        (b"f9 = mute", "not JSON"),
+    ] {
+        std::fs::write(&file, bytes).unwrap();
+        let r = run(&pipe, &["keymap", "propose", file.to_str().unwrap()]);
+        assert!(r.code == 65 && r.stderr.contains(says), "{says}: {r:?}");
+    }
+    let _ = std::fs::remove_file(&file);
+    for (args, code) in [
+        (&["keymap"][..], 64),
+        (&["keymap", "propose"], 64),
+        (&["keymap", "propose", "x.json", "--key", "f9"], 64),
+        (&["keymap", "propose", "--does", "mute"], 64),
+        (&["keymap", "propose", "--key", "f9", "--does", "mute", "--name", "x"], 64),
+        (&["keymap", "propose", "--key", "f9"], 65),
+        (&["keymap", "request", "../x"], 65),
+    ] {
+        assert_eq!(run(&pipe, args).code, code, "{args:?}");
+    }
+    assert_eq!(fake.seen.lock().unwrap().len(), before, "refused before anything is sent");
+}
+
+/// What Windows PowerShell writes with `>` and `Out-File`, as Codex would.
+#[test]
+fn a_file_windows_powershell_wrote_is_read() {
+    let pipe = unique_pipe();
+    let (_server, fake) = fake_app(&pipe);
+    fake.access.store(true, Ordering::SeqCst);
+    let file = std::env::temp_dir().join(format!("km-cli-ps-{}.json", std::process::id()));
+    for write in ["> '{f}'", "| Out-File '{f}'", "| Set-Content -Encoding utf8 '{f}'"] {
+        let json = r#"'[{"key":"f9","macro":"ctrl+k, ctrl+c","name":"Dağıtım 部署"}]'"#;
+        let line = format!("{json} {}", write.replace("{f}", file.to_str().unwrap()));
+        let Ok(out) = Process::new("powershell").args(["-NoProfile", "-NonInteractive", "-Command", &line]).output()
+        else {
+            return;
+        };
+        assert!(out.status.success(), "{line}: {}", String::from_utf8_lossy(&out.stderr));
+        let r = run(&pipe, &["keymap", "propose", file.to_str().unwrap()]);
+        assert_eq!(r.code, 0, "{line}: {r:?}");
+        assert_eq!(fake.last().2["changes"][0]["name"], json!("Dağıtım 部署"), "{line}");
+    }
+    let _ = std::fs::remove_file(&file);
 }
 
 /// Codex runs commands through PowerShell, Claude Code through Git Bash: a
@@ -623,6 +706,7 @@ fn access_off_answers_77_to_all_but_status() {
         &["clear", "--json"],
         &["remind", "list", "--json"],
         &["calendar", "--json"],
+        &["keymap", "list", "--json"],
         &["keys", "--json"],
         &["log", "--json"],
         &["settings", "get", "--json"],

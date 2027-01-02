@@ -22,13 +22,14 @@ const LOOKS: [&str; 6] =
 const LOOK_FIELDS: [&str; 5] = ["color", "effect", "speed", "duration", "until_answered"];
 
 /// Only the user changes these, in Keymotion.
-pub const USER_ONLY: [&str; 10] = [
+pub const USER_ONLY: [&str; 11] = [
     "enabled",
     "permissions.screen",
     "permissions.focus",
     "permissions.profiles",
     "permissions.reminders",
     "permissions.calendar",
+    "permissions.keys",
     "agents_may_edit",
     "hide_in_game",
     "screen.per_hour",
@@ -39,13 +40,14 @@ pub const USER_ONLY: [&str; 10] = [
 pub const AGENT_LONG_TASK_MIN_S: u32 = 10 * 60;
 
 /// Access and the permissions: first in `settings_get`'s list.
-const PERMISSIONS: [&str; 6] = [
+const PERMISSIONS: [&str; 7] = [
     "enabled",
     "permissions.screen",
     "permissions.focus",
     "permissions.profiles",
     "permissions.reminders",
     "permissions.calendar",
+    "permissions.keys",
 ];
 
 /// The other keys, in the order `settings_get` lists them.
@@ -179,6 +181,7 @@ pub fn get(s: &AgentSettings, key: &str) -> Option<Value> {
         "permissions.profiles" => json!(s.profiles),
         "permissions.reminders" => json!(s.reminders),
         "permissions.calendar" => json!(s.calendar),
+        "permissions.keys" => json!(s.keys),
         "agents_may_edit" => json!(s.agents_may_edit),
         "hide_in_game" => json!(s.hide_in_game),
         "screen.per_hour" => json!(s.screen_per_hour),
@@ -309,6 +312,7 @@ pub fn set(s: &mut AgentSettings, key: &str, value: &Value) -> Result<(), AgentE
         "permissions.profiles" => s.profiles = flag(key, value)?,
         "permissions.reminders" => s.reminders = flag(key, value)?,
         "permissions.calendar" => s.calendar = flag(key, value)?,
+        "permissions.keys" => s.keys = flag(key, value)?,
         "agents_may_edit" => s.agents_may_edit = flag(key, value)?,
         "hide_in_game" => s.hide_in_game = flag(key, value)?,
         "screen.per_hour" => {

@@ -34,7 +34,8 @@
 //! start an install; `keymotion://background` (keymotion-cli starting the
 //! app for an agent) opens nothing; `keymotion://inbox` and
 //! `keymotion://inbox/<id>` (new messages' notifications) open the window on
-//! the inbox, on that message if the inbox holds it; `…/<id>/quiet/<tag>`
+//! the inbox, on that message if the inbox holds it; `keymotion://keymap`
+//! (an agent's proposal for the keys) on Key mapping; `…/<id>/quiet/<tag>`
 //! ("Turn off these notifications" on an announcement's notification) ends
 //! those notifications, if the one with that tag told that message; any
 //! other address only opens the window. Anyone can open these addresses, so
@@ -71,6 +72,7 @@ pub const EVENT_UPDATE_OPEN: &str = "update-open";
 pub const SCHEME: &str = "keymotion";
 pub(crate) const ADDRESS_OPEN: &str = "keymotion://open";
 pub(crate) const ADDRESS_UPDATE: &str = "keymotion://update";
+pub(crate) const ADDRESS_KEYMAP: &str = "keymotion://keymap";
 
 /// GitHub's own address for the latest release's manifest (also in
 /// tauri.conf.json), the fall-back when Keymotion's Worker can't be reached.
@@ -354,6 +356,9 @@ pub enum Link {
     /// about new messages), on one message (`keymotion://inbox/<id>`) if
     /// there is one by that id.
     Inbox { id: Option<String> },
+    /// Open the window on Key mapping (`keymotion://keymap`, the notification
+    /// of an agent's proposal).
+    Keymap,
     /// No more notifications about announcements ("Turn off these
     /// notifications" on the one with `tag`, which told announcement `id`).
     /// No window opens.
@@ -368,6 +373,7 @@ impl Link {
         match self {
             Link::Open | Link::Background => None,
             Link::Update | Link::Install { .. } => Some(ADDRESS_UPDATE.to_string()),
+            Link::Keymap => Some(ADDRESS_KEYMAP.to_string()),
             Link::Inbox { id } => Some(crate::messages::address(id.as_deref())),
             Link::NewsOff { id, tag } => Some(crate::messages::quiet_address(id, tag)),
         }
@@ -397,6 +403,7 @@ fn parse_link(arg: &str) -> Option<Link> {
         "update" => Link::Update,
         "background" => Link::Background,
         "inbox" => Link::Inbox { id: None },
+        "keymap" => Link::Keymap,
         "update/install" => {
             Link::Install { token: query.split('&').find_map(|p| p.strip_prefix("t=")).unwrap_or_default().to_string() }
         }
@@ -1556,6 +1563,8 @@ mod tests {
         assert_eq!(link(&["keymotion://update/install"]), Some(Link::Install { token: String::new() }));
         assert_eq!(link(&["keymotion://open"]), Some(Link::Open));
         assert_eq!(link(&["C:\\x\\keymotion.exe", "keymotion://inbox"]), Some(Link::Inbox { id: None }));
+        assert_eq!(link(&["x.exe", ADDRESS_KEYMAP]), Some(Link::Keymap));
+        assert_eq!(Link::Keymap.address().as_deref(), Some(ADDRESS_KEYMAP), "another copy opens it there too");
         assert_eq!(link(&["KEYMOTION://Inbox/"]), Some(Link::Inbox { id: None }));
         assert_eq!(link(&["C:\\x\\keymotion.exe", "keymotion://background"]), Some(Link::Background));
         assert_eq!(link(&["KEYMOTION://Background/"]), Some(Link::Background));

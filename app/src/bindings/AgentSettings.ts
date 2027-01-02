@@ -42,6 +42,10 @@ reminders: boolean,
  */
 calendar: boolean, 
 /**
+ * Agents may see what the keys do, and propose changes the user saves.
+ */
+keys: boolean, 
+/**
  * Agents may change the looks and the behaviour below.
  */
 agentsMayEdit: boolean, 

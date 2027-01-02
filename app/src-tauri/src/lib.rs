@@ -78,14 +78,15 @@ use calendar::CalendarHandle;
 use device::{DeviceHandle, Expected, LiveFrame, MirrorExpect, Request, ScreenWriteStep};
 use diagnostics::{AppFolder, LastExport};
 use dto::{
-    AgentApp, AgentAppPlan, AgentConnectOutcome, AgentConnectPlan, AgentConnections, AgentDisconnectOutcome, AgentLook,
-    AgentSettings, AgentsState, AutoProfileSettings, AutoProfileState, BackgroundSettings, CalendarSettings,
-    CalendarState, Calibration, CalibrationInfo, ClockStatus, CrashNote, EffectInfo, EffectRequest, FlashWrite,
-    GamesSettings, GamesState, GaugesSettings, GaugesState, IssueKind, KeyAssignment, KeyboardInfo, KeyboardSettings,
-    KeyboardSettingsState, KeymapCatalog, KeymapLayer, KeymapState, LedColor, LivePlan, LiveState, MacroInfo,
-    MacrosState, MirrorHint, MusicSettings, MusicState, OwnChoice, PomodoroSettings, PomodoroState, Reminder,
-    ReminderSettings, ReminderState, ScreenItem, ScreenItemKind, ScreenState, SettingsReset, SongStop, ThemePreference,
-    TrayTexts, UiEnvironment, UnsupportedKeyboard, UpdateMode, UpdateState, WindowsPage,
+    AgentApp, AgentAppPlan, AgentConnectOutcome, AgentConnectPlan, AgentConnections, AgentDisconnectOutcome,
+    AgentKeysAnswer, AgentLook, AgentProposalNow, AgentProposalOutcome, AgentSettings, AgentsState,
+    AutoProfileSettings, AutoProfileState, BackgroundSettings, CalendarSettings, CalendarState, Calibration,
+    CalibrationInfo, ClockStatus, CrashNote, EffectInfo, EffectRequest, FlashWrite, GamesSettings, GamesState,
+    GaugesSettings, GaugesState, IssueKind, KeyAssignment, KeyboardInfo, KeyboardSettings, KeyboardSettingsState,
+    KeymapCatalog, KeymapLayer, KeymapState, LedColor, LivePlan, LiveState, MacroInfo, MacrosState, MirrorHint,
+    MusicSettings, MusicState, OwnChoice, PomodoroSettings, PomodoroState, Reminder, ReminderSettings, ReminderState,
+    ScreenItem, ScreenItemKind, ScreenState, SettingsReset, SongStop, ThemePreference, TrayTexts, UiEnvironment,
+    UnsupportedKeyboard, UpdateMode, UpdateState, WindowsPage,
 };
 use games::GamesHandle;
 use gauges::GaugesHandle;
@@ -611,6 +612,36 @@ fn agents_card_failed(agents: Agents<'_>, id: String, error: String) {
 fn agents_card_drawer_ready(agents: Agents<'_>, ready: Option<bool>) {
     tracing::debug!(?ready, "ipc: agents_card_drawer_ready");
     agents.card_drawer(ready.unwrap_or(true));
+}
+
+/// The page's answer to an agent's question about the keys (`agent-keys`
+/// event).
+#[tauri::command]
+fn agents_keys_answer(agents: Agents<'_>, id: u32, answer: AgentKeysAnswer) {
+    tracing::debug!(id, "ipc: agents_keys_answer");
+    agents.keys_answered(id, answer);
+}
+
+/// The proposal for the keys that waits for the user, or why none does any
+/// more.
+#[tauri::command]
+fn agents_proposal(agents: Agents<'_>) -> AgentProposalNow {
+    agents.proposal()
+}
+
+/// What became of proposal `id`: opened among the unsaved changes, saved, or
+/// not wanted.
+#[tauri::command]
+fn agents_proposal_outcome(agents: Agents<'_>, id: String, outcome: AgentProposalOutcome) {
+    tracing::debug!(%id, ?outcome, "ipc: agents_proposal_outcome");
+    agents.proposal_outcome(&id, outcome);
+}
+
+/// "Allow again": agents may propose before the hour after a "no" is over.
+#[tauri::command]
+fn agents_proposals_again(agents: Agents<'_>) {
+    tracing::debug!("ipc: agents_proposals_again");
+    agents.proposals_again();
 }
 
 /// The page that drew agents' cards is gone (a reload, its window closed).
@@ -2886,6 +2917,10 @@ fn open_app_link(app: &AppHandle, link: updates::Link) {
         updates::Link::Open => tray::show_main(app),
         updates::Link::Update => updates.open_dialog(),
         updates::Link::Install { token } => updates.install_from_notice(&token),
+        updates::Link::Keymap => {
+            tray::show_main(app);
+            let _ = app.emit(messages::EVENT_OPEN_PAGE, "keymap");
+        }
         updates::Link::Background | updates::Link::Inbox { .. } | updates::Link::NewsOff { .. } => {}
     }
 }
@@ -3339,6 +3374,10 @@ pub fn run() {
             agents_card_drawn,
             agents_card_failed,
             agents_card_drawer_ready,
+            agents_keys_answer,
+            agents_proposal,
+            agents_proposal_outcome,
+            agents_proposals_again,
             pomodoro_state,
             pomodoro_control,
             pomodoro_configure,

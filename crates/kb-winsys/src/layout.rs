@@ -11,6 +11,14 @@ pub fn usage_of(vk: u16) -> Option<u8> {
     usage_of_scan_code(sys::scan_code(vk)?)
 }
 
+/// The key that types `c` on the layout in use in the window in front, as a
+/// HID keyboard usage, and whether Shift is held for it. `None`: no key does by
+/// itself (another alphabet, AltGr, an accent that waits for the next letter).
+pub fn typing(c: char) -> Option<(u8, bool)> {
+    let (code, shift) = sys::typing(c)?;
+    Some((usage_of_scan_code(code)?, shift))
+}
+
 /// The printing keys of the main block, by the scan code Windows uses (set
 /// 1): the only ones a layout moves around.
 fn usage_of_scan_code(code: u16) -> Option<u8> {
@@ -27,14 +35,49 @@ fn usage_of_scan_code(code: u16) -> Option<u8> {
 
 #[cfg(windows)]
 mod sys {
-    use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyboardLayout, MapVirtualKeyExW, HKL, MAPVK_VK_TO_VSC_EX};
+    use windows::Win32::UI::Input::KeyboardAndMouse::{
+        GetKeyboardLayout, MapVirtualKeyExW, ToUnicodeEx, HKL, MAPVK_VK_TO_VSC_EX, MAPVK_VSC_TO_VK_EX, VK_SHIFT,
+    };
     use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
 
-    pub fn scan_code(vk: u16) -> Option<u16> {
+    fn in_front() -> HKL {
         // SAFETY: plain queries. No window in front gives thread 0, which
         // asks about the calling thread.
-        let layout = unsafe { GetKeyboardLayout(GetWindowThreadProcessId(GetForegroundWindow(), None)) };
-        scan_code_on(vk, layout)
+        unsafe { GetKeyboardLayout(GetWindowThreadProcessId(GetForegroundWindow(), None)) }
+    }
+
+    pub fn scan_code(vk: u16) -> Option<u16> {
+        scan_code_on(vk, in_front())
+    }
+
+    pub fn typing(c: char) -> Option<(u16, bool)> {
+        typing_on(c, in_front())
+    }
+
+    /// Each key is asked what it types. `VkKeyScanExW` answers with any way to
+    /// a character: for the i of a Turkish Q layout that is AltGr + ı.
+    pub fn typing_on(c: char, layout: HKL) -> Option<(u16, bool)> {
+        let keys = || (0..0x60).filter(|code| super::usage_of_scan_code(*code).is_some());
+        let found = |shift| keys().find(|code| types(*code, shift, layout) == Some(c)).map(|code| (code, shift));
+        found(false).or_else(|| found(true))
+    }
+
+    /// What the key types by itself; `None` for an accent that waits for the
+    /// next letter.
+    fn types(code: u16, shift: bool, layout: HKL) -> Option<char> {
+        /// The keyboard's state stays as it is (ToUnicodeEx, since Windows 10
+        /// 1607).
+        const ONLY_ASK: u32 = 1 << 2;
+        let mut held = [0u8; 256];
+        held[usize::from(VK_SHIFT.0)] = if shift { 0x80 } else { 0 };
+        let mut typed = [0u16; 8];
+        // SAFETY: plain queries of a layout Windows has loaded, into a buffer
+        // of its own length.
+        let count = unsafe {
+            let vk = MapVirtualKeyExW(u32::from(code), MAPVK_VSC_TO_VK_EX, Some(layout));
+            ToUnicodeEx(vk, u32::from(code), &held, &mut typed, ONLY_ASK, Some(layout))
+        };
+        (count == 1).then(|| char::from_u32(u32::from(typed[0]))).flatten()
     }
 
     pub fn scan_code_on(vk: u16, layout: HKL) -> Option<u16> {
@@ -47,6 +90,10 @@ mod sys {
 #[cfg(not(windows))]
 mod sys {
     pub fn scan_code(_vk: u16) -> Option<u16> {
+        None
+    }
+
+    pub fn typing(_c: char) -> Option<(u16, bool)> {
         None
     }
 }
@@ -82,18 +129,22 @@ mod tests {
         // SAFETY: a buffer of its own length.
         let n = unsafe { GetKeyboardLayoutList(Some(&mut own)) };
         let own = &own[..(n.max(0) as usize).min(own.len())];
-        // The position of a key on one of the layouts Windows ships with.
-        let on = |id: &str, vk: u16| {
+        /// What `ask` says of one of the layouts Windows ships with.
+        fn asked<T>(id: &str, own: &[HKL], ask: impl Fn(HKL) -> T) -> T {
             // SAFETY: a layout by its id; taken off again unless the user
             // of this computer has it.
             unsafe {
                 let layout = LoadKeyboardLayoutW(&HSTRING::from(id), KLF_NOTELLSHELL).unwrap();
-                let usage = sys::scan_code_on(vk, layout).and_then(usage_of_scan_code);
+                let answer = ask(layout);
                 if !own.contains(&layout) {
                     let _ = UnloadKeyboardLayout(layout);
                 }
-                usage
+                answer
             }
+        }
+        let on = |id: &str, vk: u16| asked(id, own, |l| sys::scan_code_on(vk, l).and_then(usage_of_scan_code));
+        let types = |id: &str, c: char| {
+            asked(id, own, |l| sys::typing_on(c, l).and_then(|(code, shift)| Some((usage_of_scan_code(code)?, shift))))
         };
         const PERIOD: u16 = 0xBE;
         let letter_d = u16::from(b'D');
@@ -102,5 +153,19 @@ mod tests {
         assert_eq!(on("00000419", PERIOD), Some(0x37), "Russian: the key that types ю");
         assert_eq!(on("0000041F", letter_d), Some(0x07));
         assert_ne!(on("0001041F", letter_d), Some(0x07), "Turkish F has its letters elsewhere");
+
+        // By what they type: Turkish Q has both an i and an ı, and its capital
+        // I belongs to the second.
+        assert_eq!(types("0000041F", 'i'), Some((0x34, false)), "not AltGr + ı, which types it too");
+        assert_eq!(types("0000041F", 'ı'), Some((0x0C, false)));
+        assert_eq!(types("0000041F", 'I'), Some((0x0C, true)));
+        assert_eq!(types("0000041F", 'ş'), Some((0x33, false)));
+        assert_eq!(types("0000041F", '/'), Some((0x24, true)), "Shift + 7");
+        assert_eq!(types("0000041F", '@'), None, "AltGr + Q");
+        assert_eq!(types("00000407", 'z'), Some((0x1C, false)), "German");
+        assert_eq!(types("00000407", '^'), None, "waits for a letter");
+        assert_eq!(types("00000419", 'g'), None, "Russian has no Latin letters");
+        assert_eq!(types("00000419", 'п'), Some((0x0A, false)));
+        assert_eq!(types("00000409", '/'), Some((0x38, false)));
     }
 }

@@ -19,8 +19,8 @@
 //! * Codex only, a rule (`rules/keymotion.rules`) that lets the agent's own
 //!   keymotion-cli calls run outside Codex's sandbox, which cannot reach
 //!   Keymotion's per-user pipe: lights and status, and the focus timer,
-//!   profiles, screen cards, reminders and meeting times (each still behind
-//!   the user's own permission in Keymotion). Not `connect`, `disconnect` or
+//!   profiles, screen cards, reminders, meeting times and proposals for the
+//!   keys (each still behind the user's own permission in Keymotion). Not `connect`, `disconnect` or
 //!   `hook`.
 //! * One skill, the same text for both ([`skill_text`]): "keymotion-cli is
 //!   here; run `keymotion-cli guide` first". Keymotion rewrites its own copy
@@ -42,11 +42,11 @@ use crate::event::Agent;
 use crate::json::Json;
 
 /// The skill's version: [`refresh`] rewrites an older copy.
-pub const SKILL_VERSION: u32 = 5;
+pub const SKILL_VERSION: u32 = 6;
 /// The marker in our skill file, with its version after it.
 pub const SKILL_MARKER: &str = "keymotion-skill:";
 /// The Codex rule's version, and its marker.
-pub const RULES_VERSION: u32 = 4;
+pub const RULES_VERSION: u32 = 5;
 pub const RULES_MARKER: &str = "keymotion-rules:";
 /// The folder of our skill, under each agent's skills folder.
 pub const SKILL_DIR: &str = "keymotion";
@@ -758,7 +758,7 @@ pub fn skill_text(cli: &Cli) -> String {
     format!(
         "---
 name: keymotion
-description: Light the user's keyboard through Keymotion to tell them something (a finished task, a question, an error, progress, a word), remind them of something later, or see when their meetings are. Run `keymotion-cli guide` before the first use.
+description: Light the user's keyboard through Keymotion to tell them something (a finished task, a question, an error, progress, a word), remind them of something later, see when their meetings are, or propose what a key should do. Run `keymotion-cli guide` before the first use.
 ---
 
 <!-- {SKILL_MARKER} {SKILL_VERSION}. Keymotion keeps this file up to date; changes made here do not last. -->
@@ -782,6 +782,8 @@ and end by themselves.
   letters one after another.
 - \"Remind me in 20 minutes\", or work that should not run into a meeting:
   `keymotion-cli guide reminders`. What you set comes after you are gone.
+- \"Put this on a key\", a shortcut or a macro: `keymotion-cli guide keymap`.
+  You propose, the user saves it in Keymotion: never say that it is done.
 - Put the command right after `keymotion-cli` (`keymotion-cli status --json`,
   not `keymotion-cli --json status`): Codex lets only that form reach the app.
 - Exit code 77 means the user has not allowed it in Keymotion (agent access, or
@@ -820,10 +822,10 @@ pub fn rules_text(cli: &Cli) -> String {
     format!(
         "# {RULES_MARKER} {RULES_VERSION}. Written by Keymotion; changes made here do not last.
 # Lets the agent's own keymotion-cli calls (lights, status; the focus timer,
-# profiles, screen cards, reminders and meeting times, each still behind the
-# user's permission in Keymotion) run outside Codex's sandbox, which cannot
-# reach Keymotion's per-user pipe. Connecting or disconnecting a coding app is
-# not among them: Codex still asks.
+# profiles, screen cards, reminders, meeting times and proposals for the keys,
+# each still behind the user's permission in Keymotion) run outside Codex's
+# sandbox, which cannot reach Keymotion's per-user pipe. Connecting or
+# disconnecting a coding app is not among them: Codex still asks.
 prefix_rule(
     pattern = [[\"keymotion-cli\", \"keymotion-cli.exe\"], [{allowed}]],
     decision = \"allow\",
@@ -851,14 +853,14 @@ fn starlark_string(text: &str) -> String {
 }
 
 /// keymotion-cli's commands the Codex rule lets out of the sandbox: lights,
-/// the focus timer, profiles, screen cards, reminders, meeting times, status
-/// and help (each still needs the user's permission in Keymotion). A new
+/// the focus timer, profiles, screen cards, reminders, meeting times, proposals
+/// for the keys, status and help (each still needs the user's permission in Keymotion). A new
 /// command is added here (and [`RULES_VERSION`]): a test of keymotion-cli
 /// says when one is missing. Version 2 added focus, profile and card,
-/// version 4 remind and calendar.
-pub const ALLOWED_COMMANDS: [&str; 20] = [
+/// version 4 remind and calendar, version 5 keymap.
+pub const ALLOWED_COMMANDS: [&str; 21] = [
     "status", "keys", "signal", "light", "progress", "clear", "log", "settings", "focus", "profile", "card", "scene",
-    "pattern", "spell", "remind", "calendar", "version", "guide", "doctor", "start",
+    "pattern", "spell", "remind", "calendar", "keymap", "version", "guide", "doctor", "start",
 ];
 
 // ------------------------------------------------------------- planning
@@ -2259,7 +2261,7 @@ mod tests {
         for never in ["connect", "disconnect", "path", "hook"] {
             assert!(!ALLOWED_COMMANDS.contains(&never));
         }
-        for needed in ["status", "remind", "calendar", "guide"] {
+        for needed in ["status", "remind", "calendar", "keymap", "guide"] {
             assert!(rules.contains(&format!("\"{needed}\"")), "{needed}");
         }
         // Refused: no second try, and no asking for a way past the sandbox.

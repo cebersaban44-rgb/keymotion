@@ -161,6 +161,7 @@ const mock = (() => {
     profiles: false,
     reminders: false,
     calendar: false,
+    keys: false,
     agentsMayEdit: true,
     hideInGame: true,
     screenPerHour: 4,

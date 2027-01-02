@@ -97,6 +97,7 @@ import { Settings } from "./pages/Settings";
 import { Agents } from "./pages/Agents";
 import { Inbox } from "./pages/Inbox";
 import { startInbox } from "./lib/inbox";
+import { startProposals } from "./lib/proposals";
 import { MyReportsDialog } from "./components/MyReports";
 import { UsageConsent } from "./components/UsageConsent";
 import { notePage } from "./lib/usage";
@@ -229,6 +230,7 @@ function useLiveScreen() {
   useEffect(() => startUpdates(), []);
   // The inbox: its count in the sidebar and the new-message card.
   useEffect(() => startInbox(), []);
+  useEffect(() => startProposals(), []);
   // Whether the system gauges are on (the Lighting page says so); the
   // tray menu can switch them too.
   useEffect(() => {
@@ -330,6 +332,8 @@ function useTray() {
         info: tNow("now.agent.info"),
       },
       reminderByAgent: tNow("tray.reminder.agent"),
+      proposalTitle: tNow("tray.proposal.title"),
+      proposalBody: tNow("tray.proposal.body"),
       updateAvailable: tNow("tray.update.available"),
       updateReady: tNow("tray.update.ready"),
       updateTooltip: tNow("tray.update.tooltip"),

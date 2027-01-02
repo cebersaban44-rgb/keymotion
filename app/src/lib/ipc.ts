@@ -12,6 +12,10 @@
 
 import { invoke as tauriInvoke, isTauri, type InvokeArgs, type InvokeOptions } from "@tauri-apps/api/core";
 import { listen as tauriListen, type EventCallback, type EventName, type UnlistenFn } from "@tauri-apps/api/event";
+import type { AgentKeysAnswer } from "../bindings/AgentKeysAnswer";
+import type { AgentKeysAsk } from "../bindings/AgentKeysAsk";
+import type { AgentProposalNow } from "../bindings/AgentProposalNow";
+import type { AgentProposalOutcome } from "../bindings/AgentProposalOutcome";
 import type { FeatureId } from "../bindings/FeatureId";
 import type { KeyboardChoice } from "../bindings/KeyboardChoice";
 import type { KeyboardInfo } from "../bindings/KeyboardInfo";
@@ -276,6 +280,40 @@ export async function onOpenPage(cb: (page: string) => void): Promise<UnlistenFn
     return () => window.removeEventListener("mock-open-page", on);
   }
   return listen<string>("open-page", (e) => cb(e.payload));
+}
+
+/** A question about the keys, for an AI agent (lib/proposals.ts). */
+export async function onAgentKeys(cb: (ask: AgentKeysAsk) => void): Promise<UnlistenFn> {
+  if (import.meta.env.DEV && !inTauri) return () => {};
+  return listen<AgentKeysAsk>("agent-keys", (e) => cb(e.payload));
+}
+
+export async function answerAgentKeys(id: number, answer: AgentKeysAnswer): Promise<void> {
+  if (import.meta.env.DEV && !inTauri) return;
+  await invoke("agents_keys_answer", { id, answer });
+}
+
+/** What an agent proposes for the keys, while it waits for the user, or why
+ *  it is gone. Browser preview: `?proposal=3|letters|macro|24|other|expired`. */
+export async function getAgentProposal(): Promise<AgentProposalNow> {
+  if (import.meta.env.DEV && !inTauri) return (await import("./mockProposals")).mockProposal();
+  return invoke<AgentProposalNow>("agents_proposal");
+}
+
+export async function onAgentProposal(cb: (now: AgentProposalNow) => void): Promise<UnlistenFn> {
+  if (import.meta.env.DEV && !inTauri) return () => {};
+  return listen<AgentProposalNow>("agent-proposal", (e) => cb(e.payload));
+}
+
+export async function tellAgentProposal(id: string, outcome: AgentProposalOutcome): Promise<void> {
+  if (import.meta.env.DEV && !inTauri) return;
+  await invoke("agents_proposal_outcome", { id, outcome });
+}
+
+/** Agents may propose again before the hour after a "no" is over. */
+export async function allowProposalsAgain(): Promise<void> {
+  if (import.meta.env.DEV && !inTauri) return;
+  await invoke("agents_proposals_again");
 }
 
 /** A profile chosen in the tray menu (its id). */

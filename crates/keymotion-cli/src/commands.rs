@@ -110,6 +110,10 @@ fn call(ctx: &Ctx, command: Command) -> Result<Done, AgentError> {
             warnings.extend(human::calendar_warnings(&data));
             human::calendar(&data)
         }
+        "keymap" => {
+            warnings.extend(human::keymap_warnings(&data));
+            human::keymap(&data)
+        }
         "card" => {
             warnings.extend(human::card_warnings(&data));
             human::card(&data)
