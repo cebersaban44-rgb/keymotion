@@ -547,6 +547,7 @@ function Editor({
   // Each step takes the place of the last, and of the button that led to it.
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => box.current?.focus({ preventScroll: true }), [step]);
+  const comesOn = !!r && onWhenSaved(before, r, chosen, Date.now());
   const fine = () => {
     setError(null);
     setOffer(null);
@@ -651,11 +652,11 @@ function Editor({
       {step === 1 && renew && <p className="text-[13px] text-ink-2" data-reminder-renew>{t("reminder.renew")}</p>}
       {step === 1 && r && <WhenForm r={r} patch={patch} />}
       {step === 2 && r && <HowForm r={r} patch={patch} noCards={noCards} />}
-      {/* One that is off says so where it is saved. */}
-      {step === 2 && r && (chosen !== null || !onWhenSaved(before, r, null, Date.now())) && (
+      {/* One that is off says where it is saved whether it comes on. */}
+      {step === 2 && r && before && !before.enabled && (
         <div data-reminder-off>
-          <SettingRow title={t("reminder.active")} body={t(chosen ? "reminder.active.on" : "reminder.active.off")}>
-            <Toggle checked={!!chosen} onChange={setChosen} label={t("reminder.active")} />
+          <SettingRow title={t("reminder.active")} body={t(comesOn ? "reminder.active.on" : "reminder.active.off")}>
+            <Toggle checked={comesOn} onChange={setChosen} label={t("reminder.active")} />
           </SettingRow>
         </div>
       )}

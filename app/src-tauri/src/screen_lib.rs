@@ -35,6 +35,11 @@ pub const LIVE_ID: &str = "live";
 /// ([`ScreenLibrary::still`]), which is no library item.
 pub const STILL_ID: &str = "keymotion-still";
 const STILL_NAME: &str = "Keymotion still";
+/// What `shown` holds for a GIF page nobody knows any more
+/// ([`ScreenLibrary::forget_old_card`]).
+const UNKNOWN_ID: &str = "unknown";
+/// So long after the last card the app still takes it to be there.
+const CARD_KNOWN_MS: f64 = 24.0 * 3_600_000.0;
 /// Upload counts are kept per day for this long.
 const KEEP_DAYS: usize = 60;
 /// Longest stored name.
@@ -81,6 +86,9 @@ pub struct ScreenLibrary {
     /// `Some` while an upload writes the GIF page, holding the mark from
     /// before it (put back if the flash was not touched after all).
     writing: Option<Option<IncompleteWrite>>,
+    /// What the GIF page (of this record id) shows once that upload is done,
+    /// unless it is a live card.
+    written: Option<(String, String)>,
 }
 
 /// Decode the factory animation GIF (the official driver's copy) into the
@@ -170,7 +178,7 @@ impl ScreenLibrary {
         if let Some(d) = &dir {
             index.items.retain(|i| d.join("library").join(format!("{}.bin", i.id)).is_file());
         }
-        let mut lib = Self { dir, index, writing: None };
+        let mut lib = Self { dir, index, writing: None, written: None };
         lib.import_factory();
         lib
     }
@@ -280,13 +288,24 @@ impl ScreenLibrary {
         }
     }
 
+    /// The upload that is starting puts picture `id` on the page of the
+    /// keyboard `record_id`. That is known as soon as it ends, before anybody
+    /// else may write: a return from a live card would take it off again.
+    pub fn write_shows(&mut self, record_id: &str, id: &str) {
+        self.written = Some((record_id.to_string(), id.to_string()));
+    }
+
     /// How the upload ended. Finished: the page is whole. Failed before
     /// touching the flash: the mark from before comes back. Failed after:
     /// the mark stays, the page holds part of the upload.
     pub fn write_ended(&mut self, flash_written: bool, ok: bool) {
         let before = self.writing.take();
+        let written = self.written.take();
         if ok {
             self.index.incomplete = None;
+            if let Some((record, id)) = written {
+                self.index.shown.insert(record, id);
+            }
         } else if !flash_written {
             if let Some(before) = before {
                 self.index.incomplete = before;
@@ -605,6 +624,24 @@ impl ScreenLibrary {
         live.last_ms = Some(now_ms());
     }
 
+    /// The app starts: a card from more than a day ago after which Keymotion's
+    /// still would come ([`Self::still`]) is not taken to be there any more.
+    /// The user may have put a picture there with the maker's program since,
+    /// which the app can't see; so the screen is left as it is.
+    pub fn forget_old_card(&mut self, now: f64) {
+        let old = self.index.live.last_ms.is_none_or(|t| now - t > CARD_KNOWN_MS);
+        if !old || !self.index.live.enabled || !self.live_shows() || self.replaced().is_some() {
+            return;
+        }
+        tracing::info!("the last live card is old, and what was there before is not known: the screen is left alone");
+        for shown in self.index.shown.values_mut().filter(|v| v.as_str() == LIVE_ID) {
+            *shown = UNKNOWN_ID.to_string();
+        }
+        if let Err(e) = self.save_index() {
+            tracing::warn!("screen library not saved: {e}");
+        }
+    }
+
     /// The library, and what the GIF page of the keyboard of `record_id`
     /// shows.
     pub fn state(&self, record_id: &str) -> ScreenState {
@@ -674,6 +711,36 @@ mod tests {
         assert_eq!(lib.state("m").items.len(), 1);
         assert!(lib.animation(&a.id).is_err());
         assert!(lib.data("../../etc").is_err());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_old_card_is_not_replaced_by_the_still_at_the_start() {
+        const DAY: f64 = 24.0 * 3_600_000.0;
+        let item = LiveItem { source: "reminder".into(), name: "x".into() };
+        let card = ScreenAnimation::still(Frame::filled(7));
+        let mut lib = ScreenLibrary::open(None);
+        lib.live_mut().enabled = true;
+        let _ = lib.live_uploaded("m", &card, "c1", &item);
+        let last = lib.live().last_ms.unwrap();
+        lib.forget_old_card(last + 0.9 * DAY);
+        assert_eq!(lib.live_restore_target().map(|r| r.id).as_deref(), Some(STILL_ID), "yesterday's: the still comes");
+        lib.forget_old_card(last + 1.1 * DAY);
+        assert!(lib.live_restore_target().is_none() && !lib.live_source_showing("reminder"), "nothing comes");
+        assert!(lib.live_own().is_none() && !lib.factory_at_risk(), "and nothing is asked again");
+        // The next card goes like the first.
+        let _ = lib.live_uploaded("m", &card, "c2", &item);
+        assert_eq!(lib.live_restore_target().unwrap().id, STILL_ID);
+
+        // The user's own picture comes back however old the card is.
+        let dir = temp_dir("old-card");
+        let mut lib = ScreenLibrary::open(Some(&dir));
+        lib.live_mut().enabled = true;
+        let mine = lib.add("cat", ScreenItemKind::Image, &ScreenAnimation::still(test_pattern())).unwrap();
+        lib.uploaded("m", &mine.id).unwrap();
+        lib.live_uploaded("m", &card, "c1", &item).unwrap();
+        lib.forget_old_card(now_ms() + 30.0 * DAY);
+        assert_eq!(lib.live_restore_target().unwrap().id, mine.id);
         let _ = fs::remove_dir_all(&dir);
     }
 

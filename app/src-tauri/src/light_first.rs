@@ -72,6 +72,10 @@ impl Moment {
     /// nothing true any more. `covered`: no frame reaches the keys now, so it
     /// begins when one does.
     pub fn since(&mut self, now: f64, covered: bool) -> Option<f64> {
+        if now < self.from {
+            // The clock was set back.
+            *self = Self::new(now, self.lasts);
+        }
         if now >= self.until() || now - self.came > STILL_TRUE {
             return None;
         }
@@ -119,6 +123,10 @@ mod tests {
         assert!((120_900.0..121_000.0).contains(&over), "{over}");
         assert_eq!(wave.since(over + 2_999.0, false), Some(2_999.0), "all of it");
         assert_eq!(wave.since(over + 3_000.0, false), None, "and once");
+        // The clock is set back an hour in the middle: it begins anew.
+        let mut wave = Moment::new(3_600_000.0, 3_000.0);
+        assert_eq!(wave.since(3_601_000.0, false), Some(1_000.0));
+        assert_eq!((wave.since(1_000.0, false), wave.since(4_000.0, false)), (Some(0.0), None));
         // One that was over before the upload doesn't come again.
         let mut seen = Moment::new(0.0, 3_000.0);
         assert_eq!(seen.since(3_000.0, true), None);
