@@ -7460,12 +7460,14 @@ mod tests {
     mod with_the_simulator {
         use super::*;
         use crate::aa::tests::TempDir;
+        use crate::dto::ScreenItemKind;
         use crate::sim::SimBoard;
         use crate::trial::Trials;
         use kb_core::aa::sim::Sim;
         use kb_protocol::aa::cmd;
         use kb_protocol::sonix::macros::{MacroStep, StepKind};
         use std::path::Path;
+        use std::sync::atomic::AtomicUsize;
 
         const RECORD: &str = "ajazz-ak980-pro.aa";
 
@@ -10244,6 +10246,23 @@ mod tests {
             /// How many live frames the keyboard had got when each upload
             /// began, and which it was.
             uploads: Arc<Mutex<Vec<(String, usize)>>>,
+            /// So many of the next uploads are cut after their first part.
+            cuts: Arc<AtomicUsize>,
+        }
+
+        /// Cuts uploads short ([`Running::cuts`]).
+        struct Cuts(Arc<UploadCancels>, Arc<AtomicUsize>);
+
+        impl UiSink for Cuts {
+            fn emit(&self, event: &str, payload: serde_json::Value) -> Result<(), String> {
+                let first = event == EVENT_SCREEN_PROGRESS && payload["done"] == 1;
+                let one_less = |n: usize| n.checked_sub(1);
+                if first && self.1.fetch_update(Ordering::SeqCst, Ordering::SeqCst, one_less).is_ok() {
+                    self.0.cancel(payload["id"].as_str().unwrap_or_default());
+                }
+                Ok(())
+            }
+            fn hold_shutdown(&self, _: Option<String>) {}
         }
 
         /// `takes`: an upload keeps the cable at least so long.
@@ -10258,19 +10277,22 @@ mod tests {
             let uploads = Arc::new(Mutex::new(Vec::new()));
             let (tx, rx) = mpsc::channel();
             let (ready, started) = mpsc::channel();
-            let (path, begun) = (dir.to_path_buf(), uploads.clone());
+            let cuts = Arc::new(AtomicUsize::new(0));
+            let (path, begun, left) = (dir.to_path_buf(), uploads.clone(), cuts.clone());
+            let journal = crate::screen_journal(&library);
             std::thread::spawn(move || {
                 let (mut a, sim) = actor(&path, "");
                 a.handle(Request::ConfirmFirmware("3.01".into()));
                 a.enumerate();
+                a.app = Ui(Some(Arc::new(Cuts(a.uploads.clone(), left))));
                 let keyboard = sim.clone();
                 a.screen_hook = Box::new(move |step: ScreenWriteStep<'_>| {
-                    if let ScreenWriteStep::Starting { label, .. } = step {
+                    if let ScreenWriteStep::Starting { label, .. } = &step {
                         let frames = keyboard.state().frames.len();
                         begun.lock().unwrap().push((label.to_string(), frames));
                         std::thread::sleep(takes);
                     }
-                    Ok(())
+                    journal(step)
                 });
                 let device = DeviceHandle {
                     snapshot: a.shared.clone(),
@@ -10287,10 +10309,39 @@ mod tests {
             assert!(device.takes_cards() && device.usb_record().as_deref() == Some(RECORD));
             let device = Arc::new(device);
             let live = crate::live::LiveHandle::start(Box::new(|_| ()), library.clone(), device.clone());
-            Running { device, live, library, sim, uploads }
+            Running { device, live, library, sim, uploads, cuts }
         }
 
         impl Running {
+            /// The user uploads a picture of their own (lib.rs `screen_upload`).
+            fn own_picture(&self, color: u16) -> String {
+                use kb_protocol::sonix::screen::Frame;
+                let anim = ScreenAnimation::still(Frame::filled(color));
+                let id = self.library.lock().unwrap().add("mine", ScreenItemKind::Image, &anim).unwrap().id;
+                let r = self.device.upload_screen(id.clone(), anim, FeatureId::ScreenPicture);
+                assert_eq!(r.error, None);
+                // The worker may look before this thread gets on.
+                std::thread::sleep(Duration::from_millis(300));
+                self.library.lock().unwrap().uploaded(RECORD, &id).unwrap();
+                self.live.changed();
+                id
+            }
+
+            fn cable(&self, on: bool) {
+                let radio = crate::sim::SimRadio { cable: on, bluetooth: None };
+                self.device.call(|reply| Request::SimRadio(radio, reply)).unwrap();
+                self.until("the cable", |r| r.device.usb_record().is_some() == on);
+                // As the app hears of it (`EVENT_KEYBOARDS_CHANGED`).
+                self.live.changed();
+            }
+
+            /// The worker's passes in the next `ms`.
+            fn passes(&self, ms: u64) -> usize {
+                let before = self.live.passes.load(Ordering::SeqCst);
+                std::thread::sleep(Duration::from_millis(ms));
+                self.live.passes.load(Ordering::SeqCst) - before
+            }
+
             fn card(&self, source: &str, color: u16) {
                 use kb_protocol::sonix::screen::Frame;
                 self.live.submit(ScreenAnimation::still(Frame::filled(color)), source, "card").unwrap();
@@ -10410,6 +10461,120 @@ mod tests {
             on.live.configure(Some(false), None, None, None, None).unwrap();
             on.until("the still again", |on| on.uploads.lock().unwrap().len() == 4);
             on.until("the screen", |on| on.shown().as_deref() == Some(STILL_ID));
+        }
+
+        /// A card's time ends while the user's own picture goes up: the
+        /// picture stays, and later cards bring that one back.
+        #[test]
+        fn a_picture_the_user_uploads_over_a_card_stays() {
+            let dir = TempDir::new("live-own-over-card");
+            let on = running(&dir.0, Duration::from_millis(900));
+            on.card("reminder", 1);
+            on.until("the card on the screen", |on| on.shown().as_deref() == Some("live"));
+            on.live.return_after("reminder", Duration::from_millis(300));
+            let mine = on.own_picture(9);
+            std::thread::sleep(Duration::from_millis(700));
+            assert_eq!(on.shown().as_deref(), Some(mine.as_str()));
+            assert_eq!(on.uploads.lock().unwrap().len(), 2, "the card and the picture, nothing else");
+
+            on.card("reminder", 2);
+            on.until("the next card", |on| on.shown().as_deref() == Some("live"));
+            on.live.return_after("reminder", Duration::from_millis(50));
+            on.until("the user's picture", |on| on.shown().as_deref() == Some(mine.as_str()));
+            assert_eq!(on.uploads.lock().unwrap().len(), 4);
+        }
+
+        /// A card's upload is cut and the budget is used up: the card waits for
+        /// the budget, and the worker sleeps meanwhile.
+        #[test]
+        fn a_cut_card_waits_for_the_budget_without_a_busy_loop() {
+            let dir = TempDir::new("live-cut-budget");
+            let on = running(&dir.0, Duration::ZERO);
+            {
+                let (mut lib, now) = (on.library.lock().unwrap(), crate::live::now_ms());
+                while lib.live_mut().budget.tokens(now) > 1.5 {
+                    assert!(lib.live_mut().budget.try_take(now));
+                }
+            }
+            on.cuts.store(1, Ordering::SeqCst);
+            on.card("reminder", 1);
+            on.until("the cut", |on| on.live.has_card_from("reminder") && on.cuts.load(Ordering::SeqCst) == 0);
+            // Past the next try.
+            std::thread::sleep(Duration::from_millis(700));
+            assert!(on.live.card_waiting("reminder"), "it waits for the budget");
+            let passes = on.passes(1_500);
+            assert!(passes <= 8, "{passes} passes");
+            assert_eq!(on.uploads.lock().unwrap().len(), 1);
+        }
+
+        /// The time of a card whose upload was cut ends before the next try:
+        /// the part of it that is there goes as well.
+        #[test]
+        fn a_card_cut_short_leaves_the_screen_without_a_busy_loop() {
+            use crate::screen_lib::STILL_ID;
+            let dir = TempDir::new("live-cut-back");
+            let on = running(&dir.0, Duration::ZERO);
+            on.cuts.store(1, Ordering::SeqCst);
+            on.card("reminder", 1);
+            on.until("the cut", |on| on.live.card_shown("reminder"));
+            on.live.drop_pending("reminder");
+            on.live.return_after("reminder", Duration::from_millis(1));
+            let passes = on.passes(300);
+            assert!(passes <= 8, "{passes} passes");
+            // The keyboard takes nothing for some seconds after a cut upload.
+            on.until("the still", |on| on.shown().as_deref() == Some(STILL_ID));
+        }
+
+        #[test]
+        fn a_keyboard_unplugged_under_a_card_gets_its_picture_back_later() {
+            use crate::screen_lib::STILL_ID;
+            let dir = TempDir::new("live-unplugged");
+            let on = running(&dir.0, Duration::ZERO);
+            // A tried card with the cable out: its return falls due before it
+            // could go.
+            on.cable(false);
+            on.card("reminder", 1);
+            let _ = on.live.send_now();
+            on.live.return_after("reminder", Duration::from_millis(100));
+            let passes = on.passes(2_000);
+            assert!(passes <= 40, "{passes} passes");
+            assert!(on.uploads.lock().unwrap().is_empty());
+            on.cable(true);
+            on.until("the card, then the still", |on| {
+                on.shown().as_deref() == Some(STILL_ID) && on.uploads.lock().unwrap().len() >= 2
+            });
+
+            // Out while the card is on the screen.
+            on.card("calendar", 2);
+            on.until("the card on the screen", |on| on.shown().as_deref() == Some("live"));
+            on.cable(false);
+            on.live.return_after("calendar", Duration::from_millis(10));
+            let passes = on.passes(1_500);
+            assert!(passes <= 30, "{passes} passes");
+            on.cable(true);
+            on.until("the still again", |on| on.shown().as_deref() == Some(STILL_ID));
+        }
+
+        /// The card is on another keyboard than the one on the cable now.
+        #[test]
+        fn nothing_comes_after_a_card_on_a_keyboard_it_is_not_on() {
+            use kb_protocol::sonix::screen::Frame;
+            let dir = TempDir::new("live-switched");
+            let on = running(&dir.0, Duration::ZERO);
+            let item = crate::dto::LiveItem { source: "reminder".into(), name: "x".into() };
+            let card = ScreenAnimation::still(Frame::filled(1));
+            on.library.lock().unwrap().live_uploaded("ajazz-ak980-pro", &card, "c0", &item).unwrap();
+            on.live.return_after("reminder", Duration::from_millis(1));
+            assert_eq!(on.live.state().unwrap().restore, None, "not offered here");
+            on.live.configure(None, None, None, Some(true), None).unwrap();
+            let passes = on.passes(1_000);
+            assert!(passes <= 8, "{passes} passes");
+            assert!(on.uploads.lock().unwrap().is_empty());
+            // A card for this keyboard goes, and stays its time.
+            on.card("calendar", 2);
+            on.until("the card on the screen", |on| on.shown().as_deref() == Some("live"));
+            std::thread::sleep(Duration::from_millis(700));
+            assert_eq!(on.uploads.lock().unwrap().len(), 1);
         }
 
         #[test]

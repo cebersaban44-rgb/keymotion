@@ -17,8 +17,11 @@ export const passed = (when: ReminderWhen, now: number) => when.kind === "once" 
 /** Whether `r` is on once it is saved. `before` is the reminder as it was (none
  *  for a new one), `chosen` what the user set the switch beside "Save" to.
  *
- *  Going off turns a one-time reminder off, so one that gets another time comes
- *  again. One the user turned off stays off. */
+ *  A one-time reminder that is off and gets another time, one still ahead, is on
+ *  again: also when the user had turned it off, and when it was a repeating one
+ *  before (owner's wish, 2027-01-02). A repeating one that is off stays off,
+ *  unless it was a one-time one that had gone off. The page says which beside
+ *  "Save", with the switch there. */
 export function onWhenSaved(before: Reminder | null, r: Reminder, chosen: boolean | null, now: number): boolean {
   if (chosen !== null || r.enabled || !before) return chosen ?? r.enabled;
   const was = before.when;
