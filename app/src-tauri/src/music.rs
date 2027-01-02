@@ -629,6 +629,8 @@ struct Inner {
     status: MusicStatus,
     /// Last frame handed to the device, to send only changes.
     sent: Frame,
+    /// Music mode was on then: the device hears when its owner turns it off.
+    was_on: bool,
     /// The frame for the page.
     shown: Vec<LedColor>,
     next_emit: f64,
@@ -670,6 +672,7 @@ impl MusicHandle {
             watched: false,
             status: MusicStatus::Off,
             sent: None,
+            was_on: false,
             shown: Vec::new(),
             next_emit: 0.0,
             model: None,
@@ -810,6 +813,9 @@ impl MusicHandle {
                 send.clone().map(|(colors, b)| LiveFrame { colors, level: level_factor(b) }),
             ));
             inner.sent = send;
+        }
+        if std::mem::replace(&mut inner.was_on, s.enabled) && !s.enabled {
+            let _ = device.send(Request::TurnedOff(LightLayer::Music.feature()));
         }
         let changed = (inner.status, inner.sent.is_some()) != before;
         if should_emit(inner.watched, changed, now, inner.next_emit) {

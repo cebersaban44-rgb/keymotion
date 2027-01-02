@@ -358,6 +358,16 @@ impl<C: FeaturePort> Driver<C> {
         }
     }
 
+    /// After how many tries in a row that sent something, and after which it
+    /// was still to be put back, the actor has it [give up](Self::give_up).
+    /// `None`: it puts nothing back by itself, or sees to that itself.
+    pub fn gives_up_after(&self) -> Option<u8> {
+        match self {
+            Self::Spark(_) => Some(3),
+            Self::Ff13(_) | Self::Aa(_) | Self::St(_) => None,
+        }
+    }
+
     /// What was to be put back got stuck twice: nothing goes to the keyboard
     /// until its cable was out.
     pub fn gave_up(&self) -> bool {
@@ -367,12 +377,22 @@ impl<C: FeaturePort> Driver<C> {
         }
     }
 
-    /// An earlier connection [gave up](Self::gave_up), and the cable was not
-    /// out since.
+    /// An earlier connection [gave up](Self::gave_up) or this one is to
+    /// ([`Self::gives_up_after`]), and the cable was not out since.
     pub fn give_up(&mut self) {
         match self {
             Self::St(d) => d.give_up(),
-            Self::Ff13(_) | Self::Aa(_) | Self::Spark(_) => {}
+            Self::Spark(d) => d.give_up(),
+            Self::Ff13(_) | Self::Aa(_) => {}
+        }
+    }
+
+    /// The firmware version the keyboard tells when it is opened, where the
+    /// one its USB descriptor gives may stay the same after an update.
+    pub fn told_firmware(&self) -> Option<String> {
+        match self {
+            Self::Spark(d) => Some(d.firmware()),
+            Self::Ff13(_) | Self::Aa(_) | Self::St(_) => None,
         }
     }
 
@@ -689,7 +709,8 @@ impl<C: FeaturePort> Driver<C> {
     /// [`Self::left`] as the pages name it: by what was changed.
     pub fn changed(&self) -> Vec<UnlockStep> {
         match self {
-            Self::Ff13(_) | Self::Aa(_) | Self::Spark(_) => self.left(),
+            Self::Ff13(_) | Self::Aa(_) => self.left(),
+            Self::Spark(d) => d.changed(),
             Self::St(d) => d.changed(),
         }
     }

@@ -495,6 +495,39 @@ pub struct Current {
     pub kept: KeptOnKeyboard,
     /// What the keyboard on the cable has no place for.
     pub lacks: Lacks,
+    pub unsure: Unsure,
+}
+
+/// What of the keyboard nobody knows since a save of it was cut off
+/// (settings.rs `StoredLayer::unsure`): nothing is there already, whatever the
+/// record says.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Unsure {
+    pub base: bool,
+    pub fn_layer: bool,
+    pub macros: bool,
+}
+
+impl Unsure {
+    /// By the app's records of a keyboard.
+    pub fn of(keys: Option<&StoredKeymap>, macros: Option<&StoredMacros>) -> Self {
+        Self {
+            base: keys.is_some_and(|k| k.base.unsure),
+            fn_layer: keys.is_some_and(|k| k.fn_layer.unsure),
+            macros: macros.is_some_and(|m| m.unsure),
+        }
+    }
+
+    fn layer(self, layer: Layer) -> bool {
+        match layer {
+            Layer::Base => self.base,
+            Layer::Fn => self.fn_layer,
+        }
+    }
+
+    pub fn any(self) -> bool {
+        self.base || self.fn_layer || self.macros
+    }
 }
 
 /// What of a profile the keyboard on the cable doesn't have. An earlier
@@ -696,10 +729,10 @@ impl Profile {
             ProfilePart::Keymap => self.keymap.as_ref().is_none_or(|k| {
                 [Layer::Base, Layer::Fn].into_iter().all(|l| {
                     let (keys, _) = current.kept.keys(k, l);
-                    current.kept.comparable(current.keymap.layer(l), &keys, l).0 == keys
+                    !current.unsure.layer(l) && current.kept.comparable(current.keymap.layer(l), &keys, l).0 == keys
                 })
             }),
-            ProfilePart::Macros => self.macros.as_ref().is_none_or(|m| *m == current.macros),
+            ProfilePart::Macros => self.macros.as_ref().is_none_or(|m| !current.unsure.macros && *m == current.macros),
             ProfilePart::Screen => {
                 self.screen.as_ref().is_none_or(|s| current.screen.as_ref().is_some_and(|c| c.id == s.id))
             }
@@ -1249,7 +1282,7 @@ pub fn load_part(
                 let (keys, out) = current.kept.keys(k, layer);
                 let (now, pinned) = current.kept.comparable(current.keymap.layer(layer), &keys, layer);
                 left += out + pinned;
-                if keys != now {
+                if keys != now || current.unsure.layer(layer) {
                     let actions = StoredLayer { entries: keys, ..Default::default() }.actions().into_iter().collect();
                     w.keymap(layer, actions).map_err(|e| part_failed(part, e))?;
                 }

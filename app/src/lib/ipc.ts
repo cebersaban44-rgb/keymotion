@@ -2290,13 +2290,19 @@ function mockReceiverWrite(): Promise<void> {
  *  model nobody tried: locked until its guide steps open; `?mock=aa769` and
  *  a 1.06 board on another firmware: a firmware nobody tried, no lock). */
 const mockTrial = {
-  open: new Set<UnlockStep>(),
+  open: new Set<UnlockStep>(mockWorked()),
   failed: new Set<UnlockStep>(),
   trying: null as UnlockStep | null,
   settings: null as TrialInfo["settings"],
   /** The step shown, once something was saved on it. */
   done: null as UnlockStep | null,
 };
+/** What worked in the guide before is open, as after a restart of the app. */
+function mockWorked(): UnlockStep[] {
+  if (!import.meta.env.DEV || inTauri || new URLSearchParams(location.search).get("mock") !== "kind") return [];
+  const book = JSON.parse(localStorage.getItem("ks.kindGuide.v1") ?? "{}") as Record<string, { results?: Record<string, string> }>;
+  return Object.values(book).flatMap((p) => Object.entries(p.results ?? {}).flatMap(([s, r]) => (r === "worked" ? [s as UnlockStep] : [])));
+}
 const ALL_STEPS: UnlockStep[] = ["effect", "live", "perKey", "keymap", "macros", "screen", "clock", "restore", "settings", "moreEffects"];
 
 /** The settings the guide put aside are back on the keyboard. */

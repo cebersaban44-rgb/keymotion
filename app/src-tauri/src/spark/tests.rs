@@ -764,7 +764,8 @@ mod saves {
             let dir = TempDir::new("spark-halfway-two");
             let sim = with_macros();
             let mut d = driver(&sim, Some(&dir.0));
-            let other = HalfwaySave { profile: 3, slots: vec![Halfway { slot: 1, held: None, gets: None }] };
+            let slots = vec![Halfway { slot: 1, held: None, gets: None }];
+            let other = HalfwaySave { record_id: d.record_id().into(), profile: 3, slots };
             d.halfway.push(other.clone());
             d.write_macros_from(&[press(4, 1)], None).unwrap();
             drop(d);
@@ -791,7 +792,9 @@ mod saves {
                 let before = d.contents().unwrap().macros;
                 sim.state().faults.gone_from = Some(at + cut);
                 assert!(d.write_macros_from(&wanted, None).is_err());
+                let record = d.record_id().to_string();
                 drop(d);
+                assert!(left_behind(&dir.0, &record) && !left_behind(&dir.0, "another"), "it is opened for that");
                 sim.state().faults = Default::default();
                 let mut d = driver(&sim, Some(&dir.0));
                 assert_eq!(d.left().is_empty(), d.next_due().is_none(), "a pause of macros holds it back");
@@ -802,7 +805,7 @@ mod saves {
                 for slot in 0..16 {
                     assert!([&before[slot], &after[slot]].contains(&&now[slot]), "request {cut}, slot {slot}: {now:?}");
                 }
-                assert!(d.next_due().is_none());
+                assert!(d.next_due().is_none() && !left_behind(&dir.0, &record));
             }
         }
     }

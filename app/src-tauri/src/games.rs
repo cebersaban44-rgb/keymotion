@@ -505,6 +505,9 @@ struct Inner {
     next_emit: f64,
     /// The last game layer handed to the device.
     sent: Frame,
+    /// Game sessions were on then: the device hears when their owner turns
+    /// them off.
+    was_on: bool,
     /// The device was told the game layer is the user's own try.
     tried_sent: bool,
     trying_until: Option<f64>,
@@ -591,6 +594,7 @@ impl GamesHandle {
             next_alive: 0.0,
             next_emit: 0.0,
             sent: None,
+            was_on: false,
             tried_sent: false,
             trying_until: None,
             trying_lol: None,
@@ -1245,6 +1249,7 @@ impl GamesHandle {
             _ => None,
         };
         Self::send_layer(inner, device, frame, trying || trying_lol);
+        inner.was_on = true;
 
         if in_session && now >= inner.next_emit {
             inner.dirty = true;
@@ -1352,6 +1357,9 @@ impl GamesHandle {
             None
         };
         Self::send_layer(inner, device, frame, trying || trying_lol);
+        if std::mem::take(&mut inner.was_on) {
+            let _ = device.send(Request::TurnedOff(LightLayer::Game.feature()));
+        }
         let dirty = std::mem::take(&mut inner.dirty);
         drop(guard);
         self.live.set_hold(SOURCE, false);

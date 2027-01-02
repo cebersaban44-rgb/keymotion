@@ -30,6 +30,7 @@ import {
   STOPS_MAX,
   afterCable,
   allPressed,
+  answersGone,
   asksApart,
   asksForLight,
   buttonsOf,
@@ -152,7 +153,7 @@ export const actingKeyboard = (keyboards: readonly KeyboardInfo[] = useApp.getSt
 /** The progress of `kb`; a fresh one while there is none. */
 export function progressOf(book: Record<string, KindProgress>, kb: KeyboardInfo): KindProgress {
   const own = kb.trial && book[kb.trial.key];
-  return own ? followKind(own, kb) : freshKind(kb);
+  return own && !answersGone(own, kb.trial?.open ?? []) ? followKind(own, kb) : freshKind(kb);
 }
 
 /** Keep `p` for the keyboard `key`. */

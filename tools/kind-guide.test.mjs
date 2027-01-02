@@ -37,6 +37,7 @@ import {
   undoOf,
   unreadOf,
   allKeysGo,
+  answersGone,
   keysChangedBefore,
   staysText,
   waitingText,
@@ -281,6 +282,15 @@ test("what still has to go back is said, as the keyboard takes it", () => {
   assert.deepEqual(waitingText(reads, ["keymap"], 1), ["kg.waits.key", "kg.waits.profile"]);
   assert.deepEqual(waitingText(reads, ["keymap"]), ["kg.waits.key", "kg.waits.switch"]);
   assert.deepEqual(waitingText(reads, undefined, 1), []);
+  // Sent three times, and never read back.
+  assert.deepEqual(waitingText(reads, ["keymap"], undefined, true), ["kg.waits.key", "kg.cable.body"]);
+});
+
+test("what worked and is open no more is asked again", () => {
+  const p = { ...freshKind(KINDS.reads), results: { effect: "worked", keymap: "failed" } };
+  assert.equal(answersGone(p, ["effect", "restore"]), false);
+  assert.equal(answersGone(p, []), true);
+  assert.equal(answersGone({ ...p, results: { effect: "failed" } }, []), false, "nothing was ever open");
 });
 
 test("only the keys a manual names are told as the keyboard's", () => {

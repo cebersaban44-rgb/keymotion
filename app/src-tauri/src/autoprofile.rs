@@ -78,6 +78,11 @@ pub trait Host: Send + Sync {
     /// The lighting, key mapping and macros of the keyboard on the cable, as
     /// this computer recorded them.
     fn keyboard(&self) -> Option<Profile>;
+    /// A save was cut off, and nobody knows what the keyboard has of it. Never
+    /// by default.
+    fn unsure(&self) -> bool {
+        false
+    }
     /// Bring that record up to the keyboard first: an "AA" keyboard is read
     /// again, so a change made in another program since the last read is
     /// what the copy to go back to holds (plan D4). Nothing by default.
@@ -732,6 +737,8 @@ impl AutoProfiles {
         };
         let result = profile.as_ref().map(|p| host.write(p));
         let after = if result.is_some() { host.keyboard() } else { None };
+        // Cut off, it went out in part: the record alone doesn't show that.
+        let cut = matches!(result, Some(Err(_))) && host.unsure();
         if result.is_some() {
             // The pages show the keyboard's lighting, key mapping and macros
             // again: their records changed (some, even when it failed).
@@ -760,7 +767,7 @@ impl AutoProfiles {
         let stay = inner.stored.settings.back == AutoBack::Stay;
         let (back, counted) = settle(&what, stay, copy, &keyboard, result.as_ref(), after);
         inner.stored.back = back;
-        if counted {
+        if counted || cut {
             inner.stored.writes += 1;
         }
         if let Err(e) = self.save(&inner.stored) {

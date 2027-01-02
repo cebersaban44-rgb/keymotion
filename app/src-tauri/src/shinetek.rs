@@ -1223,10 +1223,13 @@ impl StDriver {
             && self.no_live_before.is_none_or(|t| Instant::now() >= t)
     }
 
-    /// A still picture as near to the light it has as can be: between two
-    /// alerts of one stream.
+    /// A still picture as near to the light it has as can be, between two
+    /// lights of one stream: the painted keys as they are, or its effect.
     pub fn own_light_frame(&self) -> Vec<(u8, Rgb)> {
         let board = self.kb.board();
+        if let Some(painted) = &self.notes.painted {
+            return painted.clone();
+        }
         let Some(light) = self.notes.light.map(NotedLight::light) else { return Vec::new() };
         let plain = PALETTE.get(usize::from(light.color)).copied();
         let leds: Vec<u8> = board.leds().map(|(led, _)| led).collect();

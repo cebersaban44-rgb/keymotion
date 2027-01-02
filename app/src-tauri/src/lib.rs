@@ -1253,6 +1253,10 @@ impl autoprofile::Host for AutoHost {
         })
     }
 
+    fn unsure(&self) -> bool {
+        usb_model(&self.app).is_some_and(|m| profile_current(&self.app, &m).is_ok_and(|c| c.unsure.any()))
+    }
+
     fn per_key(&self, id: &str) -> Option<(Vec<profiles::LitKey>, u8)> {
         let model = usb_model(&self.app)?;
         let profile = self.profile(id)?;
@@ -1266,7 +1270,16 @@ impl autoprofile::Host for AutoHost {
     }
 
     fn may_write(&self) -> bool {
-        usb_model(&self.app).is_some() && !close_needs_asking(&self.app)
+        // Nor while the guide shows a step on an untried keyboard: the first
+        // write there is the step's own.
+        let in_guide = |d: State<'_, Arc<DeviceHandle>>| {
+            d.snapshot
+                .lock()
+                .is_ok_and(|s| s.keyboards.iter().any(|k| k.trial.as_ref().is_some_and(|t| t.trying.is_some())))
+        };
+        usb_model(&self.app).is_some()
+            && !close_needs_asking(&self.app)
+            && !self.app.try_state::<Arc<DeviceHandle>>().is_some_and(in_guide)
     }
 
     fn write(&self, profile: &profiles::Profile) -> Result<u32, String> {
@@ -2430,7 +2443,7 @@ fn record_of(keyboards: &[KeyboardInfo], model_id: &str) -> String {
 /// ([`record_of`]). Editors' unsaved drafts are not in it. A profile still
 /// fits by model id, so it goes to either family's keyboards.
 pub(crate) fn profile_current(app: &AppHandle, model_id: &str) -> Result<profiles::Current, String> {
-    let (keymap, macros, kept, lacks, record) = {
+    let (keymap, macros, kept, lacks, unsure, record) = {
         let device = app.state::<Arc<DeviceHandle>>();
         let snap = device.snapshot.lock().map_err(|_| "device state unavailable")?;
         let record = record_of(&snap.keyboards, model_id);
@@ -2467,6 +2480,7 @@ pub(crate) fn profile_current(app: &AppHandle, model_id: &str) -> Result<profile
                     lacks
                 })
                 .unwrap_or_default(),
+            profiles::Unsure::of(stored, snap.macros.models.get(&record)),
             record,
         )
     };
@@ -2494,6 +2508,7 @@ pub(crate) fn profile_current(app: &AppHandle, model_id: &str) -> Result<profile
         screen,
         kept,
         lacks,
+        unsure,
     }
     .without_lacking())
 }

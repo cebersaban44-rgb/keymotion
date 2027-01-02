@@ -310,6 +310,11 @@ pub struct StoredLayer {
     /// keyboard's own: their default never comes back ("AA" family).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pinned: Vec<u8>,
+    /// A save of this layer was cut off after a part of it had gone out: the
+    /// keyboard may hold some of both, so nothing is the same as this until
+    /// a save goes well.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unsure: bool,
 }
 
 impl StoredLayer {
@@ -321,7 +326,7 @@ impl StoredLayer {
                 Some((led.to_string(), format!("{:02x}{:02x}{:02x}{:02x}", e[0], e[1], e[2], e[3])))
             })
             .collect();
-        Self { entries, written_ms: Some(written_ms), fixed: Vec::new(), builtin: Vec::new(), pinned: Vec::new() }
+        Self { entries, written_ms: Some(written_ms), ..Self::default() }
     }
 
     /// The stored actions; entries that do not decode are skipped.
@@ -402,6 +407,9 @@ pub struct StoredMacros {
     /// [`StoredKeymap::source`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<String>,
+    /// A save of them was cut off ([`StoredLayer::unsure`]).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unsure: bool,
 }
 
 /// A macro slot the app keeps as the keyboard has it.

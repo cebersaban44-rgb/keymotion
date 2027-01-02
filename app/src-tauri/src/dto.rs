@@ -1399,6 +1399,11 @@ pub struct KeyboardInfo {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub put_back_profile: Option<u8>,
+    /// It was sent often enough and did not read back: it goes again once the
+    /// cable was out.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub put_back_replug: Option<bool>,
     /// The last key code (HID usage, as in `KeyActionInfo.key.code`) the
     /// keyboard's own report carries in this connection: 0x65 or 0xFF on the
     /// keyboards seen so far. Windows drops a code past it, so F13–F24
@@ -1539,6 +1544,7 @@ impl KeyboardInfo {
             put_back_waits: None,
             macro_unseen: None,
             put_back_profile: None,
+            put_back_replug: None,
             // Read by the device actor, from the report descriptors.
             top_key: None,
             top_media: None,

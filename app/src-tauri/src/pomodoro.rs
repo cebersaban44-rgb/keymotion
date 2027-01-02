@@ -548,6 +548,9 @@ struct Inner {
     try_sounded: bool,
     /// Last frame (and brightness) handed to the device, to send only changes.
     sent: Option<(Vec<(u8, Rgb)>, u8)>,
+    /// Its lights were on then: the device hears when their owner turns them
+    /// off.
+    was_on: bool,
     model: Option<(String, KeyMap)>,
     /// The series running is one focus block of this many minutes an agent
     /// started (`focus start --for`), the user's settings unchanged.
@@ -613,6 +616,7 @@ impl PomodoroHandle {
             trying: None,
             try_sounded: false,
             sent: None,
+            was_on: false,
             model: None,
             once: None,
         }));
@@ -887,6 +891,9 @@ impl PomodoroHandle {
                 frame.clone().map(|(colors, b)| LiveFrame { colors, level: level_factor(b) }),
             ));
             inner.sent = frame;
+        }
+        if std::mem::replace(&mut inner.was_on, s.lights) && !s.lights {
+            let _ = device.send(Request::TurnedOff(LightLayer::Timer.feature()));
         }
         if try_ended {
             drop(inner);
