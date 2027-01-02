@@ -10453,8 +10453,8 @@ mod tests {
             on.until("the card on the screen", |on| on.shown().as_deref() == Some("live"));
             on.live.return_after("reminder", Duration::from_millis(50));
             on.until("the still", |on| on.shown().as_deref() == Some(STILL_ID));
-            let state = on.library.lock().unwrap().state(RECORD);
-            assert_eq!(state.uploads_today, 2, "both are counted");
+            // Counted a moment after it is known to show.
+            on.until("both counted", |on| on.library.lock().unwrap().state(RECORD).uploads_today == 2);
 
             on.card("reminder", 2);
             on.until("the next upload", |on| on.uploads.lock().unwrap().len() == 3);
