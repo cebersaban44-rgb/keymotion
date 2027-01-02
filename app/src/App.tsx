@@ -12,6 +12,7 @@ import { SafetyDialogs, useSafetyDialogOpen } from "./components/SafetyDialogs";
 import type { KeyboardInfo } from "./bindings/KeyboardInfo";
 import { FamilyNote, PageFamilyNote } from "./components/FamilyNote";
 import { StalledNotice } from "./components/KeyboardNotices";
+import { ReplugNotice } from "./components/KindGuide";
 import { GuidePanel, PageTrialNote } from "./components/TestGuide";
 import {
   cancelQuit,
@@ -416,6 +417,10 @@ const LOCKED_PAGE: Partial<Record<PageId, { title: MessageKey; desc: MessageKey 
  *  the same note in a place of their own. */
 const SAYS_SILENT: ReadonlySet<PageId> = new Set<PageId>(["lighting", "keymap", "macros", "screen", "profiles", "focus", "gauges", "music", "reminders", "calendar", "games", "agents"]);
 
+/** Pages that say that the cable has to come out before the rest of what the
+ *  guide changed goes back. */
+const SAYS_REPLUG: ReadonlySet<PageId> = new Set<PageId>(["overview", "lighting", "keymap", "macros", "profiles"]);
+
 /** A keyboard page while no keyboard is connected, or with one that hasn't
  *  what the page is about (`kb`). */
 function DeviceLocked({ page, kb }: { page: PageId; kb?: KeyboardInfo }) {
@@ -557,6 +562,7 @@ export default function App() {
               <PageTrialNote page={page} kb={kb} />
               <PageFamilyNote page={page} kb={kb} />
               {kb?.stalled && SAYS_SILENT.has(page) && <StalledNotice kb={kb} className="mb-5" />}
+              {kb && SAYS_REPLUG.has(page) && <ReplugNotice kb={kb} className="mb-5" />}
               {/* A page that fails to draw leaves the sidebar usable. */}
               <ErrorBoundary>
                 {content()}
