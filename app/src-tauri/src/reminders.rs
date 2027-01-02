@@ -1090,7 +1090,9 @@ mod tests {
         let kept = stored.reminders.iter().find(|r| r.id == first.id).unwrap();
         assert!(kept.enabled && !kept.card && !kept.sound);
         assert_eq!(of_agents(&stored.reminders, now), [sooner.clone(), first.clone()], "the next one first");
-        assert_eq!(of_agents(&stored.reminders, now + 20.0 * MINUTE_MS), [first.clone()], "reminders were off");
+        let waits: Vec<String> =
+            of_agents(&stored.reminders, now + 20.0 * MINUTE_MS).into_iter().map(|r| r.id).collect();
+        assert_eq!(waits, [first.id.as_str()], "reminders were off when the sooner one was due");
         // As many as may wait, whoever asks.
         for n in 2..AGENT_WAITING {
             assert!(add_of_agent(&mut stored, &format!("{n}"), later, "my-script", now).is_some());

@@ -235,8 +235,8 @@ export function Agents() {
         {!noCards && s.enabled && s.screen && <LiveScreenNote />}
         <PermissionRow icon={Timer} title={t("ag.focus")} desc={t("ag.focus.desc")} on={s.focus} set={(focus) => set({ focus })} />
         <PermissionRow icon={Layers} title={t("ag.profiles")} desc={t("ag.profiles.desc")} on={s.profiles} set={(profiles) => set({ profiles })} />
-        <PermissionRow icon={BellRing} title={t("ag.reminders")} desc={t("ag.reminders.desc")} on={s.reminders} set={(reminders) => set({ reminders })} />
-        <PermissionRow icon={CalendarClock} title={t("ag.calendar")} desc={t("ag.calendar.desc")} on={s.calendar} set={(calendar) => set({ calendar })} />
+        <PermissionRow data="may-remind" icon={BellRing} title={t("ag.reminders")} desc={t("ag.reminders.desc")} on={s.reminders} set={(reminders) => set({ reminders })} />
+        <PermissionRow data="may-see-meetings" icon={CalendarClock} title={t("ag.calendar")} desc={t("ag.calendar.desc")} on={s.calendar} set={(calendar) => set({ calendar })} />
         <PermissionRow icon={Gamepad2} title={t("ag.hideInGame")} desc={t("ag.hideInGame.desc")} on={s.hideInGame} set={(hideInGame) => set({ hideInGame })} />
       </Rows>
 
@@ -841,6 +841,7 @@ function PermissionRow({
   desc,
   on,
   set,
+  data,
   children,
 }: {
   icon: LucideIcon;
@@ -848,10 +849,11 @@ function PermissionRow({
   desc: string;
   on: boolean;
   set: (v: boolean) => void;
+  data?: string;
   children?: ReactNode;
 }) {
   return (
-    <Row icon={icon} title={title} desc={desc}>
+    <Row icon={icon} title={title} desc={desc} data={data}>
       {children}
       <Toggle state checked={on} onChange={set} label={title} />
     </Row>

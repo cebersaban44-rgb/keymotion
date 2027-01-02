@@ -93,6 +93,10 @@ jobs:
       - name: Build the app with the keyboard simulator
         run: pnpm --dir app tauri build --debug --no-bundle --features sim
 
+      # What the agents run, for the scenarios that ask the app as they do.
+      - name: Build keymotion-cli
+        run: cargo build -p keymotion-cli
+
       - name: Run the scenarios
         env:
           SET: ${{ github.event_name == 'pull_request' && 'short' || inputs.set || 'full' }}

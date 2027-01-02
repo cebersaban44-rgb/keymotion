@@ -6,6 +6,7 @@
 // feature, and the app refuses to start otherwise.
 //
 //   pnpm --dir app tauri build --debug --no-bundle --features sim
+//   cargo build -p keymotion-cli        # for the scenarios of the AI agents
 //   node tools/e2e/run.mjs [--exe target/debug/keymotion.exe] [--only a,b]
 //                          [--set short|full] [--fresh] [--logs dir]
 //
@@ -21,11 +22,11 @@
 // it again with Delete my data in the same run; the inbox scenario does the
 // same with a survey answer.
 
-import { spawn, execFileSync } from "node:child_process";
+import { spawn, spawnSync, execFileSync } from "node:child_process";
 import { createRequire } from "node:module";
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { SCENARIOS, STAGING } from "./scenarios.mjs";
 
@@ -129,6 +130,20 @@ function helpers(page) {
   const click = (selector) =>
     page(`const el = document.querySelector(${JSON.stringify(selector)}); if (!el) throw new Error("no element " + ${JSON.stringify(selector)}); el.click(); return true;`);
   return { invoke, until, text, click, sleep };
+}
+
+/** `keymotion-cli` as an agent runs it, on the simulated app: its exit code
+ *  and its JSON. The pipe is one for the whole computer. Only while this app
+ *  serves it: with the installed one open, that would be asked instead. */
+function cliOf(invoke) {
+  const cli = join(dirname(exe), "keymotion-cli.exe");
+  return async (...args) => {
+    const { server } = await invoke("agents_state");
+    if (!server.running) throw new Error(`another Keymotion has the agents' pipe: ${server.error}`);
+    const r = spawnSync(cli, [...args, "--json", "--no-start"], { encoding: "utf8", timeout: 30000, windowsHide: true });
+    if (r.error) throw new Error(`${cli}: ${r.error.message}`);
+    return { code: r.status, ...JSON.parse(r.stdout) };
+  };
 }
 
 function kill(child) {
@@ -245,7 +260,7 @@ for (const [index, s] of chosen.entries()) {
       steps.push(`${ok ? "ok  " : "FAIL"} ${what}`);
       if (!ok) throw new Error(what);
     };
-    await s.run({ ...h, page: cdp.page, check, log: () => Buffer.concat(out).toString("utf8") });
+    await s.run({ ...h, page: cdp.page, check, cli: cliOf(h.invoke), log: () => Buffer.concat(out).toString("utf8") });
   } catch (e) {
     failed = String(e.message ?? e);
     if (!cdp) writeFileSync(join(logs, `${s.name}.diag.txt`), diagnose());
