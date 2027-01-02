@@ -51,6 +51,7 @@ import { ErrorText } from "../components/ErrorText";
 import { clockTime, intlTag, useT, type MessageKey, type Translate } from "../lib/i18n";
 import { colorNameKey } from "../lib/keyColor";
 import { hasFRow } from "../lib/keyRows";
+import { lacksCards, lacksLive } from "../lib/features";
 import { useActiveKeyboard, useApp } from "../lib/store";
 import { BriefLightsNote } from "../components/BriefLightsNote";
 import { LiveLightsNotice } from "../components/KeyboardNotices";
@@ -80,6 +81,8 @@ function useSpan() {
 
 export function Agents() {
   const t = useT();
+  const kb = useActiveKeyboard();
+  const noCards = lacksCards(kb);
   const state = useAgents((s) => s.state);
   const connections = useAgents((s) => s.connections);
   const configure = useAgents((s) => s.configure);
@@ -148,7 +151,8 @@ export function Agents() {
   };
 
   const lightsNote: MessageKey | null =
-    !s.enabled || state.lights === "shown"
+    // "unsupported": the note above the page says it (FamilyNote.tsx).
+    !s.enabled || state.lights === "shown" || state.lights === "unsupported" || lacksLive(kb)
       ? null
       : (`ag.lights.${state.lights}` as MessageKey);
 
@@ -209,7 +213,7 @@ export function Agents() {
       </div>
 
       <Rows title={t("ag.more")} data="more">
-        <PermissionRow icon={Monitor} title={t("ag.screen")} desc={t("ag.screen.desc")} on={s.screen} set={(screen) => set({ screen })}>
+        {!noCards && <PermissionRow icon={Monitor} title={t("ag.screen")} desc={t("ag.screen.desc")} on={s.screen} set={(screen) => set({ screen })}>
           <select
             value={String(s.screenPerHour)}
             disabled={!s.screen}
@@ -224,7 +228,7 @@ export function Agents() {
               </option>
             ))}
           </select>
-        </PermissionRow>
+        </PermissionRow>}
         <PermissionRow icon={Timer} title={t("ag.focus")} desc={t("ag.focus.desc")} on={s.focus} set={(focus) => set({ focus })} />
         <PermissionRow icon={Layers} title={t("ag.profiles")} desc={t("ag.profiles.desc")} on={s.profiles} set={(profiles) => set({ profiles })} />
         <PermissionRow icon={Gamepad2} title={t("ag.hideInGame")} desc={t("ag.hideInGame.desc")} on={s.hideInGame} set={(hideInGame) => set({ hideInGame })} />
@@ -689,6 +693,8 @@ function LookControls({
   const off = look.effect === "off";
   const options = [...new Set([...DURATIONS, look.durationS])].sort((a, b) => a - b);
   const [tried, setTried] = useState(false);
+  // No light shows on its keys: nothing to try there.
+  const dark = lacksLive(useActiveKeyboard());
   return (
     <>
       <select
@@ -728,7 +734,8 @@ function LookControls({
         <button
           type="button"
           className="btn-secondary"
-          disabled={off}
+          disabled={off || dark}
+          title={dark ? t("lack.live.title") : undefined}
           onClick={() => {
             // The check only once the keys lit; without a keyboard on the
             // cable the page says so.
@@ -892,7 +899,8 @@ function Extras({
   onError: (error: InlineError) => void;
 }) {
   const t = useT();
-  const fRow = hasFRow(useActiveKeyboard()?.geometry);
+  const kb = useActiveKeyboard();
+  const fRow = hasFRow(kb?.geometry);
   const [open, setOpen] = useState<string | null>(null);
   const toggle = (id: string) => () => setOpen((o) => (o === id ? null : id));
   const extra = (id: string, title: MessageKey, on: boolean | null, setOn: ((v: boolean) => void) | null, body: ReactNode) => (
@@ -987,7 +995,8 @@ function Extras({
           {color(s.progress.color, (c) => set({ progress: { ...s.progress, color: c } }))}
         </>,
       )}
-      {extra(
+      {/* Only a card on the screen. */}
+      {!lacksCards(kb) && extra(
         "F",
         "ag.x.longTask",
         s.longTask.on,

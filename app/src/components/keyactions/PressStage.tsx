@@ -5,6 +5,7 @@
 
 import { Check, X } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useFocusOnMount } from "../../lib/focus";
 import type { ActionOutcome } from "../../bindings/ActionOutcome";
 import type { KeyboardInfo } from "../../bindings/KeyboardInfo";
 import type { KeymapLayer } from "../../bindings/KeymapLayer";
@@ -78,6 +79,8 @@ export function PressStage({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<InlineError | null>(null);
   const box = useRef<HTMLElement>(null);
+  // It opens in place of the save bar, whose button had the focus.
+  const heading = useFocusOnMount<HTMLHeadingElement>();
 
   useEffect(() => {
     if (slot === null) return;
@@ -311,7 +314,9 @@ export function PressStage({
           </span>
         )}
         <div role="status">
-          <h2 className="font-display text-[26px] leading-[33px] font-semibold">{title}</h2>
+          <h2 ref={heading} tabIndex={-1} className="font-display text-[26px] leading-[33px] font-semibold outline-none">
+            {title}
+          </h2>
           <p className="mt-1 text-[15px] leading-[21px] text-ink-2">{body}</p>
         </div>
         {/* Where the text goes: the cursor is in it, whatever was in front. */}

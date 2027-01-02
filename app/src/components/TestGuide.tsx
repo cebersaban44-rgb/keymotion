@@ -314,8 +314,9 @@ function PageTrialCard({ kb }: { kb: KeyboardInfo }) {
 }
 
 /** On a page whose feature waits for the guide on this keyboard (a model
- *  nobody tried): what that means, and "Start the test" at that step. */
-export function TrialLockNote({ feature, kb }: { feature: FeatureId; kb: KeyboardInfo | null }) {
+ *  nobody tried): what that means, and "Start the test" at that step.
+ *  `lightOnly`: only the page's light waits, and everything else on it works. */
+export function TrialLockNote({ feature, kb, lightOnly = false }: { feature: FeatureId; kb: KeyboardInfo | null; lightOnly?: boolean }) {
   const t = useT();
   if (featureReason(kb, feature) !== "untested") return null;
   const step = unlockStepOf(feature);
@@ -328,7 +329,7 @@ export function TrialLockNote({ feature, kb }: { feature: FeatureId; kb: Keyboar
       </span>
       <div className="flex min-w-0 flex-1 flex-col gap-1">
         <h2 className="text-[14px] font-semibold">{t("trial.lock.title", { feature: t(`feature.${feature}` as MessageKey) })}</h2>
-        <p className="max-w-[80ch] text-[13px] text-ink-2">{t(tries ? "trial.lock.body" : "err.noWriter")}</p>
+        <p className="max-w-[80ch] text-[13px] text-ink-2">{t(!tries ? "err.noWriter" : lightOnly ? "trial.lock.light" : "trial.lock.body")}</p>
         {tries && (
           <div className="mt-2">
             <button type="button" className="btn-secondary" onClick={() => openGuide(step ?? undefined)} data-trial-lock-start>
@@ -340,6 +341,10 @@ export function TrialLockNote({ feature, kb }: { feature: FeatureId; kb: Keyboar
     </section>
   );
 }
+
+/** The pages under Tools: they save nothing to the keyboard, and only their
+ *  light waits for the guide. */
+const LIGHT_ONLY = new Set(["focus", "gauges", "music", "reminders", "calendar", "games", "agents"]);
 
 /** Above a page whose writing features wait for the guide (the first
  *  that does; the registry's pages; the keyboard's own settings say it on
@@ -356,7 +361,7 @@ export function PageTrialNote({ page, kb }: { page: string; kb: KeyboardInfo | n
   if (!first || guideOpen) return null;
   return (
     <div className="mb-5">
-      <TrialLockNote feature={first} kb={kb} />
+      <TrialLockNote feature={first} kb={kb} lightOnly={LIGHT_ONLY.has(page)} />
     </div>
   );
 }

@@ -5,8 +5,10 @@
 // - KeyboardNotices: nothing is written to it, and why; another program
 //   seems to talk to it. On every page that writes to the keyboard.
 // - StalledNotice: a keyboard of any family that is on the cable and
-//   doesn't answer, and what helps. Only where its state stands (the
-//   Overview, the Connection page); a save says it itself.
+//   doesn't answer, and what helps. Where its state stands (the Overview,
+//   the Connection page), and above every page that saves to it or lights
+//   its keys (App.tsx); saving is off there with the same reason
+//   (lib/aa.ts `writeBlock`).
 // - LiveLightsNotice: live lighting doesn't show on its keys for now, and
 //   why. On every page that turns live lighting on.
 // - PaintedNotice: some keys have colors the app knows nothing of, and what
@@ -134,8 +136,8 @@ function OwnChange({ trialKey }: { trialKey: string }) {
 }
 
 /** The keyboard is connected and doesn't answer: what helps, and "Try
- *  again" for who did it without pulling the cable. Nothing else says so on
- *  the page, and it goes by itself once the keyboard answers. */
+ *  again" for who did it without pulling the cable. It goes by itself once the
+ *  keyboard answers. */
 export function StalledNotice({ kb, className }: { kb: KeyboardInfo; className?: string }) {
   const t = useT();
   const [asking, setAsking] = useState(false);

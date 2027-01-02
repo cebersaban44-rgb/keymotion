@@ -28,7 +28,7 @@ import { EffectThumb } from "../components/EffectThumb";
 import { KeyboardView, type KeyAction } from "../components/KeyboardView";
 import { KeyboardNotices, LiveLightsNotice, PaintedNotice } from "../components/KeyboardNotices";
 import { useWriteBlock } from "../lib/aa";
-import { featureAvailable, lacks } from "../lib/features";
+import { featureAvailable, lacks, lacksLive } from "../lib/features";
 import { getLightingCatalog, setLiveFrame } from "../lib/ipc";
 import { hasPicture } from "../lib/effectPictures";
 import { choosing, effectName, effectsOf, sameEffect, sameOwnLight, standsStill, swatchAt, swatchesOf, withChange } from "../lib/effects";
@@ -93,9 +93,12 @@ export function Lighting({ kb }: { kb: KeyboardInfo }) {
   const mirror = useMirror(usb && drawn && !kb.stalled && tab === "effects", kb.facts.redReadBackIsOpen);
   const perKey = useLighting((s) => s.perKey);
   // The gauges draw the keys while on: the saved lighting does not show.
-  const gaugesOn = useGauges((s) => !!s.state?.settings.enabled);
+  // Neither shows on keys without live lights, whatever is on for another
+  // keyboard.
+  const live = !lacksLive(kb);
+  const gaugesOn = useGauges((s) => live && !!s.state?.settings.enabled);
   // So does music mode while sound plays.
-  const musicOn = useMusic((s) => !!s.state?.settings.enabled);
+  const musicOn = useMusic((s) => live && !!s.state?.settings.enabled);
   const setPage = useApp((s) => s.setPage);
 
   return (
@@ -300,7 +303,9 @@ function EffectsTab({ kb, canWrite, mirror }: { kb: KeyboardInfo; canWrite: bool
         />
         <span className="flex min-w-0 flex-col px-0.5">
           <span className="flex items-center gap-1.5">
-            <span className="truncate text-[13px] leading-[17px]">{effectName(fx.id, t)}</span>
+            <span className="truncate text-[13px] leading-[17px]" title={effectName(fx.id, t)}>
+              {effectName(fx.id, t)}
+            </span>
             {isApplied && <span className="ml-auto h-1.5 w-1.5 shrink-0 rounded-full bg-ok" aria-hidden />}
           </span>
           {notes.length > 0 && <span className="num truncate text-[11.5px] leading-4 text-ink-2">{notes.join(" · ")}</span>}
@@ -319,7 +324,8 @@ function EffectsTab({ kb, canWrite, mirror }: { kb: KeyboardInfo; canWrite: bool
     <>
       <Plate
         kb={kb}
-        colors={mirror ?? drawn}
+        // Nothing chosen yet: no light to draw, not even the one it may have.
+        colors={mirror ?? drawn ?? (current ? null : NO_COLORS)}
         caption={{
           text: t(mirror ? "light.mirror.on" : kb.ownEffects && current && current.id !== 0 && !still ? "light.noPreview" : "light.mirror.off"),
           live: !!mirror,
@@ -495,8 +501,9 @@ function EffectsTab({ kb, canWrite, mirror }: { kb: KeyboardInfo; canWrite: bool
       )}
 
       <ActionBar
-        changes={changes}
-        offer={chosenThere ? t("bar.chosenThere") : oneMoreLevel({ appliedEffect, savedPerKey }, kb) === "effect" ? t("bar.oneMoreLevel") : null}
+        // Nothing chosen, nothing to save: what comes first instead.
+        changes={current || blocked ? changes : null}
+        offer={!current ? t("bar.chooseEffect") : chosenThere ? t("bar.chosenThere") : oneMoreLevel({ appliedEffect, savedPerKey }, kb) === "effect" ? t("bar.oneMoreLevel") : null}
         blocked={blocked}
         canSave={canWrite && !!current}
         onSave={applyEffectDraft}
@@ -508,6 +515,8 @@ function EffectsTab({ kb, canWrite, mirror }: { kb: KeyboardInfo; canWrite: bool
     </>
   );
 }
+
+const NO_COLORS: ColorMap = {};
 
 /** One empty list, so a keyboard without geometry keeps the memos below stable. */
 const NO_KEYS: readonly KeyGeo[] = [];
@@ -535,7 +544,10 @@ function PerKeyTab({ kb, usb, perKey }: { kb: KeyboardInfo; usb: boolean; perKey
   // The preview covers every other light (agents, music, the focus timer,
   // reminders): only while the window is on screen, not in the tray.
   const windowShown = useApp((s) => s.windowShown);
-  const live = usb && livePreview && windowShown;
+  // Nor is there one on keys without live lights: what is painted shows there
+  // once it is saved.
+  const dark = lacksLive(kb);
+  const live = usb && livePreview && !dark && windowShown;
 
   // Select tool: keys stay selected and every colour pick recolours them.
   // The ref mirrors the state so rapid drags and colour picks never see a
@@ -753,9 +765,9 @@ function PerKeyTab({ kb, usb, perKey }: { kb: KeyboardInfo; usb: boolean; perKey
 
       <ActionBar
         left={
-          <label className="flex items-center gap-2.5 text-[14px]" title={t(kb.facts.saysLightLingers ? "light.livePreviewHint.aa" : "light.livePreviewHint")}>
-            <span className={usb ? "text-ink" : "text-ink-3"}>{t("light.livePreview")}</span>
-            <Toggle label={t("light.livePreview")} checked={livePreview} onChange={setLivePreview} disabled={!usb} />
+          <label className="flex items-center gap-2.5 text-[14px]" title={t(dark ? "lack.live.title" : kb.facts.saysLightLingers ? "light.livePreviewHint.aa" : "light.livePreviewHint")}>
+            <span className={usb && !dark ? "text-ink" : "text-ink-3"}>{t("light.livePreview")}</span>
+            <Toggle label={t("light.livePreview")} checked={livePreview && !dark} onChange={setLivePreview} disabled={!usb || dark} />
           </label>
         }
         changes={changes}
@@ -766,7 +778,7 @@ function PerKeyTab({ kb, usb, perKey }: { kb: KeyboardInfo; usb: boolean; perKey
         onAnswer={answerLight}
         onRevert={savedPerKey ? revertPerKey : undefined}
         step="perKey"
-        toSee={!livePreview}
+        toSee={!livePreview || dark}
       />
     </>
   );

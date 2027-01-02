@@ -42,6 +42,11 @@ reportsSettings: boolean,
  */
 briefLights: boolean, 
 /**
+ * The keyboard says which colours its keys show now: the Overview draws
+ * them. Else the drawing stays dark, and the page says so.
+ */
+colorsReadBack: boolean, 
+/**
  * Its effects have numbers of their own (`KeyboardInfo.ownEffects`).
  */
 ownEffects: boolean, 

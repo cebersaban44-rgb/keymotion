@@ -8,7 +8,7 @@ description: AJAZZ AK980 PRO, AULA F75 Max gibi klavyelerde bir ışık efekti s
 import Screenshot from "~/components/Screenshot.astro";
 import { Aside, Steps } from "@astrojs/starlight/components";
 
-**Işıklar** sayfası klavyenizin tuşlarının nasıl yanacağını belirler. Sağ üstte iki sekme vardır: klavyenin kendi animasyonları için **Efektler**, kendi tasarımınız için **Tuş başına renk**.
+**Işıklar** sayfası klavyenizin tuşlarının nasıl yanacağını belirler. Başlığının altında iki sekme vardır: klavyenin kendi animasyonları için **Efektler**, kendi tasarımınız için **Tuş başına renk**.
 
 Adımlar Keymotion'ın çalıştığı her klavyede aynıdır; burada geçen boyutlar ve sınırlar AK980 PRO'nunkilerdir, Keymotion sizin klavyenizinkileri kullanır.
 
@@ -33,7 +33,7 @@ Bluetooth ile de efekt seçip tuşları boyayabilirsiniz, ama bunları kaydedeme
 
 </Steps>
 
-AK980 PRO'da 19 hazır efekt ve **Kapalı** vardır. **Tuşa basınca** etiketi, kendi kendine hareket etmek yerine siz yazdıkça yanan efektleri gösterir. **Varsayılan** etiketi klavyenin fabrika efekti Akan ışık'ı, küçük yeşil nokta da klavyede şu an kayıtlı efekti gösterir.
+AK980 PRO'da 19 hazır efekt ve **Kapalı** vardır. **Tuşa basınca** etiketi, kendi kendine hareket etmek yerine siz yazdıkça yanan efektleri gösterir. **Varsayılan** etiketi klavyenin fabrika efekti Akan ışık'ı, küçük yeşil nokta da klavyede şu an kayıtlı efekti gösterir. Hangi efektin açık olduğunu bildirmeyen bir klavyede nokta Keymotion'ın son gönderdiği efekti gösterir; etiketinde **En son gönderilen** yazar.
 
 | Efektler | Ayarlar |
 |---|---|
@@ -99,6 +99,8 @@ Bir efekt seçmek klavyeyi tek başına değiştirmez. Alttaki çubuk o zaman **
 Kaydetmediğiniz değişiklikler başka bir sayfaya geçince kaybolmaz; kenar çubuğunda **Işıklar**'ın yanındaki nokta onları hatırlatır. Pencereyi değişiklikleri kaydetmeden kapatırsanız Keymotion önce kaydetmek isteyip istemediğinizi sorar.
 
 Bazı klavyeler ışığı alır, ama Keymotion'ın beklemediği bir cevap verir. Keymotion o zaman **Işık istediğiniz gibi mi?** diye sorar. Klavyenize bakın. **Evet, böyle** derseniz ışık kaydedilmiş sayılır ve Keymotion bu klavyede aynı cevabı bir daha sormaz. **Hayır** derseniz yeniden deneyebilir ya da ne olduğunu bize yazabilirsiniz.
+
+Bazı klavyelerde başka bir program ya da başka bir bilgisayardaki Keymotion, tek tek tuşlara Keymotion'ın okuyamadığı renkler vermiş olabilir. Bu tuşlarda hiçbir efekt görünmez. O zaman sayfada **Bazı tuşlarda Keymotion'ın bilmediği renkler var** yazar. **Bu renkleri kaldır** bu renkleri siler; geri getirilemeyecekleri için Keymotion önce bir kez daha sorar.
 
 <Aside type="note" title="Klavye tek bir ışık ayarı saklar">
 Klavyede ya bir efekt ya da bir tuş başına tasarım kayıtlıdır. Efekti kaydetmek klavyedeki tasarımın, tasarımı kaydetmek de efektin yerini alır. Keymotion ikisini de saklar; diğerine dönmek için onun sekmesini açıp yeniden kaydedin.

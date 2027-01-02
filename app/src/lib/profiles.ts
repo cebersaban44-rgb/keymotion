@@ -66,9 +66,13 @@ export function partsOf(p: ProfileInfo): ProfilePart[] {
   return PARTS.filter((part) => p[part] !== null);
 }
 
+/** "Default" can't bring this keyboard's factory light back: Keymotion doesn't
+ *  know it. Its keys and macros still go back. */
+export const defaultKeepsLight = (p: ProfileInfo): boolean => p.builtIn && p.absent.includes("lighting");
+
 /** One sentence: what the profile puts on the keyboard. */
 export function profileSummary(p: ProfileInfo, t: Translate, locale: Locale): string {
-  if (p.builtIn) return t("prof.default.sum");
+  if (p.builtIn) return t(defaultKeepsLight(p) ? "prof.default.sum.keys" : "prof.default.sum");
   const out: string[] = [];
   const l = p.lighting;
   if (l?.kind === "effect") {
@@ -94,7 +98,8 @@ export function effectNoun(mode: number, t: Translate): string {
 /** One sentence: `parts` of `p` aren't loaded, as this keyboard doesn't have
  *  them (an earlier version offered them). `null` for none. */
 export function absentNote(p: ProfileInfo, parts: readonly ProfilePart[], t: Translate, locale: Locale): string | null {
-  if (!parts.length) return null;
+  // What "Default" leaves as it is, its own line says.
+  if (!parts.length || p.builtIn) return null;
   const l = p.lighting;
   const noun = (part: ProfilePart) => {
     if (part !== "lighting" || !l) return t(PART_NOUN[part]);

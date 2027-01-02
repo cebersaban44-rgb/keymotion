@@ -56,7 +56,7 @@ export function useStatus(now: Now | null, switches: LightSwitches, order: reado
     const active = now.state.lights.some((x) => x.light === l);
     if (!on(l) && !active) return { state: "off", text: t("overview.off") };
     if (active) {
-      if (now.away) return { state: "wait", text: t("now.st.cable") };
+      if (now.away) return { state: "wait", text: t(now.away === "lacks" ? "lack.live.off" : "now.st.cable") };
       if (now.stop) return { state: "wait", text: t(now.stop === "preview" ? "now.st.preview" : "now.st.quiet") };
       return { state: "wait", text: main ? t("now.behind", { names: nameOf(main, t) }) : "" };
     }
@@ -142,7 +142,7 @@ export function OrderStep({ now, switches, doing }: { now: Now; switches: LightS
     <div className="now-body [scrollbar-gutter:stable]">
       <p className="px-4 pb-2 text-[13px] leading-[18px] text-ink-2">
         {t("now.order.intro")}
-        {now.away && ` ${t("now.order.cable")}`}
+        {now.away && now.away !== "lacks" && ` ${t("now.order.cable")}`}
       </p>
       <div className="now-fixed is-top" data-lit={now.stop ? true : undefined} data-now-always={now.stop ?? ""}>
         <Lock size={16} strokeWidth={1.6} className="justify-self-center text-ink-3" aria-hidden />

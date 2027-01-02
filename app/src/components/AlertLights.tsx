@@ -19,6 +19,9 @@ export function AlertLightsCard({ kb }: { kb: KeyboardInfo }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<InlineError | null>(null);
   const risk = useRef<HTMLDivElement>(null);
+  const card = useRef<HTMLElement>(null);
+  // The question goes, with the button that answered it: back to the switch.
+  const answered = () => window.setTimeout(() => card.current?.querySelector<HTMLElement>('[role="switch"]')?.focus(), 0);
   useEffect(() => {
     if (reading) risk.current?.focus();
   }, [reading]);
@@ -31,6 +34,7 @@ export function AlertLightsCard({ kb }: { kb: KeyboardInfo }) {
     try {
       await setAlertLights(to);
       setReading(false);
+      if (to) answered();
     } catch (e) {
       setError(inlineError(e, t));
     } finally {
@@ -39,7 +43,7 @@ export function AlertLightsCard({ kb }: { kb: KeyboardInfo }) {
   };
   const body: MessageKey = a.state === "full" ? "alerts.on" : `alerts.${a.state}`;
   return (
-    <section className="card flex flex-col gap-3 p-5" data-alert-lights={a.state}>
+    <section ref={card} className="card flex flex-col gap-3 p-5" data-alert-lights={a.state}>
       <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
         <div className="min-w-[240px] flex-1">
           <h2 className="text-[14px] font-semibold">{t("alerts.title")}</h2>
@@ -79,7 +83,7 @@ export function AlertLightsCard({ kb }: { kb: KeyboardInfo }) {
           <p className="max-w-[76ch]">{t("alerts.risk.body")}</p>
           <p className="max-w-[76ch]">{a.limit === null ? t("alerts.risk.free") : t("alerts.risk.limit", { n: a.limit })}</p>
           <div className="mt-1 flex flex-wrap gap-2">
-            <button type="button" className="btn-secondary" disabled={busy} onClick={() => setReading(false)}>
+            <button type="button" className="btn-secondary" disabled={busy} onClick={() => { setReading(false); answered(); }}>
               {t("alerts.risk.cancel")}
             </button>
             <button type="button" className="btn-primary" disabled={busy} onClick={() => void turn(true)} data-alert-lights-ok>

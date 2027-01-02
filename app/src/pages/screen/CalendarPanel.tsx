@@ -28,6 +28,8 @@ import { calendarCard, calendarWords } from "../../lib/liveCards";
 import { submitLive, useLive } from "../../lib/live";
 import type { Prepared } from "../../lib/screenImport";
 import { singleKey } from "../../lib/keyRows";
+import { briefLights } from "../../lib/differences";
+import { lacksCards, lightWaits } from "../../lib/features";
 import { useActiveKeyboard, useApp } from "../../lib/store";
 import { tNow, useT, type MessageKey } from "../../lib/i18n";
 import { CardSample, FramePlayer, Hint } from "./common";
@@ -81,7 +83,11 @@ export function CalendarBody() {
   const [adding, setAdding] = useState(false);
   const [done, setDone] = useState<string | null>(null);
   // A few keyboards have no Esc: there the top left key blinks (` or Tab).
-  const blinking = singleKey(useActiveKeyboard()?.geometry, c?.settings.reminderKey)?.id;
+  const kb = useActiveKeyboard();
+  const noCards = lacksCards(kb);
+  // No light of a feature shows on its keys: on for other keyboards at most.
+  const dark = briefLights(kb) === "none";
+  const blinking = singleKey(kb?.geometry, c?.settings.reminderKey)?.id;
   const blink = blinking && blinking !== "esc" ? "calendar.corner" : "calendar.reminder";
   if (!c) return null;
   const set = (patch: Parameters<typeof configure>[0]) => configure(patch).catch(console.error);
@@ -90,7 +96,7 @@ export function CalendarBody() {
   return (
     <div className="flex flex-col gap-4" data-calendar>
       {!empty && <Upcoming c={c} />}
-      {!empty && (
+      {!empty && !noCards && (
         <CardSample>
           <CardPreview c={c} />
         </CardSample>
@@ -146,7 +152,7 @@ export function CalendarBody() {
         )}
       </div>
 
-      <div className="grid grid-cols-[repeat(auto-fit,minmax(260px,1fr))] gap-x-6 gap-y-3">
+      {!noCards && <div className="grid grid-cols-[repeat(auto-fit,minmax(260px,1fr))] gap-x-6 gap-y-3">
         <div className="flex flex-col gap-2">
           <span className="text-[13px] font-medium">{t("calendar.lead")}</span>
           <Segmented<string>
@@ -169,7 +175,7 @@ export function CalendarBody() {
             ]}
           />
         </div>
-      </div>
+      </div>}
 
       <div className="flex flex-wrap items-start justify-between gap-3 rounded-lg border border-line px-4 py-3" data-calendar-reminder>
         <span className="flex max-w-[70ch] flex-col">
@@ -178,7 +184,7 @@ export function CalendarBody() {
           <BriefLightsNote />
         </span>
         <span className="flex items-center gap-2">
-          {c.settings.reminder && (
+          {c.settings.reminder && !dark && !lightWaits(kb, "calendar") && (
             <button
               type="button"
               onClick={() => tryReminder().catch(console.error)}
@@ -188,7 +194,7 @@ export function CalendarBody() {
               {t("calendar.reminder.try")}
             </button>
           )}
-          <Toggle checked={c.settings.reminder} onChange={(reminder) => set({ reminder })} label={t(blink)} />
+          <Toggle checked={c.settings.reminder && !dark} disabled={dark} onChange={(reminder) => set({ reminder })} label={t(blink)} />
         </span>
       </div>
       {drawError && <Hint tone="error">{t("err.draw")}</Hint>}

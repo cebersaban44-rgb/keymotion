@@ -7,7 +7,8 @@ import { Toggle } from "../components/controls";
 import { CALENDAR_SOURCE, hhmm, useCalendar } from "../lib/calendar";
 import { useT } from "../lib/i18n";
 import { useLive } from "../lib/live";
-import { useApp } from "../lib/store";
+import { useActiveKeyboard, useApp } from "../lib/store";
+import { lacksCards } from "../lib/features";
 import { CalendarBody, calendarStatus } from "./screen/CalendarPanel";
 import { LiveLightsNotice } from "../components/KeyboardNotices";
 import { CoveredNote } from "../components/nowkeys/PageNotes";
@@ -18,6 +19,7 @@ export function Calendar() {
   const configure = useCalendar((x) => x.configure);
   const live = useLive((x) => x.state);
   const openScreen = useApp((s) => s.openScreen);
+  const noCards = lacksCards(useActiveKeyboard());
   if (!c) return null;
   const key = live ? calendarStatus(live, c, live.showing === CALENDAR_SOURCE) : null;
   const status = key ? (key === "calendar.st.next" && c.nextCardMs != null ? t(key, { time: hhmm(c.nextCardMs) }) : t(key)) : null;
@@ -32,7 +34,7 @@ export function Calendar() {
       <CoveredNote page="calendar" />
 
       <section className="card flex flex-col gap-5 p-5">
-        <div className="flex flex-wrap items-start justify-between gap-4 border-b border-line pb-4">
+        {!noCards && <div className="flex flex-wrap items-start justify-between gap-4 border-b border-line pb-4">
           <span className="flex min-w-0 max-w-[70ch] flex-1 flex-col gap-1">
             <span className="text-[14px] font-semibold">{t("calendar.screen")}</span>
             <span className="text-[12px] text-ink-3">{t("calendar.body")}</span>
@@ -53,7 +55,7 @@ export function Calendar() {
             onChange={(screen) => configure({ screen }).catch(console.error)}
             label={t("calendar.screen")}
           />
-        </div>
+        </div>}
         <CalendarBody />
       </section>
     </div>

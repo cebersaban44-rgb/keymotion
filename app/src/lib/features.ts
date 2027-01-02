@@ -75,9 +75,11 @@ export function storesOnKeyboard(f: FeatureInfo): boolean {
 export function featureState(id: FeatureId, kb: KeyboardInfo): FeatureState {
   const f = featureInfo(id);
   // Live lights and the mirror work key by key: nothing to draw on without
-  // the key layout (catch.rs `feature_states`).
-  const byKey = id === "mirror" || f.writes.includes("live");
-  if (byKey && kb.connection === "usb" && !kb.geometry) return { ok: false, reason: "capability" };
+  // the key layout; and a family may show none (catch.rs `feature_states`).
+  const live = f.writes.includes("live");
+  if (kb.connection === "usb" && (((id === "mirror" || live) && !kb.geometry) || (live && !kb.facts.liveLights))) {
+    return { ok: false, reason: "capability" };
+  }
   if (featureAvailable(id, kb.features) && f.connections.includes(kb.connection)) return { ok: true };
   const works = CONNECTIONS.filter((c) => c !== kb.connection && offeredOn(f, c, kb.modes));
   if (works.length === 0) return { ok: false, reason: "capability" };
@@ -147,6 +149,35 @@ export function lacks(kb: KeyboardInfo | null | undefined, id: FeatureId): boole
   if (!kb || kb.connection !== "usb" || kb.key === "offline") return false;
   const state = featureState(id, kb);
   return !state.ok && state.reason === "capability";
+}
+
+/** No live light ever shows on the keys of the keyboard on the cable (music,
+ *  gauges, a game's, the focus timer's, an agent's): it has no lights, where
+ *  its keys are isn't known, or its family shows none
+ *  (`KeyboardFacts.liveLights`). The pages say so and can't turn one on for it;
+ *  what is on stays on for its owner's other keyboards. */
+export const lacksLive = (kb: KeyboardInfo | null | undefined): boolean => lacks(kb, "gauges");
+
+/** The light of `id` doesn't show on the keyboard on the cable for now: nobody
+ *  has tried it there, it is paused, or the keyboard doesn't answer. It can
+ *  still be turned on. */
+export function lightWaits(kb: KeyboardInfo | null | undefined, id: FeatureId): boolean {
+  if (!kb || kb.connection !== "usb" || lacksLive(kb)) return false;
+  const reason = featureReason(kb, id);
+  return kb.stalled || reason === "untested" || reason === "paused";
+}
+
+/** A keyboard is there and no card can show on it: it has no screen, or none
+ *  the cards are drawn for. The pages leave the cards out then, and what is
+ *  set for another keyboard stays. Without a keyboard nothing is left out. */
+export function lacksCards(kb: KeyboardInfo | null | undefined): boolean {
+  return !!kb && kb.key !== "offline" && (!kb.screen || featureReason(kb, "screen.live") === "unsupported");
+}
+
+/** Nobody has seen a way of writing work on it yet, so it is asked nothing on
+ *  its own (device.rs `all_locked`; a restore is the guide's way out). */
+export function nothingOpen(kb: KeyboardInfo): boolean {
+  return kb.trial?.standing === "untested" && !kb.trial.trying && kb.trial.open.every((s) => s === "restore");
 }
 
 /** Whether `id` waits for the test guide on `kb` (a model nobody tried). */
