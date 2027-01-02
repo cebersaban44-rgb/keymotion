@@ -1327,7 +1327,7 @@ impl Core {
                 ErrorCode::NeedsUsb,
                 "Keymotion has not read the keys of this keyboard yet, so it does not know what they do.",
             )
-            .with_hint("It reads them when the keyboard is on its USB cable. Tell the user.")),
+            .with_hint("It reads them over the USB cable, once the keyboard is connected. Tell the user.")),
             Some(AgentKeysProblem::Unsaved) => Err(AgentError::new(
                 ErrorCode::NotNow,
                 "The user has opened a proposal and not saved it yet: one at a time, for all agents.",

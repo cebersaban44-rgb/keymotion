@@ -30,10 +30,10 @@ import { codeFromHid } from "./hidCodes";
 import { allowProposalsAgain, answerAgentKeys, getAgentProposal, onAgentKeys, onAgentProposal, tellAgentProposal } from "./ipc";
 import { useActions, viewOf, type KeyActionView } from "./keyActions";
 import { F13, F24 } from "./keyReach";
-import { FN_USAGE, LAYERS, normalize, sameAction, useKeymap, type Layers } from "./keymap";
+import { adoptKeymapRecord, FN_USAGE, LAYERS, normalize, sameAction, useKeymap, type Layers } from "./keymap";
 import { dirtyKeys, giveMacro, loadKeysAndMacros, macrosShut, useSaving, type KeyAt } from "./keysAndMacros";
 import { useLayout } from "./layout";
-import { budgetOf, dirtySlots, roomForOne, stepsLeft, useMacros, withNew, type Slots } from "./macros";
+import { adoptMacrosRecord, budgetOf, dirtySlots, roomForOne, stepsLeft, useMacros, withNew, type Slots } from "./macros";
 import { fast, plain } from "./macroSpeed";
 import { pressesOf } from "./recording";
 import { activeKeyboard, hasOnCable, useApp } from "./store";
@@ -314,7 +314,16 @@ export async function answerTo(ask: Pick<AgentKeysAsk, "changes">): Promise<Agen
   if (!hasOnCable(kb, "keymap") || !kb.geometry || (ask.changes && writeBlock(kb, tNow, "keymap"))) return { ...NOTHING, problem: "closed" };
   const here = () => useKeymap.getState().recordId === kb.recordId && useMacros.getState().recordId === kb.recordId;
   if (!here()) await loadKeysAndMacros(kb.recordId);
-  if (unread(kb)) return { ...NOTHING, problem: "unread" };
+  // On its cable a keyboard is read a moment after it is connected, and the
+  // app is started: that is waited for, well within the time an answer has.
+  for (let more = onCable(kb) ? 7 : 0; here() && unread(kb); more--) {
+    await Promise.all([adoptKeymapRecord(kb.recordId), adoptMacrosRecord(kb.recordId)]);
+    if (!unread(kb)) break;
+    if (more === 0) return { ...NOTHING, problem: "unread" };
+    await new Promise((done) => setTimeout(done, 300));
+  }
+  // Another keyboard meanwhile.
+  if (!here()) return { ...NOTHING, problem: "no-keyboard" };
   const answer = { ...NOTHING, recordId: kb.recordId, model: kb.modelName, needsCable: !onCable(kb) };
   if (!ask.changes) return { ...answer, keys: keysNow(kb) };
   // Also one from before the last start, which the backend knows nothing of.

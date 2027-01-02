@@ -630,7 +630,16 @@ test("the page's own rules say which keys a proposal can't have", async () => {
 });
 
 test("nothing is proposed for keys that nobody has read yet", async () => {
-  const k = await start("aa", { over: board("aa") });
+  // Just connected: a moment later they are, and the page looks for itself.
+  const fresh = await start("aa", { over: board("aa") });
+  fresh.on.unread = true;
+  await app.loadKeysAndMacros(fresh.id);
+  assert.equal(useKeymap.getState().readMs, null);
+  setTimeout(() => (fresh.on.unread = false), 100);
+  assert.equal((await backend.ask([does("f9", MUTE)])).problem, null);
+
+  // Without the cable nothing reads them.
+  const k = await start("aa", { over: { ...board("aa"), connection: "bluetooth", hasCommandChannel: false } });
   const p = await proposed(k, [does("f9", MUTE)]);
   backend.boards[k.id].unread = true;
   await app.loadKeysAndMacros(k.id);

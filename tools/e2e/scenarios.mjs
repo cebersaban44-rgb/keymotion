@@ -1108,7 +1108,7 @@ export const SCENARIOS = [
       await h.until(`document.querySelector('[data-row="may-propose-keys"] [role="switch"]').getAttribute("aria-checked") === "true"`, "the switch on");
 
       const before = await h.cli("keymap", "list");
-      h.check(before.ok && Array.isArray(before.data.keys), "what the keys do now");
+      h.check(before.ok && Array.isArray(before.data.keys), `what the keys do now${before.ok ? "" : ` (${before.error?.message})`}`);
       const bad = await h.cli("keymap", "propose", "--key", "fn", "--does", "mute");
       h.check(!bad.ok && /Fn itself/.test(bad.error.message), "the page's rules answer: not Fn");
       const file = join(tmpdir(), `keymotion-e2e-keys-${process.pid}.json`);
