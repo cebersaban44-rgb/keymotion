@@ -108,8 +108,10 @@ pub fn json_safe(line: String) -> String {
     let mut out = String::with_capacity(line.len() + 12);
     for c in line.chars() {
         if is_unsafe_char(c) {
-            // Every one of them is in the Basic Multilingual Plane.
-            out.push_str(&format!("\\u{:04x}", u32::from(c)));
+            // One outside the Basic Multilingual Plane takes two, as JSON has it.
+            for unit in c.encode_utf16(&mut [0; 2]) {
+                out.push_str(&format!("\\u{unit:04x}"));
+            }
         } else {
             out.push(c);
         }
@@ -278,10 +280,10 @@ mod tests {
         assert_eq!(human_error(&e), "error: bad\\u{1B}]0;title\\u{7}\\nnext\nhint: \\u{202E}gnp.exe\n");
         // JSON: C0 by serde_json, DEL, C1 and direction overrides here; the
         // value reads back the same.
-        let raw = "a\u{1b}b\u{7f}c\u{9b}d\u{202e}e";
+        let raw = "a\u{1b}b\u{7f}c\u{9b}d\u{202e}e\u{e0041}f";
         let line = success_json("x", &json!({ "v": raw }), &[]);
         assert!(!line.chars().any(is_unsafe_char), "{line}");
-        for escape in [r"\u001b", r"\u007f", r"\u009b", r"\u202e"] {
+        for escape in [r"\u001b", r"\u007f", r"\u009b", r"\u202e", r"\udb40\udc41"] {
             assert!(line.contains(escape), "{escape}: {line}");
         }
         let back: Value = serde_json::from_str(&line).unwrap();

@@ -33,6 +33,15 @@ focus: boolean,
  */
 profiles: boolean, 
 /**
+ * Agents may set one-time reminders, and see and cancel those agents
+ * set.
+ */
+reminders: boolean, 
+/**
+ * Agents may see when the meetings of the next 24 hours are: times only.
+ */
+calendar: boolean, 
+/**
  * Agents may change the looks and the behaviour below.
  */
 agentsMayEdit: boolean, 

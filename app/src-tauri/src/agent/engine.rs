@@ -59,6 +59,9 @@ use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 
 pub const MAX_PER_SOURCE: usize = 8;
+/// Said with every refusal while access is off. An agent in a sandbox would
+/// else ask to run the same outside of it.
+const ACCESS_OFF_HINT: &str = "The user can turn it on in Keymotion › Tools › AI agents. Tell them, and go on without it: do not retry, and do not look for another way round it.";
 /// Sources with lights at once.
 pub const MAX_SOURCES: usize = 64;
 pub const RATE_PER_SECOND: usize = 20;
@@ -489,7 +492,7 @@ impl Engine {
     ) -> Result<Value, AgentError> {
         if !self.settings.enabled {
             return Err(AgentError::new(ErrorCode::AgentAccessOff, "Agent access is off in Keymotion.")
-                .with_hint("The user can turn it on in Keymotion › Tools › AI agents."));
+                .with_hint(ACCESS_OFF_HINT));
         }
         match command {
             Command::Signal(args) => self.signal(source, &args, lights, now, id),
@@ -1263,7 +1266,7 @@ impl Engine {
             Ok(())
         } else {
             Err(AgentError::new(ErrorCode::AgentAccessOff, "Agent access is off in Keymotion.")
-                .with_hint("The user can turn it on in Keymotion › Tools › AI agents."))
+                .with_hint(ACCESS_OFF_HINT))
         }
     }
 

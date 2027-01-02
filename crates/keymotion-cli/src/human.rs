@@ -115,6 +115,12 @@ pub fn status(data: &Value) -> String {
         out.push(line);
     }
     out.push(format!("Lights: {}", lights_word(&text(data, "lights"))));
+    if let (Some(left), Some(of)) = (data["lights_today"]["left"].as_u64(), data["lights_today"]["of"].as_u64()) {
+        out.push(match of {
+            0 => "This keyboard shows no agent lights by themselves: the user has not turned them on.".to_string(),
+            _ => format!("This keyboard takes {of} agent lights a day: {left} left today."),
+        });
+    }
     let signals = data["signals"].as_array().map(Vec::as_slice).unwrap_or_default();
     if signals.is_empty() {
         out.push("No agent lights on.".to_string());
@@ -221,17 +227,37 @@ pub fn lit_warnings(data: &Value) -> Vec<String> {
                 .to_string(),
         ),
         Some("night") => out.push("Not visible now: the user turned agents' lights off for the night.".to_string()),
+        Some("day_limit") => out.push(
+            "Not visible: today's agent lights are used up on this keyboard. Keymotion may send a notification instead."
+                .to_string(),
+        ),
+        Some("turned_off") => out.push(
+            "Not visible: on this keyboard lights come by themselves only if the user turns that on, and they have not."
+                .to_string(),
+        ),
         Some(other) => out.push(format!("Not visible now ({}).", printable(other))),
         None if data.get("lit") != Some(&Value::Bool(false)) && data.get("shown") == Some(&Value::Bool(false)) => {
             out.push("Not visible now: another light covers these keys; it shows when that one ends.".to_string())
         }
         None => {}
     }
+    out.extend(lights_today_warnings(data));
     let evicted = texts(data, "evicted");
     if !evicted.is_empty() {
         out.push(format!("A source keeps at most 8 lights: {} went to make room.", evicted.join(", ")));
     }
     out
+}
+
+/// On a keyboard that takes only some lights a day: how many are left.
+pub fn lights_today_warnings(data: &Value) -> Vec<String> {
+    let today = &data["lights_today"];
+    match (today["left"].as_u64(), today["of"].as_u64()) {
+        (Some(left), Some(of)) if left > 0 => vec![format!(
+            "This keyboard takes only {of} agent lights a day, {left} left: keep them for \"waiting for you\" and \"done\"."
+        )],
+        _ => Vec::new(),
+    }
 }
 
 /// `scene` and `spell`.
@@ -318,6 +344,66 @@ pub fn clear(data: &Value) -> String {
     match data["cleared"].as_u64().unwrap_or(0) {
         0 => "Nothing to clear.".to_string(),
         n => format!("Cleared {}.", plural(n, "light", "lights")),
+    }
+}
+
+/// `2027-01-02T15:42+01:00` as people read it: `2027-01-02 15:42`.
+fn moment(v: &Value, key: &str) -> String {
+    text(v, key).chars().take(16).map(|c| if c == 'T' { ' ' } else { c }).collect()
+}
+
+/// `remind add`, `remind list` and `remind cancel`.
+pub fn remind(data: &Value) -> String {
+    if data["cancelled"].as_bool() == Some(true) {
+        return format!("Reminder {} is gone.", text(data, "id"));
+    }
+    if let Some(list) = data["reminders"].as_array() {
+        if list.is_empty() {
+            return "No reminder set by an agent is waiting.".to_string();
+        }
+        return list
+            .iter()
+            .map(|r| format!("{}  {}  {}", text(r, "id"), moment(r, "at"), text(r, "title")))
+            .collect::<Vec<_>>()
+            .join("\n");
+    }
+    let left = data["in_ms"].as_u64().map(duration).unwrap_or_default();
+    format!("Reminder {} set: \"{}\", {} (in {left}).", text(data, "id"), text(data, "title"), moment(data, "at"))
+}
+
+/// `calendar`: the times, one meeting a line.
+pub fn calendar(data: &Value) -> String {
+    let meetings = data["meetings"].as_array().map(Vec::as_slice).unwrap_or_default();
+    if meetings.is_empty() {
+        return match data["calendars"].as_u64() {
+            Some(0) | None => "No calendar is on in Keymotion.".to_string(),
+            _ => "No meetings in the next 24 hours.".to_string(),
+        };
+    }
+    let mut out = vec!["Meetings in the next 24 hours:".to_string()];
+    for m in meetings {
+        let (start, end) = (moment(m, "start"), moment(m, "end"));
+        // The day once, unless it ends on another.
+        let end = match (start.split_once(' '), end.split_once(' ')) {
+            (Some((a, _)), Some((b, clock))) if a == b => clock.to_string(),
+            _ => end,
+        };
+        out.push(format!("  {start} - {end}{}", if flag(m, "now") { "  (now)" } else { "" }));
+    }
+    out.join("\n")
+}
+
+pub fn calendar_warnings(data: &Value) -> Vec<String> {
+    match (data["calendars"].as_u64().unwrap_or(0), data["not_read"].as_u64().unwrap_or(0)) {
+        (0, _) => vec![
+            "Nothing is known about the user's meetings: this does not mean that they are free. Say so, or ask them."
+                .to_string(),
+        ],
+        (_, 0) => Vec::new(),
+        (all, n) => vec![format!(
+            "{n} of {} could not be read last time: a meeting may be missing.",
+            plural(all, "calendar", "calendars")
+        )],
     }
 }
 
@@ -630,6 +716,48 @@ mod tests {
         assert!(lit_warnings(&busy).is_empty());
         let bar = json!({"id": "cli:progress", "shown": true, "lit": true, "expires_in_ms": 600000, "percent": 42.5, "replaced": true});
         assert_eq!(lit("progress", &bar), "Progress cli:progress at 42.5% on for 10m.");
+    }
+
+    #[test]
+    fn a_keyboard_with_a_daily_number_says_what_is_left() {
+        let lit = |hidden: Value, left: u32, of: u32| json!({"id": "cli:light", "shown": hidden.is_null(), "lit": true, "expires_in_ms": 60000, "hidden": hidden, "lights_today": {"left": left, "of": of}});
+        let w = lit_warnings(&lit(Value::Null, 3, 10));
+        assert!(w.len() == 1 && w[0].contains("10 agent lights a day, 3 left"), "{w:?}");
+        let w = lit_warnings(&lit(json!("day_limit"), 0, 10));
+        assert!(w.len() == 1 && w[0].contains("used up"), "{w:?}");
+        let w = lit_warnings(&lit(json!("turned_off"), 0, 0));
+        assert!(w.len() == 1 && w[0].contains("only if the user turns that on"), "{w:?}");
+        let mut s = running_status();
+        assert!(!status(&s).contains("a day"));
+        s["lights_today"] = json!({"left": 3, "of": 10});
+        assert!(status(&s).contains("This keyboard takes 10 agent lights a day: 3 left today."));
+    }
+
+    #[test]
+    fn reminders_and_meetings_read_in_lines() {
+        let set = json!({"id": "a1", "title": "Dağıtıma bak", "at": "2027-01-02T15:42+01:00", "in_ms": 1_200_000});
+        assert_eq!(remind(&set), "Reminder a1 set: \"Dağıtıma bak\", 2027-01-02 15:42 (in 20m).");
+        assert_eq!(remind(&json!({"reminders": [set]})), "a1  2027-01-02 15:42  Dağıtıma bak");
+        assert_eq!(remind(&json!({"reminders": []})), "No reminder set by an agent is waiting.");
+        assert_eq!(remind(&json!({"id": "a1", "cancelled": true})), "Reminder a1 is gone.");
+        let m = |start: &str, end: &str, now: bool| json!({"start": start, "end": end, "now": now});
+        let busy = json!({"calendars": 2, "not_read": 1, "meetings": [
+            m("2027-01-02T15:00+01:00", "2027-01-02T15:30+01:00", true),
+            m("2027-01-02T23:30+01:00", "2027-01-03T00:30+01:00", false),
+        ]});
+        assert_eq!(
+            calendar(&busy),
+            "Meetings in the next 24 hours:\n  2027-01-02 15:00 - 15:30  (now)\n  2027-01-02 23:30 - 2027-01-03 00:30"
+        );
+        assert!(calendar_warnings(&busy)[0].contains("1 of 2 calendars"));
+        let none = json!({"calendars": 0, "not_read": 0, "meetings": []});
+        assert_eq!(calendar(&none), "No calendar is on in Keymotion.");
+        assert!(calendar_warnings(&none)[0].contains("does not mean that they are free"));
+        let free = json!({"calendars": 1, "not_read": 0, "meetings": []});
+        assert_eq!(
+            (calendar(&free).as_str(), calendar_warnings(&free).len()),
+            ("No meetings in the next 24 hours.", 0)
+        );
     }
 
     #[test]

@@ -2107,6 +2107,9 @@ pub struct TrayTexts {
     pub card_skip_words: CardSkipWords,
     #[serde(default)]
     pub agent_words: AgentWords,
+    /// The line of a reminder's notification that an agent set. `{agent}`.
+    #[serde(default)]
+    pub reminder_by_agent: String,
     /// The menu's first line while a new version waits. `{version}`.
     pub update_available: String,
     /// The same once it is downloaded, to install it now. `{version}`.
@@ -2287,6 +2290,7 @@ impl Default for TrayTexts {
             alert_meeting: s("A meeting is about to start"),
             card_skip_words: CardSkipWords::default(),
             agent_words: AgentWords::default(),
+            reminder_by_agent: s("A reminder from an AI agent: {agent}"),
             update_available: s("Update available: Keymotion {version}"),
             update_ready: s("Install now: Keymotion {version}"),
             update_tooltip: s("update available"),
@@ -2416,6 +2420,10 @@ pub struct AlertLightsInfo {
     pub limit: Option<u32>,
     /// Of them, how many for agents.
     pub agents: Option<u32>,
+    /// How many of agents may still come today.
+    pub agents_left: Option<u32>,
+    /// A light that stays is on: they show over it, and aren't counted.
+    pub over: bool,
     /// One that comes now lights the keys.
     pub shows: bool,
 }
@@ -4184,6 +4192,11 @@ pub struct Reminder {
     pub card: bool,
     /// The Windows notification sound.
     pub sound: bool,
+    /// The AI agent that set it (`claude-code`): it comes once, as a
+    /// notification, and is gone then. Changed by the user it is theirs.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub by: Option<String>,
 }
 
 impl Default for Reminder {
@@ -4198,6 +4211,7 @@ impl Default for Reminder {
             enabled: true,
             card: true,
             sound: false,
+            by: None,
         }
     }
 }
@@ -5261,6 +5275,11 @@ pub struct AgentSettings {
     pub focus: bool,
     /// Agents may save a profile's lighting (a later step).
     pub profiles: bool,
+    /// Agents may set one-time reminders, and see and cancel those agents
+    /// set.
+    pub reminders: bool,
+    /// Agents may see when the meetings of the next 24 hours are: times only.
+    pub calendar: bool,
     /// Agents may change the looks and the behaviour below.
     pub agents_may_edit: bool,
     /// The agents' lights wait while a game wants the keyboard left alone.
@@ -5285,6 +5304,8 @@ impl Default for AgentSettings {
             screen: false,
             focus: false,
             profiles: false,
+            reminders: false,
+            calendar: false,
             agents_may_edit: true,
             hide_in_game: true,
             screen_per_hour: 4,

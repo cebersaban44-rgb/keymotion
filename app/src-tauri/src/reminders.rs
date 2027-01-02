@@ -16,6 +16,10 @@
 //!   5 minutes, which a locked screen also gives) and count again from the
 //!   return. Timed ones go off anyway.
 //! * The card shows absolute times only, so it never goes stale.
+//! * An AI agent may set one too, if the user lets it (agent/mod.rs): once,
+//!   always with a notification (the user didn't set it and couldn't tell
+//!   what the wave is about), without card or sound, and gone from the list
+//!   when it went off. No wave where each light counts: those are the user's.
 //! * A Windows notification comes too when the user turns it on, and always
 //!   while the keyboard is not on the USB cable (the keys cannot light up).
 //!   It says why when the reminder's card could not go on the screen.
@@ -100,7 +104,13 @@ const BACK_AFTER: Duration = Duration::from_secs(5);
 const TRY_CARD_BACK: Duration = Duration::from_secs(60);
 const TICK: Duration = Duration::from_secs(1);
 const TICK_WAVE: Duration = Duration::from_millis(33);
+/// The user's own. Agents' are counted apart ([`AGENT_WAITING`]): neither
+/// takes the other's room.
 const MAX_REMINDERS: usize = 20;
+/// Reminders of agents that may wait at a time, all agents together.
+pub const AGENT_WAITING: usize = 5;
+/// The colour of their wave.
+const AGENT_COLOR: Rgb = [255, 176, 32];
 const MAX_TITLE: usize = 40;
 const MAX_NOTE: usize = 60;
 
@@ -160,6 +170,88 @@ fn clean(mut r: Reminder, now: f64) -> Result<Reminder, String> {
         }
     };
     Ok(r)
+}
+
+/// A reminder as agents see it: one that agents set.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AgentReminder {
+    pub id: String,
+    pub title: String,
+    pub at_ms: f64,
+    /// Who set it, by its own word.
+    pub agent: String,
+}
+
+/// Those that wait at `now`. One whose time went by while reminders were off
+/// waits for nothing.
+fn of_agents(list: &[Reminder], now: f64) -> Vec<AgentReminder> {
+    let mut out: Vec<AgentReminder> = list
+        .iter()
+        .filter(|r| r.enabled)
+        .filter_map(|r| match (&r.by, &r.when) {
+            (Some(agent), ReminderWhen::Once { at }) if *at + GRACE_MS > now => {
+                Some(AgentReminder { id: r.id.clone(), title: r.title.clone(), at_ms: *at, agent: agent.clone() })
+            }
+            _ => None,
+        })
+        .collect();
+    out.sort_by(|a, b| a.at_ms.total_cmp(&b.at_ms));
+    out
+}
+
+/// Put an agent's reminder in `stored`, for `at`. `None`: as many as may wait
+/// do already.
+fn add_of_agent(stored: &mut Stored, title: &str, at: f64, agent: &str, now: f64) -> Option<AgentReminder> {
+    if of_agents(&stored.reminders, now).len() >= AGENT_WAITING {
+        return None;
+    }
+    let id = (0..).map(|n| format!("a{:x}{n}", now as u64)).find(|id| stored.reminders.iter().all(|r| r.id != *id))?;
+    stored.reminders.push(Reminder {
+        id: id.clone(),
+        title: title.to_string(),
+        color: AGENT_COLOR,
+        when: ReminderWhen::Once { at },
+        card: false,
+        by: Some(agent.to_string()),
+        ..Reminder::default()
+    });
+    stored.fired.insert(id.clone(), now);
+    Some(AgentReminder { id, title: title.to_string(), at_ms: at, agent: agent.to_string() })
+}
+
+/// Take an agent's reminder out of `stored`: whether it was there. One of the
+/// user's own is not there for an agent.
+fn cancel_of_agent(stored: &mut Stored, id: &str) -> bool {
+    let before = stored.reminders.len();
+    stored.reminders.retain(|r| r.by.is_none() || r.id != id);
+    let gone = stored.reminders.len() < before;
+    if gone {
+        stored.fired.remove(id);
+    }
+    gone
+}
+
+/// Agents' reminders whose time has gone by leave the list: nobody would tidy
+/// it up after them.
+fn drop_done_of_agents(stored: &mut Stored) {
+    let Stored { reminders, fired, .. } = stored;
+    reminders.retain(|r| {
+        let done = r.by.is_some() && !r.enabled;
+        if done {
+            fired.remove(&r.id);
+        }
+        !done
+    });
+}
+
+/// When the clock shows `minute` (after midnight) today, or on `date`; `None`
+/// for a day or a time there is not (30 February, a skipped hour).
+pub fn at_clock(tz: &TimeZone, now: f64, date: Option<(i16, i8, i8)>, minute: u16) -> Option<f64> {
+    let day = match date {
+        Some((y, m, d)) => Date::new(y, m, d).ok()?,
+        None => date_of(tz, now)?,
+    };
+    at_minute(tz, day, minute)
 }
 
 /// Since when a saved reminder counts: its times up to then are over. That is
@@ -461,11 +553,11 @@ impl RemindersHandle {
         self.state()
     }
 
-    /// Add a reminder (empty id) or change one. Its times count from now:
-    /// a time that went by today does not go off.
+    /// Add a reminder (empty id) or change one: the user's own from then on.
+    /// Its times count from now: a time that went by today does not go off.
     pub fn save_reminder(&self, reminder: Reminder) -> Result<ReminderState, String> {
         let now = now_ms();
-        let mut r = clean(reminder, now)?;
+        let mut r = Reminder { by: None, ..clean(reminder, now)? };
         let stored = {
             let mut inner = self.inner.lock().map_err(|_| "reminders unavailable")?;
             let from = counts_from(&r.when, now, inner.stored.fired.get(&r.id).copied());
@@ -476,7 +568,7 @@ impl RemindersHandle {
             match list.iter_mut().find(|x| !r.id.is_empty() && x.id == r.id) {
                 Some(slot) => *slot = r.clone(),
                 None => {
-                    if list.len() >= MAX_REMINDERS {
+                    if list.iter().filter(|x| x.by.is_none()).count() >= MAX_REMINDERS {
                         return Err("too many reminders".into());
                     }
                     r.id = format!("r{:x}{}", now as u64, list.len());
@@ -492,6 +584,52 @@ impl RemindersHandle {
         self.wake();
         self.emit();
         self.state()
+    }
+
+    /// What agents set and has not come yet, and whether reminders go off at
+    /// all.
+    pub fn of_agents(&self) -> Result<(Vec<AgentReminder>, bool), String> {
+        let inner = self.inner.lock().map_err(|_| "reminders unavailable")?;
+        Ok((of_agents(&inner.stored.reminders, now_ms()), inner.stored.settings.enabled))
+    }
+
+    /// An agent's reminder, checked by the caller (agent/mod.rs). `None`: as
+    /// many as may wait do already.
+    pub fn add_of_agent(&self, title: &str, at: f64, agent: &str) -> Result<Option<AgentReminder>, String> {
+        let now = now_ms();
+        let (added, stored) = {
+            let mut inner = self.inner.lock().map_err(|_| "reminders unavailable")?;
+            let Some(added) = add_of_agent(&mut inner.stored, title, at, agent, now) else { return Ok(None) };
+            (added, inner.stored.clone())
+        };
+        tracing::info!(id = %added.id, "an agent set a reminder");
+        if let Err(e) = self.save(&stored) {
+            // It would be lost with the next start: not set, then.
+            if let Ok(mut inner) = self.inner.lock() {
+                cancel_of_agent(&mut inner.stored, &added.id);
+            }
+            return Err(e);
+        }
+        self.wake();
+        self.emit();
+        Ok(Some(added))
+    }
+
+    /// Take an agent's reminder away: whether it was there.
+    pub fn cancel_of_agent(&self, id: &str) -> Result<bool, String> {
+        let stored = {
+            let mut inner = self.inner.lock().map_err(|_| "reminders unavailable")?;
+            if !cancel_of_agent(&mut inner.stored, id) {
+                return Ok(false);
+            }
+            inner.anchors.remove(id);
+            inner.stored.clone()
+        };
+        tracing::info!(%id, "an agent took its reminder away");
+        self.save(&stored)?;
+        self.wake();
+        self.emit();
+        Ok(true)
     }
 
     pub fn remove(&self, id: &str) -> Result<ReminderState, String> {
@@ -591,6 +729,7 @@ impl RemindersHandle {
             }
         }
         if changed {
+            drop_done_of_agents(&mut inner.stored);
             let stored = inner.stored.clone();
             if let Err(e) = self.save(&stored) {
                 tracing::warn!("reminders not saved: {e}");
@@ -607,8 +746,11 @@ impl RemindersHandle {
         // told so (alert_lights.rs). Anything else leaves the setting alone.
         let full = no_light_left(device);
         let notify = s.notify || map.is_none() || full;
+        // An agent's takes none of the lights that are counted.
+        let counted = lights_are_counted(device);
+        let waves = |r: &Reminder| r.by.is_none() || !counted;
         // Before the card is asked for: it waits for the wave.
-        if let (Some((r, _)), Some(_)) = (fired.last(), &map) {
+        if let (Some((r, _)), Some(_)) = (fired.iter().rev().find(|(r, _)| waves(r)), &map) {
             let wave = Moment::new(now, PASS_MS * PASSES);
             device.lights.says(LightLayer::Nudges, wave.until());
             inner.wave = Some((r.color, wave));
@@ -627,12 +769,14 @@ impl RemindersHandle {
         let cards = why_not.is_some() && !nowhere_for_cards(device);
         for (r, t) in &fired {
             tracing::info!(id = %r.id, card = r.card, sound = r.sound, notify, late_s = ((now - t) / 1000.0).round(), "reminder went off");
-            let _ = device.send(Request::LightAbout(LightLayer::Nudges, Some(r.title.clone())));
+            if waves(r) {
+                let _ = device.send(Request::LightAbout(LightLayer::Nudges, Some(r.title.clone())));
+            }
             if r.sound {
                 play_sound();
             }
-            if notify {
-                self.notify(r, full, why_not.filter(|_| cards && r.card));
+            if notify || r.by.is_some() {
+                self.notify(r, full && waves(r), why_not.filter(|_| cards && r.card));
             }
         }
         if let Some((r, t)) = with_card {
@@ -712,12 +856,17 @@ impl RemindersHandle {
     /// `no_picture`: why its card didn't go on the screen.
     fn notify(&self, r: &Reminder, full: bool, no_picture: Option<CardSkipReason>) {
         let (app_id, title, note, id) = (self.app_id.clone(), r.title.clone(), r.note.clone(), r.id.clone());
-        let app = self.app.clone();
+        let (app, by) = (self.app.clone(), r.by.clone());
         let spawned = std::thread::Builder::new().name("reminder-notification".into()).spawn(move || {
             let first = full
                 && app.try_state::<Arc<DeviceHandle>>().and_then(|d| d.call(Request::AlertsFull).ok()).unwrap_or(false);
             let texts = app.try_state::<Arc<crate::tray::Background>>().map(|b| b.texts()).unwrap_or_default();
             let why = no_picture.and_then(|reason| texts.card_skip_words.why(reason));
+            // Who reminds: the words are an agent's, not Keymotion's.
+            let note = by.map_or(note, |agent| {
+                let agent = crate::alert_lights::agent_name(&texts.agent_words, &agent);
+                crate::i18n::fill(&texts.locale, &texts.reminder_by_agent, &[("agent", agent)])
+            });
             let body = notice_body(&note, first.then_some(texts.alerts_full.as_str()), why);
             if let Err(e) = notify::show(&app_id, &title, &body) {
                 tracing::warn!(%id, "reminder notification not shown: {e}");
@@ -760,6 +909,13 @@ fn no_light_left(device: &DeviceHandle) -> bool {
     here.and_then(|k| k.alert_lights.as_ref()).is_some_and(used_up)
 }
 
+/// On the keyboard on the cable each light that comes by itself counts now.
+fn lights_are_counted(device: &DeviceHandle) -> bool {
+    let Ok(snap) = device.snapshot.lock() else { return false };
+    let here = snap.keyboards.iter().find(|k| k.connection == Connection::Usb && k.has_command_channel);
+    here.and_then(|k| k.alert_lights.as_ref()).is_some_and(|a| a.limit.is_some() && !a.over)
+}
+
 fn used_up(a: &AlertLightsInfo) -> bool {
     // Over a light that is on it shows all the same.
     a.state == AlertLightsState::Full && !a.shows
@@ -775,7 +931,15 @@ mod tests {
     #[test]
     fn only_the_days_limit_overrides_the_notification_setting() {
         use AlertLightsState::{Full, Locked, Off, On, Painted, Paused};
-        let info = |state, shows| AlertLightsInfo { state, used: 20, limit: Some(20), agents: Some(10), shows };
+        let info = |state, shows| AlertLightsInfo {
+            state,
+            used: 20,
+            limit: Some(20),
+            agents: Some(10),
+            agents_left: Some(0),
+            over: false,
+            shows,
+        };
         for state in [Locked, Painted, Paused, Off, On] {
             for shows in [false, true] {
                 assert!(!used_up(&info(state, shows)), "{state:?}");
@@ -905,6 +1069,60 @@ mod tests {
         assert_eq!(clean(r, time + MINUTE_MS), Err("time passed".into()));
         assert_eq!(counts_from(&w, time - 10_000.0, None), time - 10_000.0);
         assert_eq!(counts_from(&ReminderWhen::default(), now, None), now);
+    }
+
+    #[test]
+    fn agents_see_and_cancel_only_what_agents_set() {
+        let now = at(11, 12, 0);
+        let mut stored = Stored {
+            reminders: vec![Reminder {
+                id: "r1".into(),
+                title: "Doctor".into(),
+                when: ReminderWhen::Once { at: now + 30.0 * MINUTE_MS },
+                ..Reminder::default()
+            }],
+            ..Stored::default()
+        };
+        let later = now + 60.0 * MINUTE_MS;
+        let first = add_of_agent(&mut stored, "Check the deploy", later, "codex", now).unwrap();
+        let sooner = add_of_agent(&mut stored, "Tests", now + 5.0 * MINUTE_MS, "claude-code", now).unwrap();
+        assert_ne!(first.id, sooner.id, "set in the same moment");
+        let kept = stored.reminders.iter().find(|r| r.id == first.id).unwrap();
+        assert!(kept.enabled && !kept.card && !kept.sound);
+        assert_eq!(of_agents(&stored.reminders, now), [sooner.clone(), first.clone()], "the next one first");
+        assert_eq!(of_agents(&stored.reminders, now + 20.0 * MINUTE_MS), [first.clone()], "reminders were off");
+        // As many as may wait, whoever asks.
+        for n in 2..AGENT_WAITING {
+            assert!(add_of_agent(&mut stored, &format!("{n}"), later, "my-script", now).is_some());
+        }
+        assert_eq!(add_of_agent(&mut stored, "One more", later, "another", now), None);
+        assert!(!cancel_of_agent(&mut stored, "r1"), "the user's own is not there for an agent");
+        assert!(cancel_of_agent(&mut stored, &first.id) && !cancel_of_agent(&mut stored, &first.id));
+        assert!(!stored.fired.contains_key(&first.id));
+        // One that went off is gone; the user's stays in their list.
+        for r in &mut stored.reminders {
+            r.enabled &= r.id != "r1" && r.id != sooner.id;
+        }
+        drop_done_of_agents(&mut stored);
+        assert!(stored.reminders.iter().any(|r| r.id == "r1"));
+        assert!(!stored.reminders.iter().any(|r| r.id == sooner.id) && !stored.fired.contains_key(&sooner.id));
+        assert_eq!(of_agents(&stored.reminders, now).len(), AGENT_WAITING - 2);
+    }
+
+    #[test]
+    fn a_clock_time_is_today_or_on_a_date_there_is() {
+        let (tz, now) = (ist(), at(11, 12, 0));
+        assert_eq!(at_clock(&tz, now, None, 15 * 60 + 30), Some(at(11, 15, 30)));
+        assert_eq!(at_clock(&tz, now, None, 9 * 60), Some(at(11, 9, 0)), "the caller says that it passed");
+        let noon = date_of(&tz, now).unwrap();
+        let (y, m) = (noon.year(), noon.month());
+        assert_eq!(at_clock(&tz, now, Some((y, m, 12)), 9 * 60), Some(at(12, 9, 0)));
+        for bad in [(y, 2, 30), (y, 13, 1), (y, 0, 1), (y, m, 0)] {
+            assert_eq!(at_clock(&tz, now, Some(bad), 9 * 60), None, "{bad:?}");
+        }
+        // 02:30 is skipped where the clocks go forward that night.
+        let berlin = TimeZone::get("Europe/Berlin").unwrap();
+        assert_eq!(at_clock(&berlin, now, Some((2027, 3, 28)), 150), None);
     }
 
     #[test]

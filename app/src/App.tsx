@@ -329,6 +329,7 @@ function useTray() {
         busy: tNow("now.agent.busy"),
         info: tNow("now.agent.info"),
       },
+      reminderByAgent: tNow("tray.reminder.agent"),
       updateAvailable: tNow("tray.update.available"),
       updateReady: tNow("tray.update.ready"),
       updateTooltip: tNow("tray.update.tooltip"),

@@ -22,11 +22,13 @@ const LOOKS: [&str; 6] =
 const LOOK_FIELDS: [&str; 5] = ["color", "effect", "speed", "duration", "until_answered"];
 
 /// Only the user changes these, in Keymotion.
-pub const USER_ONLY: [&str; 8] = [
+pub const USER_ONLY: [&str; 10] = [
     "enabled",
     "permissions.screen",
     "permissions.focus",
     "permissions.profiles",
+    "permissions.reminders",
+    "permissions.calendar",
     "agents_may_edit",
     "hide_in_game",
     "screen.per_hour",
@@ -35,6 +37,16 @@ pub const USER_ONLY: [&str; 8] = [
 
 /// The shortest "long task" an agent may set, in seconds.
 pub const AGENT_LONG_TASK_MIN_S: u32 = 10 * 60;
+
+/// Access and the permissions: first in `settings_get`'s list.
+const PERMISSIONS: [&str; 6] = [
+    "enabled",
+    "permissions.screen",
+    "permissions.focus",
+    "permissions.profiles",
+    "permissions.reminders",
+    "permissions.calendar",
+];
 
 /// The other keys, in the order `settings_get` lists them.
 const OTHERS: [&str; 22] = [
@@ -82,8 +94,7 @@ pub fn effect_name(effect: AgentEffect) -> &'static str {
 
 /// Every key, in order.
 pub fn keys() -> Vec<String> {
-    let mut out: Vec<String> =
-        ["enabled", "permissions.screen", "permissions.focus", "permissions.profiles"].map(String::from).to_vec();
+    let mut out: Vec<String> = PERMISSIONS.map(String::from).to_vec();
     for prefix in LOOKS {
         out.extend(LOOK_FIELDS.iter().map(|f| format!("{prefix}.{f}")));
     }
@@ -166,6 +177,8 @@ pub fn get(s: &AgentSettings, key: &str) -> Option<Value> {
         "permissions.screen" => json!(s.screen),
         "permissions.focus" => json!(s.focus),
         "permissions.profiles" => json!(s.profiles),
+        "permissions.reminders" => json!(s.reminders),
+        "permissions.calendar" => json!(s.calendar),
         "agents_may_edit" => json!(s.agents_may_edit),
         "hide_in_game" => json!(s.hide_in_game),
         "screen.per_hour" => json!(s.screen_per_hour),
@@ -294,6 +307,8 @@ pub fn set(s: &mut AgentSettings, key: &str, value: &Value) -> Result<(), AgentE
         "permissions.screen" => s.screen = flag(key, value)?,
         "permissions.focus" => s.focus = flag(key, value)?,
         "permissions.profiles" => s.profiles = flag(key, value)?,
+        "permissions.reminders" => s.reminders = flag(key, value)?,
+        "permissions.calendar" => s.calendar = flag(key, value)?,
         "agents_may_edit" => s.agents_may_edit = flag(key, value)?,
         "hide_in_game" => s.hide_in_game = flag(key, value)?,
         "screen.per_hour" => {
@@ -371,7 +386,7 @@ mod tests {
     fn every_key_reads_back_what_it_sets() {
         let defaults = AgentSettings::default();
         let all = keys();
-        assert_eq!(all.len(), 4 + LOOKS.len() * LOOK_FIELDS.len() + OTHERS.len());
+        assert_eq!(all.len(), PERMISSIONS.len() + LOOKS.len() * LOOK_FIELDS.len() + OTHERS.len());
         let mut seen = std::collections::HashSet::new();
         for key in &all {
             assert!(seen.insert(key.clone()), "{key} twice");
@@ -390,7 +405,7 @@ mod tests {
         let s = AgentSettings::default();
         let g = |k| get(&s, k).unwrap();
         assert_eq!(g("enabled"), json!(false));
-        for k in ["permissions.screen", "permissions.focus", "permissions.profiles", "night.on", "helper.on"] {
+        for k in PERMISSIONS.into_iter().chain(["night.on", "helper.on"]) {
             assert_eq!(g(k), json!(false), "{k}");
         }
         for k in ["agents_may_edit", "hide_in_game", "usage_limit.on", "sessions.on", "away.on", "unanswered.on"] {
@@ -463,6 +478,9 @@ mod tests {
         for key in USER_ONLY {
             assert!(!agent_may_set(key), "{key}");
             assert!(keys().contains(&key.to_string()), "{key}");
+        }
+        for key in PERMISSIONS {
+            assert!(!agent_may_set(key), "{key}");
         }
         for key in ["signals.done.color", "night.from", "progress.keys", "away.after", "usage_limit.on"] {
             assert!(agent_may_set(key), "{key}");

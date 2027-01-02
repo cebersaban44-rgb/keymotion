@@ -61,6 +61,7 @@ import {
   tryReminderCardBack,
   tryReminderLight,
   useReminders,
+  setBy,
   whenText,
   type TemplateId,
 } from "../lib/reminders";
@@ -410,7 +411,7 @@ function Row({
         <IconDot icon={r.icon} color={r.color} />
         <span className="flex min-w-[160px] flex-1 flex-col">
           <span className={`truncate text-[13px] font-semibold ${r.enabled ? "" : "text-ink-3"}`}>{r.title}</span>
-          <span className="text-[12px] text-ink-3">{whenText(r.when, t, locale)}</span>
+          <span className="text-[12px] text-ink-3">{[whenText(r.when, t, locale), setBy(r, t)].filter(Boolean).join(" · ")}</span>
         </span>
         <span className="flex items-center gap-1.5 text-ink-3" aria-label={t("reminder.how")}>
           <Waves size={14} aria-label={t("reminder.badge.light")} />

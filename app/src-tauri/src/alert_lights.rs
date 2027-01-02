@@ -119,6 +119,14 @@ impl AlertLights {
         day.packets + cost.0 <= PACKETS_A_DAY && (!agents_only || day.agents + cost.0 <= AGENTS_A_DAY)
     }
 
+    /// How many more of agents may light the keys today; `None`: as many as
+    /// there are.
+    pub fn agents_left(&self, record: &str, today: &str, cost: Cost) -> Option<u32> {
+        let day = self.day(record, today);
+        let all = PACKETS_A_DAY.saturating_sub(day.packets);
+        cost.alerts(all.min(AGENTS_A_DAY.saturating_sub(day.agents)))
+    }
+
     /// Count an alert, before anything of it goes out. An error: it couldn't
     /// be written down, and must not go.
     pub fn count(&mut self, record: &str, today: &str, cost: Cost, agents_only: bool) -> Result<(), String> {
@@ -183,17 +191,22 @@ pub fn agent_waits(about: Option<&str>) -> bool {
     about.is_some_and(|a| a.ends_with(":attention"))
 }
 
-/// What an agent's light is about, as its engine says it (`claude-code:done`,
-/// `Engine::about`), in the window's words.
-pub fn agent_says(words: &AgentWords, locale: &str, about: Option<&str>) -> String {
-    let (agent, kind) = about.and_then(|a| a.rsplit_once(':')).unwrap_or_default();
-    let agent: &str = match agent {
+/// An agent's name, from the one it gives itself.
+pub fn agent_name<'a>(words: &'a AgentWords, agent: &'a str) -> &'a str {
+    match agent {
         "" => &words.some,
         "claude-code" => "Claude Code",
         "codex" => "Codex",
         "cli" => &words.cli,
         other => other,
-    };
+    }
+}
+
+/// What an agent's light is about, as its engine says it (`claude-code:done`,
+/// `Engine::about`), in the window's words.
+pub fn agent_says(words: &AgentWords, locale: &str, about: Option<&str>) -> String {
+    let (agent, kind) = about.and_then(|a| a.rsplit_once(':')).unwrap_or_default();
+    let agent = agent_name(words, agent);
     let what: &str = match kind {
         "done" => &words.done,
         "attention" => &words.attention,
@@ -237,6 +250,11 @@ mod tests {
             assert!(!a.has_room(A, "2027-01-02", cost, true));
             let n = all as u32;
             assert_eq!(a.of_today(A, "2027-01-02", cost), (n, Some(n), Some(n / 2)));
+            assert_eq!(a.agents_left(A, "2027-01-02", cost), Some(0));
+            assert_eq!(a.agents_left(A, "2027-01-03", cost), Some(n / 2));
+            // The others' count too, once they have taken more than their half.
+            lit(&mut a, "2027-01-04", cost, false);
+            assert_eq!(a.agents_left(A, "2027-01-04", cost), Some(0));
             assert_eq!(a.of_today(A, "2027-01-03", cost).0, 0, "a new day");
             assert!(a.has_room("another", "2027-01-02", cost, false), "another model");
         }
@@ -247,6 +265,7 @@ mod tests {
             a.count(A, "2027-01-02", free, true).unwrap();
         }
         assert_eq!(a.of_today(A, "2027-01-02", free), (0, None, None));
+        assert_eq!(a.agents_left(A, "2027-01-02", free), None);
     }
 
     /// What was counted holds over a new start and a clock that was wrong,

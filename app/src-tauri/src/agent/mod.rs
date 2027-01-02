@@ -33,6 +33,15 @@
 //!   name is what it says it is. Agents never turn these permissions on:
 //!   only the page does. A card needs the page: it draws it, and says when
 //!   it can (`agents_card_drawer_ready`).
+//! * Reminders and meetings (1.4.3, keymotion-notes surum-1-4-3/48), each
+//!   with its own permission: `remind` sets a one-time reminder, and lists and
+//!   cancels those agents set ([`crate::reminders`]; the user's own are never
+//!   told of); `calendar` says when the meetings of a day are, and nothing
+//!   else of them ([`crate::calendar::Busy`]): others write their titles, and
+//!   an agent would read instructions in one. Neither goes into the log, which
+//!   every agent can read.
+//! * Where a keyboard takes only so many lights a day (alert_lights.rs),
+//!   `status` and every light's answer say how many are left.
 //! * An agent's own animations (§12.1 last row, §12.5): `scene` plays a
 //!   timeline of steps (keys, colour, effect, when, how long) and may keep
 //!   it under a name, `pattern` lists, plays and forgets those, and `spell`
@@ -49,6 +58,7 @@ mod limits;
 
 pub use cards::SOURCE as CARD_SOURCE;
 
+use crate::calendar::Busy;
 use crate::device::{Beat, DeviceHandle, LightLayer, LiveFrame, Quiet, Request};
 use crate::dto::{
     AgentApp, AgentAppPlan, AgentCard, AgentCardImage, AgentCardKind, AgentConnectOutcome, AgentConnectPlan,
@@ -56,13 +66,16 @@ use crate::dto::{
     AgentsState, Connection, Feature, FlashWrite, KeyboardInfo,
 };
 use crate::profiles::{Current, Profile, ProfileLighting};
+use crate::reminders::{at_clock, AgentReminder, AGENT_WAITING};
 use crate::settings;
 use cards::{agent_of, CardBook, OnScreen, Stage};
 use effects::FlashGuard;
 use engine::{in_night, Engine, Now};
+use jiff::tz::TimeZone;
+use jiff::Timestamp;
 use kb_agent::protocol::{
-    CardArgs, FocusAction, FocusArgs, PatternAction, PatternArgs, ProfileAction, ProfileArgs, Scene, SceneArgs,
-    SceneStep, SpellArgs,
+    CardArgs, FocusAction, FocusArgs, PatternAction, PatternArgs, ProfileAction, ProfileArgs, Remind, RemindArgs,
+    RemindWhen, Scene, SceneArgs, SceneStep, SpellArgs, MAX_REMINDER_MS,
 };
 use kb_agent::{AgentError, Call, Channel, Command, ErrorCode, KeySpec, ServerInfo, SourceName};
 use kb_protocol::sonix::level_factor;
@@ -311,6 +324,18 @@ pub struct BudgetNow {
     pub next_in_s: Option<u64>,
 }
 
+/// How many lights of agents may still come today, where each of them counts
+/// (alert_lights.rs).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct LightsToday {
+    pub left: u32,
+    /// 0: the user has not turned lights that come by themselves on here.
+    pub of: u32,
+    /// A light that stays is on: they show over it, and aren't counted.
+    #[serde(skip)]
+    pub over: bool,
+}
+
 /// What the agents need from the rest of the app.
 pub trait Host: Send + Sync {
     /// Steady milliseconds.
@@ -334,6 +359,8 @@ pub trait Host: Send + Sync {
     fn send(&self, request: Request);
     /// No frame of a light reaches the keys now (`DeviceHandle::covers_lights`).
     fn covers_lights(&self) -> bool;
+    /// `None` where lights don't count, or no keyboard is there.
+    fn lights_today(&self) -> Option<LightsToday>;
     /// The agents' lights say something new for so many ms: a card waits.
     fn light_says(&self, ms: u64);
     fn save(&self, settings: &AgentSettings) -> Result<(), String>;
@@ -346,6 +373,15 @@ pub trait Host: Send + Sync {
     /// of `minutes` instead of the user's sequence.
     fn focus_control(&self, action: FocusAction, minutes: Option<u16>) -> Result<FocusDone, String>;
     fn profiles(&self) -> Result<ProfilesNow, String>;
+    /// The time zone the user's clock shows.
+    fn zone(&self) -> TimeZone;
+    /// The reminders agents set that wait, and whether reminders go off at all.
+    fn reminders(&self) -> Result<(Vec<AgentReminder>, bool), String>;
+    /// `None`: as many as may wait do already.
+    fn add_reminder(&self, title: &str, at_ms: f64, agent: &str) -> Result<Option<AgentReminder>, String>;
+    /// Whether it was there, as an agent's.
+    fn cancel_reminder(&self, id: &str) -> Result<bool, String>;
+    fn busy(&self) -> Result<Busy, String>;
     /// The user has changes in Keymotion that are not on the keyboard yet
     /// (a per-key design being painted): closing the window would ask.
     fn unsaved_changes(&self) -> bool;
@@ -462,6 +498,13 @@ fn write_error(e: WriteError) -> AgentError {
         ),
         WriteError::Failed(why) => AgentError::new(ErrorCode::Internal, format!("The keyboard was not written: {why}")),
     }
+}
+
+/// `ms` as the user's clock shows it: `2027-01-02T15:42+01:00`.
+fn clock_text(tz: &TimeZone, ms: f64) -> String {
+    Timestamp::from_millisecond(ms as i64)
+        .map(|t| t.to_zoned_datetime(tz.clone()).strftime("%Y-%m-%dT%H:%M%:z").to_string())
+        .unwrap_or_default()
 }
 
 /// The page cannot draw cards now.
@@ -629,6 +672,8 @@ impl Core {
             Command::Scene(args) => self.scene(call, &args),
             Command::Pattern(args) => self.pattern(call, &args),
             Command::Spell(args) => self.spell(call, &args),
+            Command::Remind(args) => self.remind(call, &args),
+            Command::Calendar(_) => self.calendar(call),
             other => self.change(call, other).inspect(|data| {
                 // F: a long task done puts a card up, when the user lets it.
                 if let Some(ms) = data.get("turn_ms").and_then(Value::as_u64) {
@@ -665,11 +710,7 @@ impl Core {
         self.wake();
         let mut data = result?;
         if matches!(name, "signal" | "light" | "progress") {
-            data["hidden"] = match self.lights_now(&settings) {
-                AgentLights::Game => json!("game"),
-                AgentLights::NightOff => json!("night"),
-                _ => Value::Null,
-            };
+            self.say_hidden(&mut data, &settings);
         }
         Ok(data)
     }
@@ -714,8 +755,14 @@ impl Core {
 
     fn permission_off(what: &str, switch: &str) -> AgentError {
         AgentError::new(ErrorCode::PermissionOff, format!("The user has not let agents {what}.")).with_hint(format!(
-            "Only the user can allow it, in Keymotion › Tools › AI agents › {switch}. Do not retry."
+            "Only the user can allow it, in Keymotion › Tools › AI agents › {switch}. Tell them, and go on without it: do not retry, and do not look for another way round it."
         ))
+    }
+
+    /// Access is on: for what is read without a permission of its own, but
+    /// is the user's all the same.
+    fn may_read(&self) -> Result<(), AgentError> {
+        lock(&self.engine).allowed()
     }
 
     fn write_flash_missing(what: &str) -> AgentError {
@@ -728,6 +775,7 @@ impl Core {
     fn focus(&self, call: Call<'_>, args: &FocusArgs) -> Result<Value, AgentError> {
         let f = args.validate()?;
         if !f.action.changes() {
+            self.may_read()?;
             return Ok(json!({ "focus": self.host.focus() }));
         }
         self.carried(call, "focus", || {
@@ -784,6 +832,9 @@ impl Core {
     /// `profile list|show|apply`.
     fn profile(&self, call: Call<'_>, args: &ProfileArgs) -> Result<Value, AgentError> {
         let p = args.validate()?;
+        if p.action == ProfileAction::List {
+            self.may_read()?;
+        }
         let all = self.host.profiles().map_err(|e| AgentError::new(ErrorCode::Internal, e))?;
         match p.action {
             ProfileAction::List => {
@@ -846,6 +897,7 @@ impl Core {
                 let now = self.now();
                 let mut answer = lock(&self.engine).paint(call.source, &id, keys, &index.model_id, for_ms, now)?;
                 answer["profile"] = json!(Self::profile_name(profile));
+                self.say_hidden(&mut answer, &self.settings());
                 Ok(answer)
             }),
             ProfileAction::Apply => self.carried(call, "profile", || {
@@ -938,6 +990,156 @@ impl Core {
         }
     }
 
+    // -------------------------------------------- reminders and meetings
+
+    /// `remind add|list|cancel`. An agent's name is what it says it is, so
+    /// agents are all one here: each sees and cancels what any of them set.
+    /// The user's own reminders are not there for them, not even to be refused.
+    fn remind(&self, call: Call<'_>, args: &RemindArgs) -> Result<Value, AgentError> {
+        let asked = args.validate()?;
+        let name = match &asked {
+            Remind::Add { .. } => "remind",
+            Remind::List => "remind_list",
+            Remind::Cancel { .. } => "remind_cancel",
+        };
+        let failed = |e: String| {
+            // Its words can name a file of the user's.
+            tracing::warn!("an agent's reminder: {e}");
+            AgentError::new(ErrorCode::Internal, "Keymotion could not keep the reminders.")
+        };
+        self.carried(call, name, || {
+            if !self.settings().reminders {
+                return Err(Self::permission_off("set reminders", "Set reminders"));
+            }
+            let (waiting, on) = self.host.reminders().map_err(failed)?;
+            let (tz, wall) = (self.host.zone(), self.host.wall_ms());
+            let shown = |r: &AgentReminder| {
+                json!({
+                    "id": r.id,
+                    "title": r.title,
+                    "at": clock_text(&tz, r.at_ms),
+                    "in_ms": (r.at_ms - wall).max(0.0) as u64,
+                    "agent": r.agent,
+                })
+            };
+            match asked {
+                Remind::List => Ok(json!({
+                    "reminders": waiting.iter().map(shown).collect::<Vec<_>>(),
+                    "most": AGENT_WAITING,
+                    "on": on,
+                })),
+                Remind::Cancel { id } => {
+                    if !self.host.cancel_reminder(&id).map_err(failed)? {
+                        return Err(AgentError::new(ErrorCode::BadValue, "No agent has a reminder with this id waiting.")
+                            .with_hint("keymotion-cli remind list shows those that wait."));
+                    }
+                    Ok(json!({ "id": id, "cancelled": true }))
+                }
+                Remind::Add { title, when } => {
+                    if !on {
+                        return Err(AgentError::new(
+                            ErrorCode::PermissionOff,
+                            "The user has turned reminders off in Keymotion, so none would come.",
+                        )
+                        .with_hint("Only the user can turn them on, in Keymotion › Tools › Reminders. Tell them; do not retry."));
+                    }
+                    let at = Self::reminder_time(when, &tz, wall)?;
+                    let agent = agent_of(call.source.as_str()).to_string();
+                    let set = self.count_reminder(&agent, || {
+                        self.host.add_reminder(&title, at, &agent).map_err(failed)?.ok_or_else(|| {
+                            AgentError::new(
+                                ErrorCode::NotNow,
+                                format!("{AGENT_WAITING} reminders of agents wait already; no more than that."),
+                            )
+                            .with_hint("keymotion-cli remind list shows them; remind cancel ID makes room.")
+                        })
+                    })?;
+                    Ok(shown(&set))
+                }
+            }
+        })
+    }
+
+    /// When a reminder comes, in Unix ms.
+    fn reminder_time(when: RemindWhen, tz: &TimeZone, now: f64) -> Result<f64, AgentError> {
+        let (date, minute) = match when {
+            RemindWhen::In(after) => return Ok(now + after.as_millis() as f64),
+            RemindWhen::At { date, minute } => (date, minute),
+        };
+        let at = at_clock(tz, now, date, minute).ok_or_else(|| {
+            AgentError::new(ErrorCode::BadValue, "There is no such time: no such day, or the clocks change then.")
+        })?;
+        if at <= now {
+            return Err(AgentError::new(
+                ErrorCode::BadValue,
+                format!("That time has passed: it is {} for the user.", clock_text(tz, now)),
+            )
+            .with_hint("Give the day too, for another one: --at \"2027-01-31 15:30\"."));
+        }
+        if at - now > MAX_REMINDER_MS as f64 {
+            return Err(AgentError::new(ErrorCode::BadDuration, "A reminder comes at most 7 days from now."));
+        }
+        Ok(at)
+    }
+
+    /// Set a reminder with `work`, if agents may set one more today.
+    fn count_reminder(
+        &self,
+        agent: &str,
+        work: impl FnOnce() -> Result<AgentReminder, AgentError>,
+    ) -> Result<AgentReminder, AgentError> {
+        let slot = format!("r{}", self.write_seq.fetch_add(1, AtomicOrdering::SeqCst));
+        let wall = self.wall();
+        {
+            let mut l = lock(&self.limits);
+            if let Err(wait) = l.reminders.room(limits::REMINDERS, wall, DAY_MS) {
+                return Err(AgentError::new(
+                    ErrorCode::RateLimited,
+                    format!("Agents set {} reminders in the last 24 hours: no more for now.", limits::REMINDERS),
+                )
+                .with_hint("Tell the user; they can set one themselves in Keymotion.")
+                .with_retry_after(Duration::from_millis(wait)));
+            }
+            l.reminders.take(agent, &slot, wall);
+            self.store_limits(&l);
+        }
+        let done = work();
+        if done.is_err() {
+            let mut l = lock(&self.limits);
+            l.reminders.give_back(&slot);
+            self.store_limits(&l);
+        }
+        done
+    }
+
+    /// `calendar`: when the meetings of the next 24 hours are.
+    fn calendar(&self, call: Call<'_>) -> Result<Value, AgentError> {
+        self.carried(call, "calendar", || {
+            if !self.settings().calendar {
+                return Err(Self::permission_off("see when the meetings are", "See meeting times"));
+            }
+            let busy = self.host.busy().map_err(|e| {
+                tracing::warn!("meeting times for an agent: {e}");
+                AgentError::new(ErrorCode::Internal, "Keymotion could not read its calendars.")
+            })?;
+            let (tz, now) = (self.host.zone(), self.host.wall_ms());
+            let at = |ms: f64| clock_text(&tz, ms);
+            let meetings: Vec<Value> = busy
+                .meetings
+                .iter()
+                .map(|&(start, end)| json!({ "start": at(start), "end": at(end), "now": start <= now }))
+                .collect();
+            Ok(json!({
+                "now": at(now),
+                "until": at(now + DAY_MS as f64),
+                "meetings": meetings,
+                "calendars": busy.calendars,
+                "not_read": busy.not_read,
+                "read_at": busy.read_ms.map(at),
+            }))
+        })
+    }
+
     /// Now, as the limits count it: Unix ms.
     fn wall(&self) -> u64 {
         self.host.wall_ms().max(0.0) as u64
@@ -969,12 +1171,19 @@ impl Core {
 
     // ------------------------------------------- scenes, patterns, spelling
 
-    /// What a light just put up is hidden by, as `light` says it.
-    fn hidden(&self) -> Value {
-        match self.lights_now(&self.settings()) {
-            AgentLights::Game => json!("game"),
-            AgentLights::NightOff => json!("night"),
+    /// What a light just put up is hidden by, in its answer, and how many
+    /// more may come today where they count.
+    fn say_hidden(&self, answer: &mut Value, settings: &AgentSettings) {
+        let today = self.host.lights_today();
+        answer["hidden"] = match (self.lights_now(settings), today) {
+            (AgentLights::Game, _) => json!("game"),
+            (AgentLights::NightOff, _) => json!("night"),
+            (_, Some(LightsToday { of: 0, over: false, .. })) => json!("turned_off"),
+            (_, Some(LightsToday { left: 0, over: false, .. })) => json!("day_limit"),
             _ => Value::Null,
+        };
+        if let Some(today) = today {
+            answer["lights_today"] = json!(today);
         }
     }
 
@@ -991,7 +1200,7 @@ impl Core {
             e.prune(now.mono);
             e.scene(call.source, id, scene, &index, now)?
         };
-        answer["hidden"] = self.hidden();
+        self.say_hidden(&mut answer, &self.settings());
         Ok(answer)
     }
 
@@ -1077,6 +1286,9 @@ impl Core {
     /// `pattern list|play|delete`: the agent's saved scenes.
     fn pattern(&self, call: Call<'_>, args: &PatternArgs) -> Result<Value, AgentError> {
         let p = args.validate()?;
+        if p.action == PatternAction::List {
+            self.may_read()?;
+        }
         let agent = agent_of(call.source.as_str()).to_string();
         let name = p.name.clone().unwrap_or_default();
         match p.action {
@@ -1503,13 +1715,17 @@ impl Core {
                 "screen": s.screen,
                 "focus": s.focus,
                 "profiles": s.profiles,
+                "reminders": s.reminders,
+                "calendar": s.calendar,
                 "agents_may_edit": s.agents_may_edit,
                 "hide_in_game": s.hide_in_game,
             },
             "keyboards": keyboards,
             "lights": lights_name(self.lights_now(&s)),
+            "lights_today": self.host.lights_today(),
             "quiet": quiet,
-            "focus": self.host.focus(),
+            // What the user is at, not how the keyboard stands.
+            "focus": self.host.focus().filter(|_| s.enabled),
             "signals": signals,
             "sessions": sessions,
             "screen_budget": self.host.screen_budget(),
@@ -1840,6 +2056,12 @@ impl AppHost {
     fn higher_holds(live: &crate::live::LiveHandle) -> bool {
         live.held_by(crate::calendar::SOURCE) || live.held_by(crate::reminders::SOURCE)
     }
+
+    fn reminders_handle(&self) -> Result<Arc<crate::reminders::RemindersHandle>, String> {
+        use tauri::Manager;
+        let handle = self.app.try_state::<Arc<crate::reminders::RemindersHandle>>();
+        Ok(handle.ok_or("the reminders are not running")?.inner().clone())
+    }
 }
 
 impl Host for AppHost {
@@ -1948,6 +2170,19 @@ impl Host for AppHost {
         self.device.covers_lights()
     }
 
+    fn lights_today(&self) -> Option<LightsToday> {
+        use crate::dto::AlertLightsState::{Full, On};
+        let snap = self.device.snapshot.lock().ok()?;
+        let here = snap.keyboards.iter().find(|k| k.takes_live_lights())?.alert_lights.as_ref()?;
+        let of = here.agents.filter(|_| here.limit.is_some())?;
+        let turned_on = matches!(here.state, On | Full);
+        Some(LightsToday {
+            left: here.agents_left.filter(|_| turned_on).unwrap_or(0),
+            of: if turned_on { of } else { 0 },
+            over: here.over,
+        })
+    }
+
     fn light_says(&self, ms: u64) {
         self.device.lights.says(LightLayer::Agent, crate::live::now_ms() + ms as f64);
     }
@@ -2016,6 +2251,27 @@ impl Host for AppHost {
         profiles.extend(crate::lock_profiles(&store)?.profiles().iter().cloned());
         let current = crate::usb_model(&self.app).and_then(|m| crate::profile_current(&self.app, &m).ok());
         Ok(ProfilesNow { profiles, current })
+    }
+
+    fn zone(&self) -> TimeZone {
+        crate::zones::pc_zone()
+    }
+
+    fn reminders(&self) -> Result<(Vec<AgentReminder>, bool), String> {
+        self.reminders_handle()?.of_agents()
+    }
+
+    fn add_reminder(&self, title: &str, at_ms: f64, agent: &str) -> Result<Option<AgentReminder>, String> {
+        self.reminders_handle()?.add_of_agent(title, at_ms, agent)
+    }
+
+    fn cancel_reminder(&self, id: &str) -> Result<bool, String> {
+        self.reminders_handle()?.cancel_of_agent(id)
+    }
+
+    fn busy(&self) -> Result<Busy, String> {
+        use tauri::Manager;
+        self.app.try_state::<Arc<crate::calendar::CalendarHandle>>().ok_or("the calendar is not running")?.busy()
     }
 
     fn unsaved_changes(&self) -> bool {
@@ -2413,6 +2669,10 @@ mod tests {
         covered: AtomicBool,
         /// For how long the lights said something (`light_says`).
         says: Mutex<Vec<u64>>,
+        today: Mutex<Option<LightsToday>>,
+        reminders: Mutex<Vec<AgentReminder>>,
+        reminders_on: AtomicBool,
+        busy: Mutex<Busy>,
     }
 
     /// A per-key profile for the keyboard on the cable: Esc red, F1 blue.
@@ -2456,6 +2716,10 @@ mod tests {
                 in_quiet: Mutex::new(Vec::new()),
                 covered: AtomicBool::new(false),
                 says: Mutex::new(Vec::new()),
+                today: Mutex::new(None),
+                reminders: Mutex::new(Vec::new()),
+                reminders_on: AtomicBool::new(true),
+                busy: Mutex::new(Busy::default()),
                 saved: Mutex::new(Vec::new()),
                 stopped: Mutex::new(Vec::new()),
                 published: AtomicU64::new(0),
@@ -2513,7 +2777,39 @@ mod tests {
             self.music.load(Ordering::SeqCst)
         }
         fn focus(&self) -> Option<FocusNow> {
-            None
+            let now = FocusNow { phase: "focus", status: "running", remaining_s: 60, once: None };
+            self.focus_running.load(Ordering::SeqCst).then_some(now)
+        }
+        fn lights_today(&self) -> Option<LightsToday> {
+            *lock(&self.today)
+        }
+        fn zone(&self) -> TimeZone {
+            TimeZone::fixed(jiff::tz::offset(1))
+        }
+        fn reminders(&self) -> Result<(Vec<AgentReminder>, bool), String> {
+            Ok((lock(&self.reminders).clone(), self.reminders_on.load(Ordering::SeqCst)))
+        }
+        fn add_reminder(&self, title: &str, at_ms: f64, agent: &str) -> Result<Option<AgentReminder>, String> {
+            if self.save_fails.load(Ordering::SeqCst) {
+                return Err(r"C:\Users\somebody: disk full".into());
+            }
+            let mut all = lock(&self.reminders);
+            if all.len() >= AGENT_WAITING {
+                return Ok(None);
+            }
+            let id = format!("a{}", all.len());
+            let set = AgentReminder { id, title: title.into(), at_ms, agent: agent.into() };
+            all.push(set.clone());
+            Ok(Some(set))
+        }
+        fn cancel_reminder(&self, id: &str) -> Result<bool, String> {
+            let mut all = lock(&self.reminders);
+            let before = all.len();
+            all.retain(|r| r.id != id);
+            Ok(all.len() < before)
+        }
+        fn busy(&self) -> Result<Busy, String> {
+            Ok(lock(&self.busy).clone())
         }
         fn screen_budget(&self) -> Option<BudgetNow> {
             None
@@ -2920,6 +3216,194 @@ mod tests {
         s.enabled = false;
         core.save(s).unwrap();
         assert_eq!(call(&core, "tests", focus("pause", None)).unwrap_err().code, ErrorCode::AgentAccessOff);
+    }
+
+    /// With access off an agent learns nothing of the user's: what they are
+    /// at, what their profiles are called, when they meet somebody.
+    #[test]
+    fn with_access_off_nothing_of_the_users_is_told() {
+        let fake = Fake::new();
+        fake.focus_running.store(true, Ordering::SeqCst);
+        let all = AgentSettings {
+            screen: true,
+            focus: true,
+            profiles: true,
+            reminders: true,
+            calendar: true,
+            ..AgentSettings::default()
+        };
+        let core = core_with(&fake, all);
+        let asks = [
+            focus("status", None),
+            profile("list", None, false),
+            Command::Pattern(PatternArgs { action: "list".into(), ..Default::default() }),
+            remind("list", None),
+            Command::Calendar(Default::default()),
+        ];
+        for ask in asks.clone() {
+            let name = ask.name();
+            let e = call(&core, "tests", ask).unwrap_err();
+            assert_eq!((e.code, e.exit_code()), (ErrorCode::AgentAccessOff, 77), "{name}");
+            assert!(e.hint.unwrap().contains("do not look for another way"), "{name}");
+        }
+        assert_eq!(call(&core, "tests", Command::Status(StatusArgs {})).unwrap()["focus"], Value::Null);
+        core.save(AgentSettings { enabled: true, ..all }).unwrap();
+        for ask in asks {
+            let name = ask.name();
+            assert!(call(&core, "tests", ask).is_ok(), "{name}");
+        }
+        assert_eq!(call(&core, "tests", Command::Status(StatusArgs {})).unwrap()["focus"]["phase"], "focus");
+    }
+
+    fn remind(action: &str, title: Option<&str>) -> Command {
+        Command::Remind(RemindArgs {
+            action: action.into(),
+            title: title.map(str::to_string),
+            in_ms: title.map(|_| 20 * 60_000),
+            ..Default::default()
+        })
+    }
+
+    fn remind_at(at: &str) -> Command {
+        Command::Remind(RemindArgs {
+            action: "add".into(),
+            title: Some("Deploy".into()),
+            at: Some(at.into()),
+            ..Default::default()
+        })
+    }
+
+    #[test]
+    fn reminders_need_their_own_permission_and_have_a_number_a_day() {
+        let fake = Fake::new();
+        let core = core_with(&fake, AgentSettings { enabled: true, calendar: true, ..AgentSettings::default() });
+        let e = call(&core, "codex", remind("add", Some("Deploy"))).unwrap_err();
+        assert_eq!((e.code, e.exit_code()), (ErrorCode::PermissionOff, 77));
+        assert!(e.hint.unwrap().contains("Set reminders"));
+        assert!(lock(&fake.reminders).is_empty());
+        core.save(AgentSettings { enabled: true, reminders: true, ..AgentSettings::default() }).unwrap();
+
+        // 09:00 on 15 January 2027 where the user is.
+        let set = call(&core, "codex:3f9a", remind("add", Some("Dağıtıma bak"))).unwrap();
+        assert_eq!((set["id"].clone(), set["title"].clone()), (json!("a0"), json!("Dağıtıma bak")));
+        assert_eq!((set["at"].clone(), set["in_ms"].clone()), (json!("2027-01-15T09:20+01:00"), json!(1_200_000)));
+        assert_eq!(set["agent"], "codex", "without its session");
+        assert_eq!(call(&core, "codex", remind_at("15:30")).unwrap()["at"], "2027-01-15T15:30+01:00");
+        assert_eq!(call(&core, "codex", remind_at("2027-01-21 15:30")).unwrap()["at"], "2027-01-21T15:30+01:00");
+        for (at, code) in [
+            ("08:30", ErrorCode::BadValue),
+            ("2027-01-14 15:30", ErrorCode::BadValue),
+            ("2027-02-30 15:30", ErrorCode::BadValue),
+            ("2027-01-23 15:30", ErrorCode::BadDuration),
+        ] {
+            assert_eq!(call(&core, "codex", remind_at(at)).unwrap_err().code, code, "{at}");
+        }
+        // Any agent sees and cancels what any of them set: a name proves nothing.
+        let list = call(&core, "claude-code", remind("list", None)).unwrap();
+        assert_eq!((list["reminders"].as_array().unwrap().len(), list["most"].clone()), (3, json!(5)));
+        let cancel = |id: &str| {
+            let args = RemindArgs { action: "cancel".into(), id: Some(id.into()), ..Default::default() };
+            call(&core, "claude-code", Command::Remind(args))
+        };
+        assert_eq!(cancel("a0").unwrap()["cancelled"], true);
+        assert_eq!(cancel("a0").unwrap_err().code, ErrorCode::BadValue);
+        lock(&fake.reminders).clear();
+
+        // Reminders are off altogether: none is set that would not come.
+        fake.reminders_on.store(false, Ordering::SeqCst);
+        assert_eq!(call(&core, "codex", remind("add", Some("x"))).unwrap_err().exit_code(), 77);
+        fake.reminders_on.store(true, Ordering::SeqCst);
+        // One that could not be kept counts for nothing, and its error names no file.
+        fake.save_fails.store(true, Ordering::SeqCst);
+        let e = call(&core, "codex", remind("add", Some("x"))).unwrap_err();
+        assert!(e.code == ErrorCode::Internal && !e.message.contains("Users"), "{e:?}");
+        fake.save_fails.store(false, Ordering::SeqCst);
+
+        // Three were set; five wait at most, ten come in a day, whoever asks.
+        for n in 0..AGENT_WAITING {
+            call(&core, &format!("agent-{n}"), remind("add", Some("x"))).unwrap();
+        }
+        let e = call(&core, "another", remind("add", Some("x"))).unwrap_err();
+        assert_eq!((e.code, e.exit_code()), (ErrorCode::NotNow, 75), "no more may wait");
+        lock(&fake.reminders).clear();
+        call(&core, "codex", remind("add", Some("9"))).unwrap();
+        call(&core, "codex", remind("add", Some("10"))).unwrap();
+        // Also after a start of the app.
+        let core = core_with(&fake, AgentSettings { enabled: true, reminders: true, ..AgentSettings::default() });
+        let e = call(&core, "fresh-name", remind("add", Some("11"))).unwrap_err();
+        assert_eq!(e.code, ErrorCode::RateLimited);
+        assert!(e.retry_after_ms.is_some_and(|ms| ms <= DAY_MS));
+        // What they were about is not in the log, which every agent can read.
+        let log = call(&core, "x", Command::Log(Default::default())).unwrap().to_string();
+        assert!(log.contains("remind") && !log.contains("09:20") && !log.contains("2027"), "{log}");
+    }
+
+    #[test]
+    fn agents_see_when_the_meetings_are_and_nothing_else() {
+        let fake = Fake::new();
+        let core = core_with(&fake, AgentSettings { enabled: true, reminders: true, ..AgentSettings::default() });
+        let ask = || call(&core, "codex", Command::Calendar(Default::default()));
+        let e = ask().unwrap_err();
+        assert_eq!((e.code, e.exit_code()), (ErrorCode::PermissionOff, 77));
+        assert!(e.hint.unwrap().contains("See meeting times"));
+        core.save(AgentSettings { enabled: true, calendar: true, ..AgentSettings::default() }).unwrap();
+        let empty = ask().unwrap();
+        assert_eq!((empty["calendars"].clone(), empty["read_at"].clone()), (json!(0), Value::Null));
+        let now = fake.wall_ms();
+        let hour = 3_600_000.0;
+        *lock(&fake.busy) = Busy {
+            meetings: vec![(now - hour, now + hour), (now + 2.0 * hour, now + 2.5 * hour)],
+            calendars: 2,
+            not_read: 1,
+            read_ms: Some(now - hour),
+        };
+        let busy = ask().unwrap();
+        assert_eq!(
+            busy,
+            json!({
+                "now": "2027-01-15T09:00+01:00",
+                "until": "2027-01-16T09:00+01:00",
+                "meetings": [
+                    {"start": "2027-01-15T08:00+01:00", "end": "2027-01-15T10:00+01:00", "now": true},
+                    {"start": "2027-01-15T11:00+01:00", "end": "2027-01-15T11:30+01:00", "now": false},
+                ],
+                "calendars": 2,
+                "not_read": 1,
+                "read_at": "2027-01-15T08:00+01:00",
+            })
+        );
+        let log = core.state().log;
+        assert!(log.iter().any(|l| l.command == "calendar" && l.error.is_none() && l.id.is_none()));
+    }
+
+    /// Where a keyboard takes only so many lights a day, each answer says how
+    /// many are left, and why one doesn't show.
+    #[test]
+    fn a_keyboard_with_a_daily_number_tells_the_agent() {
+        let fake = Fake::new();
+        let core = core_with(&fake, AgentSettings { enabled: true, ..AgentSettings::default() });
+        let light = || call(&core, "tests", signal("done")).unwrap();
+        let free = light();
+        assert!(free["hidden"].is_null() && free.get("lights_today").is_none());
+        assert_eq!(call(&core, "tests", Command::Status(StatusArgs {})).unwrap()["lights_today"], Value::Null);
+        let today = |left, of, over| *lock(&fake.today) = Some(LightsToday { left, of, over });
+        today(3, 10, false);
+        let some = light();
+        assert_eq!((some["hidden"].clone(), some["lights_today"].clone()), (Value::Null, json!({"left": 3, "of": 10})));
+        assert_eq!(call(&core, "tests", Command::Status(StatusArgs {})).unwrap()["lights_today"]["left"], 3);
+        today(0, 10, false);
+        assert_eq!(light()["hidden"], "day_limit");
+        let spell = Command::Spell(SpellArgs { text: "ok".into(), ..Default::default() });
+        assert_eq!(call(&core, "tests", spell).unwrap()["hidden"], "day_limit");
+        today(0, 0, false);
+        assert_eq!(light()["hidden"], "turned_off");
+        // Over a light that stays they show, and cost nothing.
+        today(0, 10, true);
+        assert!(light()["hidden"].is_null());
+        // A game comes first: it ends before the day does.
+        today(0, 10, false);
+        *lock(&fake.quiet) = Quiet::All;
+        assert_eq!(light()["hidden"], "game");
     }
 
     fn profile(action: &str, name: Option<&str>, write_flash: bool) -> Command {

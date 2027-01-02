@@ -19,8 +19,8 @@ use std::ffi::OsString;
 use clap::error::ErrorKind;
 use clap::{Args, CommandFactory, Parser, Subcommand, ValueEnum};
 use kb_agent::protocol::{
-    CardArgs, ClearArgs, FocusArgs, KeysArgs, LightArgs, LogArgs, PatternArgs, ProfileArgs, ProgressArgs, SceneArgs,
-    SceneStepArgs, SettingsGetArgs, SettingsSetArgs, SignalArgs, SpellArgs, StatusArgs,
+    CalendarArgs, CardArgs, ClearArgs, FocusArgs, KeysArgs, LightArgs, LogArgs, PatternArgs, ProfileArgs, ProgressArgs,
+    RemindArgs, SceneArgs, SceneStepArgs, SettingsGetArgs, SettingsSetArgs, SignalArgs, SpellArgs, StatusArgs,
 };
 use kb_agent::values::{duration_ms, parse_duration};
 use kb_agent::{AgentError, Command, ErrorCode};
@@ -188,10 +188,15 @@ pub enum Cmd {
     Pattern(PatternCmd),
     /// Write a word on its letter keys, one letter after another
     Spell(SpellCmd),
+    /// Remind the user once, with a Windows notification: add, list, cancel (the user must allow it)
+    #[command(subcommand)]
+    Remind(RemindCmd),
+    /// When the user's meetings are in the next 24 hours: times only (the user must allow it)
+    Calendar,
     /// keymotion-cli's version and protocol, and Keymotion's when it runs
     Version,
-    /// A short guide for agents: what to run, examples, exit codes
-    Guide,
+    /// A short guide for agents: what to run, examples, exit codes; guide reminders for more on those
+    Guide(GuideCmd),
     /// Check the setup: the app, its pipe, access, the keyboard, PATH
     Doctor,
     /// Start Keymotion without a window and wait until it answers
@@ -369,6 +374,41 @@ pub enum FocusCmd {
 }
 
 #[derive(Subcommand, Debug, Clone)]
+pub enum RemindCmd {
+    /// Set one: it comes once, 1 minute to 7 days from now
+    Add {
+        /// What to remind the user of: one line, at most 40 characters
+        title: String,
+        /// This long from now: 20m, 2h
+        #[arg(long = "in", value_name = "DURATION")]
+        in_: Option<String>,
+        /// A time of the user's clock: 15:30 (today) or "2027-01-31 15:30"
+        #[arg(long, value_name = "TIME")]
+        at: Option<String>,
+    },
+    /// The reminders agents set that have not come yet (never the user's own)
+    List,
+    /// Take one of them away again
+    Cancel {
+        /// Its id, from remind add or remind list
+        id: String,
+    },
+}
+
+/// What `guide` has a page of its own for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum Topic {
+    Reminders,
+}
+
+#[derive(Args, Debug, Clone)]
+pub struct GuideCmd {
+    /// More on one thing: reminders (and when the user's meetings are)
+    #[arg(value_enum)]
+    pub topic: Option<Topic>,
+}
+
+#[derive(Subcommand, Debug, Clone)]
 pub enum ProfileCmd {
     /// The user's profiles and what each holds
     List,
@@ -497,7 +537,7 @@ pub enum Plan {
     /// Ask the app when it runs; when it does not, say so (exit 0).
     Status,
     Version,
-    Guide,
+    Guide(Option<Topic>),
     Doctor,
     Start,
     Connect {
@@ -539,8 +579,10 @@ impl Cmd {
             Self::Scene(_) => "scene",
             Self::Pattern(_) => "pattern",
             Self::Spell(_) => "spell",
+            Self::Remind(_) => "remind",
+            Self::Calendar => "calendar",
             Self::Version => "version",
-            Self::Guide => "guide",
+            Self::Guide(_) => "guide",
             Self::Doctor => "doctor",
             Self::Start => "start",
             Self::Connect(_) => "connect",
@@ -556,7 +598,7 @@ impl Cmd {
         let command = match self {
             Self::Status => return Ok(Plan::Status),
             Self::Version => return Ok(Plan::Version),
-            Self::Guide => return Ok(Plan::Guide),
+            Self::Guide(g) => return Ok(Plan::Guide(g.topic)),
             Self::Doctor => return Ok(Plan::Doctor),
             Self::Start => return Ok(Plan::Start),
             Self::Connect(c) => return Ok(Plan::Connect { agent: c.agent.agent(), yes: c.yes, dry_run: c.dry_run }),
@@ -572,6 +614,24 @@ impl Cmd {
             Self::Path(PathCmd::Remove) => return Ok(Plan::PathRemove),
             Self::Hook(h) => return Ok(Plan::Hook { agent: h.agent.clone(), deliver: h.deliver.clone() }),
             Self::Keys => Command::Keys(KeysArgs {}),
+            Self::Calendar => Command::Calendar(CalendarArgs {}),
+            Self::Remind(r) => {
+                let args = match r {
+                    RemindCmd::Add { title, in_, at } => RemindArgs {
+                        action: "add".into(),
+                        title: Some(title.clone()),
+                        in_ms: for_ms(in_.as_deref())?,
+                        at: at.clone(),
+                        id: None,
+                    },
+                    RemindCmd::List => RemindArgs { action: "list".into(), ..Default::default() },
+                    RemindCmd::Cancel { id } => {
+                        RemindArgs { action: "cancel".into(), id: Some(id.clone()), ..Default::default() }
+                    }
+                };
+                args.validate()?;
+                Command::Remind(args)
+            }
             Self::Signal(s) => {
                 let l = &s.look;
                 let args = SignalArgs {
@@ -1206,14 +1266,55 @@ mod tests {
                 values: [("signals.done.speed".into(), json!("4"))].into_iter().collect()
             })
         );
+        assert_eq!(call("calendar"), Command::Calendar(CalendarArgs {}));
+        assert_eq!(
+            call("remind add Deploy --in 20m"),
+            Command::Remind(RemindArgs {
+                action: "add".into(),
+                title: Some("Deploy".into()),
+                in_ms: Some(20 * 60_000),
+                ..Default::default()
+            })
+        );
+        assert_eq!(
+            call("remind add Deploy --at 15:30"),
+            Command::Remind(RemindArgs {
+                action: "add".into(),
+                title: Some("Deploy".into()),
+                at: Some("15:30".into()),
+                ..Default::default()
+            })
+        );
+        assert_eq!(call("remind list"), Command::Remind(RemindArgs { action: "list".into(), ..Default::default() }));
+        assert_eq!(
+            call("remind cancel a19f0c"),
+            Command::Remind(RemindArgs { action: "cancel".into(), id: Some("a19f0c".into()), ..Default::default() })
+        );
         for (line, expected) in [
             ("status", Plan::Status),
             ("version", Plan::Version),
-            ("guide", Plan::Guide),
+            ("guide", Plan::Guide(None)),
+            ("guide reminders", Plan::Guide(Some(Topic::Reminders))),
             ("doctor", Plan::Doctor),
             ("start", Plan::Start),
         ] {
             assert_eq!(plan(line).unwrap(), expected, "{line}");
+        }
+    }
+
+    /// Codex keeps a command its rule doesn't name in the sandbox, where it
+    /// can't reach Keymotion: one added here has to be added there, or named
+    /// below as one it asks the user about.
+    #[test]
+    fn codex_lets_every_command_out_of_its_sandbox_but_those_that_change_the_setup() {
+        let asks = ["connect", "disconnect", "connections", "path", "hook"];
+        let ours: Vec<String> = Cli::command().get_subcommands().map(|c| c.get_name().to_string()).collect();
+        for name in ours.iter().filter(|n| *n != "help") {
+            let out = kb_hooks::setup::ALLOWED_COMMANDS.contains(&name.as_str());
+            assert!(out != asks.contains(&name.as_str()), "{name}: in ALLOWED_COMMANDS, or asked about");
+        }
+        for name in kb_hooks::setup::ALLOWED_COMMANDS.iter().chain(&asks) {
+            assert!(ours.iter().any(|n| n == name), "there is no command {name}");
         }
     }
 
@@ -1247,6 +1348,10 @@ mod tests {
             ("clear --id Bad/Id", ErrorCode::BadId),
             ("log --limit 500", ErrorCode::BadValue),
             ("settings get Bad:Key", ErrorCode::BadValue),
+            ("remind add Deploy --in 30s", ErrorCode::BadDuration),
+            ("remind add Deploy --in 169h", ErrorCode::BadDuration),
+            ("remind add Deploy --at noon", ErrorCode::BadValue),
+            ("remind cancel a/b", ErrorCode::BadId),
         ] {
             let e = plan(line).unwrap_err();
             assert_eq!(e.code, code, "{line}: {e:?}");

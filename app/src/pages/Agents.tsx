@@ -7,7 +7,9 @@
 
 import {
   ArrowRight,
+  BellRing,
   Bot,
+  CalendarClock,
   Check,
   ChevronDown,
   CircleAlert,
@@ -233,6 +235,8 @@ export function Agents() {
         {!noCards && s.enabled && s.screen && <LiveScreenNote />}
         <PermissionRow icon={Timer} title={t("ag.focus")} desc={t("ag.focus.desc")} on={s.focus} set={(focus) => set({ focus })} />
         <PermissionRow icon={Layers} title={t("ag.profiles")} desc={t("ag.profiles.desc")} on={s.profiles} set={(profiles) => set({ profiles })} />
+        <PermissionRow icon={BellRing} title={t("ag.reminders")} desc={t("ag.reminders.desc")} on={s.reminders} set={(reminders) => set({ reminders })} />
+        <PermissionRow icon={CalendarClock} title={t("ag.calendar")} desc={t("ag.calendar.desc")} on={s.calendar} set={(calendar) => set({ calendar })} />
         <PermissionRow icon={Gamepad2} title={t("ag.hideInGame")} desc={t("ag.hideInGame.desc")} on={s.hideInGame} set={(hideInGame) => set({ hideInGame })} />
       </Rows>
 
@@ -1085,6 +1089,10 @@ const COMMAND_NAME: Record<string, MessageKey> = {
   light: "ag.cmd.light",
   clear: "ag.cmd.clear",
   progress: "ag.x.progress",
+  remind: "ag.cmd.remind",
+  remind_list: "ag.cmd.remindList",
+  remind_cancel: "ag.cmd.remindCancel",
+  calendar: "ag.cmd.calendar",
 };
 
 /** Why an agent's request was not carried out, in plain words. */
@@ -1125,7 +1133,9 @@ const ERROR_CODES = new Set([
 ]);
 
 /** A refusal in plain words; a code a newer keymotion-cli adds falls back to "Not done.". */
-function errorText(code: string, t: Translate): string {
+function errorText(code: string, command: string, t: Translate): string {
+  // Five wait already, or ten were set today: not what these say for a light.
+  if (command === "remind" && (code === "not_now" || code === "rate_limited")) return t("ag.err.reminders");
   if (!ERROR_CODES.has(code)) return t("ag.err.other");
   return t(`ag.err.${code.replace(/_(\w)/g, (_, c: string) => c.toUpperCase())}` as MessageKey);
 }
@@ -1154,6 +1164,8 @@ const OTHER_KEYS: Record<string, [MessageKey, MessageKey | null, ValueKind]> = {
   "permissions.screen": ["ag.screen", null, "bool"],
   "permissions.focus": ["ag.focus", null, "bool"],
   "permissions.profiles": ["ag.profiles", null, "bool"],
+  "permissions.reminders": ["ag.reminders", null, "bool"],
+  "permissions.calendar": ["ag.calendar", null, "bool"],
   agents_may_edit: ["ag.mayEdit", null, "bool"],
   hide_in_game: ["ag.hideInGame", null, "bool"],
   "screen.per_hour": ["ag.screen", "ag.field.perHour", "number"],
@@ -1287,7 +1299,7 @@ function LogRow({
           );
         })}
       {!settingsChange && look && !e.error && <span className="block">{lookLine(look, t, span)}</span>}
-      {e.error && <span className="block">{errorText(e.error, t)}</span>}
+      {e.error && <span className="block">{errorText(e.error, e.command, t)}</span>}
       {e.kept.length > 0 && (
         <span className="block">{t("ag.log.kept", { keys: e.kept.map((k) => settingName(k, t).label).join(", ") })}</span>
       )}
