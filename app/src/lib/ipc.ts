@@ -2511,8 +2511,12 @@ function mockKindKeyboard(): KeyboardInfo {
     }),
     ...((guide?.macroUnseen ?? query.has("unseen")) && { macroUnseen: true }),
     // `&waits`: what the guide changed couldn't go back yet; `&waits=profile`:
-    // as another profile is on.
-    ...(query.has("waits") && { putBackWaits: ["effect", "keymap"] as UnlockStep[], ...(query.get("waits") === "profile" && { putBackProfile: 1 }) }),
+    // as another profile is on; `&waits=replug`: until the cable was out.
+    ...(query.has("waits") && {
+      putBackWaits: ["effect", "keymap"] as UnlockStep[],
+      ...(query.get("waits") === "profile" && { putBackProfile: 1 }),
+      ...(query.get("waits") === "replug" && { putBackReplug: true }),
+    }),
   };
 }
 
