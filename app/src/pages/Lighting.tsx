@@ -544,7 +544,10 @@ function PerKeyTab({ kb, usb, perKey }: { kb: KeyboardInfo; usb: boolean; perKey
   // The preview covers every other light (agents, music, the focus timer,
   // reminders): only while the window is on screen, not in the tray.
   const windowShown = useApp((s) => s.windowShown);
-  const live = usb && livePreview && windowShown;
+  // Nor is there one on keys without live lights: what is painted shows there
+  // once it is saved.
+  const dark = lacksLive(kb);
+  const live = usb && livePreview && !dark && windowShown;
 
   // Select tool: keys stay selected and every colour pick recolours them.
   // The ref mirrors the state so rapid drags and colour picks never see a
@@ -762,9 +765,9 @@ function PerKeyTab({ kb, usb, perKey }: { kb: KeyboardInfo; usb: boolean; perKey
 
       <ActionBar
         left={
-          <label className="flex items-center gap-2.5 text-[14px]" title={t(kb.facts.saysLightLingers ? "light.livePreviewHint.aa" : "light.livePreviewHint")}>
-            <span className={usb ? "text-ink" : "text-ink-3"}>{t("light.livePreview")}</span>
-            <Toggle label={t("light.livePreview")} checked={livePreview} onChange={setLivePreview} disabled={!usb} />
+          <label className="flex items-center gap-2.5 text-[14px]" title={t(dark ? "lack.live.title" : kb.facts.saysLightLingers ? "light.livePreviewHint.aa" : "light.livePreviewHint")}>
+            <span className={usb && !dark ? "text-ink" : "text-ink-3"}>{t("light.livePreview")}</span>
+            <Toggle label={t("light.livePreview")} checked={livePreview && !dark} onChange={setLivePreview} disabled={!usb || dark} />
           </label>
         }
         changes={changes}
@@ -775,7 +778,7 @@ function PerKeyTab({ kb, usb, perKey }: { kb: KeyboardInfo; usb: boolean; perKey
         onAnswer={answerLight}
         onRevert={savedPerKey ? revertPerKey : undefined}
         step="perKey"
-        toSee={!livePreview}
+        toSee={!livePreview || dark}
       />
     </>
   );
