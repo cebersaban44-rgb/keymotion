@@ -35,7 +35,8 @@ ilgilendiren bir değişiklik bunu belirtir.
 - **Klavye yazılımı 1.08 olan AULA F75 Max:** tuş renkleri, canlı ışıklar, tuş
   atama, makrolar, ekran ve saat baştan açık; bir sahibi çalıştıklarını gördü.
   Aynı şekilde çalışan klavyelerde de tuş renkleri, canlı ışıklar, saat ve
-  bazılarında ekran açık.
+  bazılarında ekran açık; Keymotion bunlarda saati günde en fazla bir kez
+  kendisi ayarlar ve ekran saat sayfasına geçer.
 - AULA S75 Pro'nun ekranına, deneme rehberindeki adımından sonra resim
   gönderilebilir.
 - **AJAZZ'ın AK820 MAX ve AK108 V2 klavyeleri ile aynı üreticinin yongasını
@@ -103,8 +104,12 @@ ilgilendiren bir değişiklik bunu belirtir.
   Önceden evet dediyseniz Keymotion önce bir kez daha soruyor.
 - Sorun raporlarında bilgisayarın işlemcisinin x64 mü ARM64 mü olduğu da
   yazıyor.
-- Tuşları manyetik olan bir klavyenin yedeğinde artık bu tuşların ayarları da
-  tutuluyor. Keymotion bu ayarları değiştirmiyor ve şimdilik geri yüklemiyor.
+- **GS3068-MAG:** Keymotion bu klavyeyi artık manyetik tuşlu sayıyor; bu yüzden
+  efektleri, tuş renkleri ve canlı ışıkları yeniden deneme rehberini bekliyor.
+  Rehberde açtığınız tuş atama ve makrolar açık kalıyor.
+- Tuşları manyetik olan bir klavyenin yeni alınan yedeğinde bu tuşların ayarları
+  da tutuluyor; elinizdeki yedek olduğu gibi kalıyor. Keymotion bu ayarları
+  değiştirmiyor ve şimdilik geri yüklemiyor.
 
 ### Düzeltildi
 

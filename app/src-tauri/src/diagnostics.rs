@@ -4,8 +4,10 @@
 //! The report holds versions (app, Windows, WebView2), the keyboards the
 //! app sees (model, connection, firmware when known), the names and sizes
 //! of the settings files, and the last lines of the log. It never holds a
-//! calendar address, a reminder title or a meeting name: the log does not
-//! carry them, and every log line passes [`crate::logging::redact`] again.
+//! calendar address, a reminder title, a meeting name or the name of a
+//! Bluetooth device that is no keyboard: the log does not carry them, and
+//! every log line passes [`crate::logging::redact`] again, those of an older
+//! version's files too.
 //! The report is English: it is read by the developer, not shown in the UI.
 //!
 //! A problem report adds what happened (an error, a crash note) at the top.
@@ -235,7 +237,7 @@ fn log_section(lines: &[String], room: usize) -> String {
     }
     shown.reverse();
     let covered: usize = shown.iter().map(|(_, n)| n).sum();
-    let mut s = format!("\nLast {covered} log lines (addresses and user names removed):\n");
+    let mut s = format!("\nLast {covered} log lines (addresses, user names and names of Bluetooth devices removed):\n");
     if covered < lines.len() {
         s.push_str(&format!("[… {} older lines left out to keep the report short]\n", lines.len() - covered));
     }
@@ -776,6 +778,24 @@ mod tests {
         assert!(r.contains("Last 2 log lines"));
         assert!(!r.contains("private-abc") && !r.contains("someone"), "{r}");
         assert!(!r.contains("\"AA\" keyboard"), "no section without one");
+    }
+
+    /// The files of the last days may be 1.4.2's, which named every paired
+    /// Bluetooth device that came or went.
+    #[test]
+    fn other_bluetooth_devices_are_not_named() {
+        let line = |what: &str| format!("2026-12-30T08:00:00.000000Z  INFO keymotion_lib::device: {what}");
+        let r = report(&facts(
+            Some(line("Bluetooth keyboard connected name=Ayşe's phone")),
+            vec![
+                line("Bluetooth keyboard connected name=Ayşe's phone"),
+                line("Bluetooth keyboard not connected any more name=Hearing aid L"),
+                line("keyboards changed count=1"),
+            ],
+        ));
+        assert!(!r.contains("Ayşe") && !r.contains("Hearing aid"), "{r}");
+        assert_eq!(r.matches("name=[redacted]").count(), 3, "{r}");
+        assert!(r.contains("Last 3 log lines") && r.contains("keyboards changed count=1"), "{r}");
     }
 
     #[test]

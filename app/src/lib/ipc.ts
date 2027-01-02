@@ -1105,7 +1105,7 @@ export async function getDiagnostics(language: string, context?: string): Promis
       "  lighting.json (2.1 KB)",
       "  settings.json (1.4 KB)",
       "",
-      "Last 3 log lines (addresses and user names removed):",
+      "Last 3 log lines (addresses, user names and names of Bluetooth devices removed):",
       "2026-11-12T10:14:58Z  INFO keyboard connected model=ajazz-ak980-pro connection=usb",
       "2026-11-12T10:15:02Z  INFO lighting saved mode=wave brightness=4",
       "2026-11-12T10:15:40Z  INFO clock set",

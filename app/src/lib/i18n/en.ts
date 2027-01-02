@@ -1732,7 +1732,7 @@ export const en = {
   // diagnostics and data
   "data.backup": "Backup",
   "data.export": "Export settings",
-  "data.export.hint": "Saves your settings, key mapping, macros and library in one file.",
+  "data.export.hint": "Saves your settings, key mapping, macros and library in one file. What your quick action keys open (paths of files, web addresses) is in it in plain text.",
   "data.export.button": "Export",
   "data.export.busy": "Saving…",
   "data.export.addresses": "Include calendar addresses",

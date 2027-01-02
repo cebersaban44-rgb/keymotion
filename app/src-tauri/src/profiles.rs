@@ -566,6 +566,10 @@ pub struct KeptOnKeyboard {
     /// doesn't name them leaves them as they are.
     pub base_pinned: Vec<u8>,
     pub fn_pinned: Vec<u8>,
+    /// What the Fn layer's keys do from the factory, where 1.4.2 took that
+    /// for set by the user ([`StoredLayer::factory`]): a profile from then
+    /// that says so of a key says nothing about it.
+    pub fn_factory: BTreeMap<String, String>,
     /// The keyboard doesn't report its Fn layer: all of it stays as it is.
     pub fn_closed: bool,
 }
@@ -601,10 +605,27 @@ impl KeptOnKeyboard {
         (out, left)
     }
 
-    /// `layer` of `k` without the keys the keyboard keeps, and how many
-    /// were left out.
+    /// `profile` without the keys that do what they do from the factory
+    /// ([`Self::fn_factory`]).
+    pub fn without_factory(&self, mut profile: Profile) -> Profile {
+        if let Some(k) = &mut profile.keymap {
+            self.drop_factory(&mut k.fn_layer);
+        }
+        profile
+    }
+
+    fn drop_factory(&self, fn_layer: &mut BTreeMap<String, String>) {
+        fn_layer.retain(|led, action| self.fn_factory.get(led) != Some(action));
+    }
+
+    /// `layer` of `k` without the keys at their factory function
+    /// ([`Self::fn_factory`]) and those the keyboard keeps, and how many of
+    /// these there were.
     fn keys(&self, k: &ProfileKeymap, layer: Layer) -> (BTreeMap<String, String>, usize) {
-        let all = k.layer(layer);
+        let mut all = k.layer(layer).clone();
+        if layer == Layer::Fn {
+            self.drop_factory(&mut all);
+        }
         if layer == Layer::Fn && self.fn_closed {
             return (BTreeMap::new(), all.len());
         }
@@ -2106,6 +2127,50 @@ mod tests {
         // The Default profile never names them.
         let d = default_profile();
         assert_eq!(load_part(&d, ProfilePart::Keymap, &cur, &mut kb), Ok(PartLoaded::Same));
+    }
+
+    #[test]
+    fn keys_142_took_for_set_by_the_user_dont_keep_a_profile_off_the_keyboard() {
+        // An AK980 V2 PRO on firmware 1.33: 1.4.2 saved its own Fn shortcuts
+        // in the profile (here 60), with one key the user had set.
+        let layer = |keys: &LayerMap| StoredLayer::new(keys, 1).entries;
+        let own: LayerMap = (4..=63).map(|led| (led, KeyAction::key(led))).collect();
+        let mine = LayerMap::from([(70, KeyAction::key(0x04))]);
+        let all: LayerMap = own.iter().chain(&mine).map(|(led, a)| (*led, *a)).collect();
+        let profile = |fn_layer: &LayerMap| Profile {
+            keymap: Some(ProfileKeymap { base: BTreeMap::new(), fn_layer: layer(fn_layer) }),
+            ..default_profile()
+        };
+        let current = |fn_layer: &LayerMap, fn_factory| Current {
+            model_id: MODEL.into(),
+            keymap: ProfileKeymap { base: BTreeMap::new(), fn_layer: layer(fn_layer) },
+            kept: KeptOnKeyboard { fn_factory, ..Default::default() },
+            ..Current::default()
+        };
+        let old = profile(&all);
+        assert!(!old.part_matches(ProfilePart::Keymap, &current(&mine, BTreeMap::new())), "what was wrong");
+        let cur = current(&mine, layer(&own));
+        assert!(old.part_matches(ProfilePart::Keymap, &cur));
+        let mut kb = FakeKeyboard::default();
+        assert_eq!(load_part(&old, ProfilePart::Keymap, &cur, &mut kb), Ok(PartLoaded::Same));
+        assert!(kb.writes.is_empty());
+        // Without the user's key, that one alone is written, and nothing is
+        // said to have been kept.
+        let cur = current(&LayerMap::new(), layer(&own));
+        assert_eq!(load_part(&old, ProfilePart::Keymap, &cur, &mut kb), Ok(PartLoaded::Written));
+        assert_eq!(kb.writes, ["keymap Fn 1"]);
+        // One of its own keys set to something else since goes back.
+        let moved = LayerMap::from([(5, KeyAction::key(0x1E)), (70, KeyAction::key(0x04))]);
+        let cur = current(&moved, layer(&own));
+        assert!(!old.part_matches(ProfilePart::Keymap, &cur));
+        // A profile that sets one to something else does so.
+        assert!(profile(&moved).part_matches(ProfilePart::Keymap, &cur));
+        // On the base layer a key that says the same is the user's.
+        let base = Profile {
+            keymap: Some(ProfileKeymap { base: layer(&own), fn_layer: BTreeMap::new() }),
+            ..default_profile()
+        };
+        assert!(!base.part_matches(ProfilePart::Keymap, &current(&LayerMap::new(), layer(&own))));
     }
 
     #[test]

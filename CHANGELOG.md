@@ -37,7 +37,8 @@ are only on GitHub. A change that concerns only one of them says so.
 - **The AULA F75 Max with firmware 1.08:** key colors, live lights, key
   mapping, macros, screen and clock are open from the start, as an owner saw
   them work. On keyboards that work the same way, key colors, live lights, the
-  clock and, on some, the screen are open too.
+  clock and, on some, the screen are open too; Keymotion then sets the clock by
+  itself, at most once a day, and the screen turns to its clock page.
 - Pictures can go to the screen of the AULA S75 Pro, after its step in the
   test guide.
 - **AJAZZ's AK820 MAX and AK108 V2, and the AK820 on the same maker's chip,**
@@ -107,8 +108,12 @@ are only on GitHub. A change that concerns only one of them says so.
   held. If you agreed to it before, Keymotion asks you once more first.
 - Problem reports also say whether the computer has an x64 or an ARM64
   processor.
-- The backup of a keyboard with magnetic switches now also keeps what those are
-  set to. Keymotion doesn't change these settings or put them back yet.
+- **GS3068-MAG:** Keymotion now treats it as a keyboard with magnetic switches,
+  so its effects, key colors and live lights wait for the test guide again. Keys
+  and macros you opened there stay open.
+- A new backup of a keyboard with magnetic switches also keeps what those are
+  set to; one you already have stays as it is. Keymotion doesn't change these
+  settings or put them back yet.
 
 ### Fixed
 

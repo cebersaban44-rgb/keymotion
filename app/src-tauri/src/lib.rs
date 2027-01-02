@@ -1253,6 +1253,11 @@ impl autoprofile::Host for AutoHost {
         })
     }
 
+    fn kept(&self) -> profiles::KeptOnKeyboard {
+        let current = usb_model(&self.app).and_then(|model| profile_current(&self.app, &model).ok());
+        current.map(|c| c.kept).unwrap_or_default()
+    }
+
     fn per_key(&self, id: &str) -> Option<(Vec<profiles::LitKey>, u8)> {
         let model = usb_model(&self.app)?;
         let profile = self.profile(id)?;
@@ -2447,6 +2452,7 @@ pub(crate) fn profile_current(app: &AppHandle, model_id: &str) -> Result<profile
                 .unwrap_or_default(),
             base_pinned: stored.map(|k| k.base.pinned.clone()).unwrap_or_default(),
             fn_pinned: stored.map(|k| k.fn_layer.pinned.clone()).unwrap_or_default(),
+            fn_factory: stored.map(|k| k.fn_layer.factory.clone()).unwrap_or_default(),
             fn_closed: snap
                 .keyboards
                 .iter()
