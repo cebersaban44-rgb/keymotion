@@ -169,6 +169,11 @@ are only on GitHub. A change that concerns only one of them says so.
   for it right away.
 - The Tab key and screen readers no longer leave an open question for the page
   behind it.
+- Opening per-key color no longer turns every key dark: the preview on the
+  keyboard begins with the first key you paint.
+- Profiles › By app: a program you bring to the front is in the list at once.
+- Restoring a backup says how many profiles are really added, and that the ones
+  already here are replaced.
 - Names of your other Bluetooth devices, such as a phone or a hearing aid,
   could stand in the log and in a problem report. Keymotion no longer writes
   them down and takes them out of older log files when it makes a report.
