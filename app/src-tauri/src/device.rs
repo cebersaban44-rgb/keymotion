@@ -2368,50 +2368,9 @@ impl Actor {
         // Taken from the channel, not handled yet.
         let mut waiting = VecDeque::new();
         loop {
-            let now = Instant::now();
-            if now >= self.next_enumerate {
-                self.enumerate();
-                // What is said of an agent's light changes with time too.
-                self.tell_on_keys();
-                self.next_enumerate = Instant::now() + ENUMERATE_EVERY;
-            }
-            self.run_receiver_due(Instant::now());
-            self.follow_alerts(Instant::now());
-            self.follow_lights(Instant::now());
-            if self.streaming() && now >= self.next_live {
-                self.live_pass();
-            } else if !self.streaming() {
-                self.end_live();
-            }
-            if self.guide.next_due().is_some_and(|due| now >= due) {
-                self.run_guide();
-            }
-            if self.mirror.is_some() && !self.streaming() && now >= self.next_mirror {
-                self.send_mirror();
-                self.next_mirror = Instant::now() + MIRROR_EVERY;
-            }
-            if self.driver_due().is_some_and(|due| now >= due) {
-                self.run_driver_due();
-            }
-            if self.hear_due().is_some_and(|due| now >= due) {
-                self.hear();
-            }
-            self.run_clock_due(now);
-            self.run_settings_back(now);
-            self.run_unanswered_light();
-
+            self.pass();
             if waiting.is_empty() {
-                let frames = if self.streaming() {
-                    Some(self.next_live)
-                } else {
-                    self.mirror.as_ref().map(|_| self.next_mirror)
-                };
-                let wake = wake_at(self.next_enumerate, frames, self.clock_due.map(|(due, _)| due), self.quiet);
-                let wake = self.driver_due().map_or(wake, |due| wake.min(due));
-                let wake = self.hear_due().map_or(wake, |due| wake.min(due));
-                let wake = self.guide.next_due().map_or(wake, |due| wake.min(due));
-                let wake = self.receiver.as_ref().map_or(wake, |l| wake.min(l.next_due()));
-                let timeout = wake.saturating_duration_since(Instant::now());
+                let timeout = self.wake().saturating_duration_since(Instant::now());
                 match rx.recv_timeout(timeout) {
                     Ok(req) => waiting.push_back(req),
                     Err(RecvTimeoutError::Timeout) => continue,
@@ -2420,6 +2379,54 @@ impl Actor {
             }
             self.handle_waiting(&rx, &mut waiting);
         }
+    }
+
+    /// What is due by now, each once.
+    fn pass(&mut self) {
+        let now = Instant::now();
+        if now >= self.next_enumerate {
+            self.enumerate();
+            // What is said of an agent's light changes with time too.
+            self.tell_on_keys();
+            self.next_enumerate = Instant::now() + ENUMERATE_EVERY;
+        }
+        self.run_receiver_due(Instant::now());
+        self.follow_alerts(Instant::now());
+        self.follow_lights(Instant::now());
+        if self.streaming() && now >= self.next_live {
+            self.live_pass();
+        } else if !self.streaming() {
+            self.end_live();
+        }
+        if self.guide.next_due().is_some_and(|due| now >= due) {
+            self.run_guide();
+        }
+        if self.mirror.is_some() && !self.streaming() && now >= self.next_mirror {
+            self.send_mirror();
+            self.next_mirror = Instant::now() + MIRROR_EVERY;
+        }
+        // Not by `now`: a driver that means "at once" answers with the moment
+        // it is asked, which is always a little later.
+        if self.driver_due().is_some_and(|due| due <= Instant::now()) {
+            self.run_driver_due();
+        }
+        if self.hear_due().is_some_and(|due| now >= due) {
+            self.hear();
+        }
+        self.run_clock_due(now);
+        self.run_settings_back(now);
+        self.run_unanswered_light();
+    }
+
+    /// When the next of it is due.
+    fn wake(&self) -> Instant {
+        let frames =
+            if self.streaming() { Some(self.next_live) } else { self.mirror.as_ref().map(|_| self.next_mirror) };
+        let wake = wake_at(self.next_enumerate, frames, self.clock_due.map(|(due, _)| due), self.quiet);
+        let wake = self.driver_due().map_or(wake, |due| wake.min(due));
+        let wake = self.hear_due().map_or(wake, |due| wake.min(due));
+        let wake = self.guide.next_due().map_or(wake, |due| wake.min(due));
+        self.receiver.as_ref().map_or(wake, |l| wake.min(l.next_due()))
     }
 
     /// Handle one turn's requests ([`next_batch`]) out of those waiting
