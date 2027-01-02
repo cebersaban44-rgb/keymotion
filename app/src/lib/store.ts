@@ -188,8 +188,14 @@ export function focusRank(k: KeyboardInfo): number {
 
 /** The keyboard the UI is focused on (focusRank). */
 export function useActiveKeyboard(): KeyboardInfo | null {
-  return useApp((s) => [...s.keyboards].sort((a, b) => focusRank(a) - focusRank(b))[0] ?? null);
+  return useApp(activeOf);
 }
+
+const activeOf = ({ keyboards }: { keyboards: readonly KeyboardInfo[] }): KeyboardInfo | null =>
+  [...keyboards].sort((a, b) => focusRank(a) - focusRank(b))[0] ?? null;
+
+/** The same, now. */
+export const activeKeyboard = (): KeyboardInfo | null => activeOf(useApp.getState());
 
 /** Whether `kb` has `feature` on the cable, where it is saved to it. Over
  *  Bluetooth or its receiver a keyboard offers less; which of them its model

@@ -1,5 +1,5 @@
-import { AlertTriangle, Ban, Info, Keyboard, Lock, Mouse, RotateCcw, Trash2, Usb } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState, type KeyboardEvent, type ReactNode } from "react";
+import { AlertTriangle, Ban, Info, Lock, Mouse, RotateCcw, Trash2, Usb } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import type { KeyActionInfo } from "../bindings/KeyActionInfo";
 import type { KeyActionSupport } from "../bindings/KeyActionSupport";
 import type { KeyboardInfo } from "../bindings/KeyboardInfo";
@@ -9,30 +9,31 @@ import type { KeyUsageGroup } from "../bindings/KeyUsageGroup";
 import type { KeymapLayer } from "../bindings/KeymapLayer";
 import { FnLayerNote, MagneticNote } from "../components/LackNote";
 import { ConnectionNote } from "../components/ConnectionNote";
-import { ActionBar } from "../components/ActionBar";
+import { KeysBar } from "../components/KeysBar";
 import { InfoBar, Segmented, Tabs } from "../components/controls";
-import { KeyboardView, type Legend } from "../components/KeyboardView";
 import { KeyboardNotices } from "../components/KeyboardNotices";
-import { ActionIcon } from "../components/keyactions/ActionIcon";
 import { ActionList, actionRows, waits, type ActionRow } from "../components/keyactions/ActionList";
 import { ActionsPanel, Tiles, type ActionKind } from "../components/keyactions/ActionsPanel";
 import { AssignmentsCard } from "../components/keyactions/AssignmentsCard";
+import { KeysPlate } from "../components/keyactions/KeysPlate";
+import { MacroPicker } from "../components/macros/MacroPicker";
 import { NeedsCard } from "../components/keyactions/NeedsCard";
 import { PressStage, type AskedKey } from "../components/keyactions/PressStage";
-import { aaStatusOf, useWriteBlock } from "../lib/aa";
-import type { SaveOptions } from "../lib/errors";
-import { getKeymapCatalog, listenAgain, setActionOn } from "../lib/ipc";
+import { aaStatusOf } from "../lib/aa";
+import { useBeforeSave } from "../lib/beforeSave";
+import { listenAgain, setActionOn } from "../lib/ipc";
 import { useAgo, useT, type MessageKey } from "../lib/i18n";
 import { F13, F24, farKey, reachNote, type ReachNote } from "../lib/keyReach";
 import { actionSays, useActions, viewOf, type KeyActionView, type NewAction } from "../lib/keyActions";
 import type { Assignment, AssignmentKind } from "../lib/assignments";
 import { changedActions, FN_USAGE, LAYERS, normalize, sameAction, usageAction, useKeymap, type LayerMap } from "../lib/keymap";
-import { actionShort, actionText, comboText, MEDIA_ICONS, MOD_TOGGLES, usageShort, type MacroNames } from "../lib/keymapLabels";
-import { dirtySlots, useMacros } from "../lib/macros";
+import { actionText, comboText, MEDIA_ICONS, MOD_TOGGLES, usageShort } from "../lib/keymapLabels";
+import { isEveryday, NO_KEYS, typesSomething, useCatalog, useKeyName, useMacroNames } from "../lib/keyNames";
+import { takeBack, type KeyAt } from "../lib/keysAndMacros";
+import { useMacroFlow } from "../lib/macroFlow";
+import { useRecorder } from "../lib/recorder";
 import { readyShortcut, useReadyShortcuts, type ReadyShortcut } from "../lib/windowsShortcuts";
-import { layoutLabel, useLayout, useLayoutLabel } from "../lib/layout";
-import { useApp } from "../lib/store";
-import type { MacroPlayMode } from "../bindings/MacroPlayMode";
+import { useLayoutLabel } from "../lib/layout";
 
 type Category = "keys" | "media" | "mouse" | "macro" | "actions" | "special";
 
@@ -60,44 +61,7 @@ const TAB_OF: Record<AssignmentKind, Category> = {
   off: "special",
 };
 
-/** Names of the macros being edited, for key legends and the panel. */
-function useMacroNames(): MacroNames {
-  const draft = useMacros((s) => s.draft);
-  return useMemo(() => (slot: number) => draft[slot]?.name || undefined, [draft]);
-}
-
 const GROUPS: KeyUsageGroup[] = ["letter", "digit", "function", "editing", "navigation", "symbol", "keypad", "modifier"];
-
-let catalogCache: Promise<KeymapCatalog> | null = null;
-
-function useCatalog(): KeymapCatalog | null {
-  const [catalog, setCatalog] = useState<KeymapCatalog | null>(null);
-  useEffect(() => {
-    catalogCache ??= getKeymapCatalog();
-    let live = true;
-    catalogCache.then((c) => live && setCatalog(c)).catch(console.error);
-    return () => {
-      live = false;
-    };
-  }, []);
-  return catalog;
-}
-
-/** What a key is called: its letter on the user's layout, else its name
- *  ("Num +", not "+"). */
-function useKeyName(catalog: KeymapCatalog | null, keys: readonly KeyGeo[]) {
-  const layoutMap = useLayout((s) => s.map);
-  return useCallback(
-    (led: number) => {
-      const k = keys.find((x) => x.led === led);
-      if (!k) return "";
-      const usage = catalog?.keys.find((u) => u.code === k.hid);
-      const typed = usage && ["letter", "digit", "symbol"].includes(usage.group) ? layoutLabel(layoutMap, k.hid) : undefined;
-      return typed ?? usage?.label ?? (k.label || "␣");
-    },
-    [catalog, keys, layoutMap],
-  );
-}
 
 /** What was chosen before a key was: a quick action or a ready shortcut. */
 type Waiting = { action: NewAction } | { key: KeyActionInfo };
@@ -107,13 +71,17 @@ export function Keymap({ kb }: { kb: KeyboardInfo }) {
   const usb = kb.connection === "usb" && kb.hasCommandChannel && kb.features.includes("keymap");
   const catalog = useCatalog();
   const ready = useReadyShortcuts();
-  const { layer, setLayer, saved, selected, select, recordId, save, discard } = useKeymap();
+  const { layer, setLayer, saved, selected, select, recordId } = useKeymap();
   const loaded = saved !== null && recordId === kb.recordId;
   const keys = kb.geometry?.keys ?? NO_KEYS;
   const nameOf = useKeyName(catalog, keys);
   const selectedKey = keys.find((k) => k.led === selected) ?? null;
-  const changed = useKeymap((s) => countChanges(s.draft, s.saved));
-  const blocked = useWriteBlock(kb, "keymap");
+  // A macro is being recorded for a key: it stays that key.
+  const recording = useRecorder((s) => s.take !== null);
+  const capOf = ({ layer: on, led }: KeyAt) => `${on === "fn" ? "Fn + " : ""}${nameOf(led)}`;
+  /** The functions below the drawing, as far as they should be in view. */
+  const picker = useRef<HTMLSpanElement>(null);
+  const showPicker = () => window.requestAnimationFrame(() => picker.current?.scrollIntoView({ block: "nearest" }));
   // The keyboard doesn't say which of its Fn shortcuts are built in: that
   // layer stays as it is.
   const { keyActions } = kb.limits;
@@ -130,7 +98,7 @@ export function Keymap({ kb }: { kb: KeyboardInfo }) {
   // ------------------------------------------------------- quick actions
   const draft = useKeymap((s) => s.draft);
   const chosen = useKeymap((s) => s.chosen);
-  const { assign, assignAction, revertKey } = useKeymap.getState();
+  const { assign, assignAction } = useKeymap.getState();
   const actions = useActions((s) => s.state);
   const rows = useMemo(
     () =>
@@ -153,6 +121,13 @@ export function Keymap({ kb }: { kb: KeyboardInfo }) {
   const [stage, setStage] = useState<{ queue: AskedKey[]; at: number } | null>(null);
   const [fresh, setFresh] = useState<string | null>(null);
   const [hot, setHot] = useState<ActionRow | null>(null);
+  const wantsText = useMacroFlow((s) => s.text);
+  useEffect(() => {
+    if (!wantsText) return;
+    useMacroFlow.setState({ text: false });
+    setCategory("actions");
+    setKind("text");
+  }, [wantsText]);
   const now = selectedKey ? draft[layer][selectedKey.led] : undefined;
   const at = (led: number) => ({ keyboard: recordId, layer, led, saved: saved?.[layer][led] });
   const view = selectedKey ? viewOf(now, actions, chosen, at(selectedKey.led)) : null;
@@ -183,6 +158,8 @@ export function Keymap({ kb }: { kb: KeyboardInfo }) {
     setWaiting(null);
     setKind(v?.job?.kind ?? first);
     if (v || first || (a && readyShortcut(ready, a))) setCategory("actions");
+    else if (a?.kind === "macro") setCategory("macro");
+    showPicker();
   };
   const editRow = (row: ActionRow) => {
     if (row.layer !== layer) setLayer(row.layer);
@@ -217,7 +194,7 @@ export function Keymap({ kb }: { kb: KeyboardInfo }) {
     if (next === "focus") choose({ name: t("act.focus"), job: { kind: "focus" } });
   };
   const cancel = () => {
-    if (selectedKey) revertKey(selectedKey.led);
+    if (selectedKey) takeBack(at(selectedKey.led));
     setWaiting(null);
     setKind(null);
     select(null);
@@ -234,9 +211,9 @@ export function Keymap({ kb }: { kb: KeyboardInfo }) {
     setLayer(next.layer);
     setStage({ queue, at });
   };
-  const saveAll = async (opts?: SaveOptions) => {
-    const before = useKeymap.getState().saved;
-    await save(opts);
+  /** Quick actions just given to a key: each is pressed once. */
+  const tryNew = () => {
+    const before = useBeforeSave.getState().before?.layers;
     const after = useKeymap.getState().saved;
     const state = useActions.getState().state;
     if (state?.listening !== "on") return;
@@ -260,17 +237,13 @@ export function Keymap({ kb }: { kb: KeyboardInfo }) {
     waiting && "action" in waiting
       ? { slot: null, on: true, tried: false, missing: false, refused: false, newer: false, ...waiting.action, shortcut: false }
       : null;
-  // Only on this computer: the keyboard needs no write, nor the cable.
-  const edits = changedActions({ chosen });
-  const unsure = useKeymap((s) => s.unsure.base || s.unsure.fn);
   const macroNames = useMacroNames();
-  const local = changed === 0 && edits > 0 && !unsure;
-  const changes = changed + edits;
+  const changes = useKeymap((s) => countChanges(s.draft, s.saved)) + changedActions({ chosen });
   const pendingRows = rows.filter((r) => r.unsaved || (r.view?.slot != null && r.view.slot in chosen));
   const only = changes === 1 && pendingRows.length === 1 ? pendingRows[0]! : null;
   const change = only
     ? `${only.cap}: ${only.gone ? t("km.default") : only.ready ? t(only.ready.name) : actionSays(only.view!, t)}`
-    : t("bar.keysChanged", { count: changes });
+    : null;
   const list = (
     <>
       <div className="flex items-baseline gap-2">
@@ -328,7 +301,7 @@ export function Keymap({ kb }: { kb: KeyboardInfo }) {
         kind={kind}
         onKind={chooseKind}
         onChoose={choose}
-        onUndo={() => (selectedKey ? revertKey(selectedKey.led) : setWaiting(null))}
+        onUndo={() => (selectedKey ? takeBack(at(selectedKey.led)) : setWaiting(null))}
         onCancel={cancel}
         disabled={!loaded || locked}
         shortcuts={shortcuts}
@@ -341,7 +314,7 @@ export function Keymap({ kb }: { kb: KeyboardInfo }) {
           const led = selectedKey.led;
           if (view?.job && view.slot === null) assignAction(led, { name: view.name, job: view.job }, "fn");
           else if (now && !view && !sameAction(now, saved?.base[led])) assign(led, now, "fn");
-          revertKey(led, "base");
+          takeBack({ layer: "base", led });
           setLayer("fn");
           select(led);
         };
@@ -361,19 +334,21 @@ export function Keymap({ kb }: { kb: KeyboardInfo }) {
       <header>
         <h1 className="page-title">{t("nav.keymap")}</h1>
         <p className="page-desc">{t(what)}</p>
-        <Tabs
-          className="mt-3.5"
-          label={t("nav.keymap")}
-          value={layer}
-          onChange={(l) => {
-            setStage(null);
-            setLayer(l);
-          }}
-          options={[
-            { value: "base", label: t("km.layer.base") },
-            { value: "fn", label: t("km.layer.fn") },
-          ]}
-        />
+        <div inert={recording}>
+          <Tabs
+            className="mt-3.5"
+            label={t("nav.keymap")}
+            value={layer}
+            onChange={(l) => {
+              setStage(null);
+              setLayer(l);
+            }}
+            options={[
+              { value: "base", label: t("km.layer.base") },
+              { value: "fn", label: t("km.layer.fn") },
+            ]}
+          />
+        </div>
       </header>
 
       <MagneticNote kb={kb} />
@@ -384,7 +359,7 @@ export function Keymap({ kb }: { kb: KeyboardInfo }) {
       )}
       <KeyboardNotices kb={kb} />
 
-      <Plate
+      <KeysPlate
         kb={kb}
         layer={layer}
         catalog={catalog}
@@ -392,6 +367,7 @@ export function Keymap({ kb }: { kb: KeyboardInfo }) {
         onSelect={pick}
         selected={selected}
         asked={asked?.led ?? hot?.led ?? null}
+        off={recording}
       />
 
       {!closed && kb.limits.changedKeys !== undefined && <ChangedKeys most={kb.limits.changedKeys} />}
@@ -414,8 +390,14 @@ export function Keymap({ kb }: { kb: KeyboardInfo }) {
               }}
             />
           ) : (
-            <div className="flex min-w-0 flex-col gap-5">
+            <div className="relative flex min-w-0 flex-col gap-5">
+              {/* In a small window the drawing fills it: after a key is
+                  chosen, this much of what it can do comes into view, above
+                  the save bar. */}
+              <span ref={picker} aria-hidden className="pointer-events-none absolute top-0 h-[190px] w-px scroll-mb-24" />
               <Picker
+                kb={kb}
+                capOf={capOf}
                 category={shown}
                 onCategory={(c) => {
                   setCategory(c);
@@ -438,7 +420,8 @@ export function Keymap({ kb }: { kb: KeyboardInfo }) {
               )}
             </div>
           )}
-          <div className="flex flex-col gap-5 @4xl:sticky @4xl:top-4">
+          {/* While a macro is recorded for a key, nothing else is changed. */}
+          <div className={`flex flex-col gap-5 @4xl:sticky @4xl:top-4 ${recording ? "opacity-45" : ""}`} inert={recording}>
             {!stage && (
               <SelectedCard
                 kb={kb}
@@ -480,131 +463,20 @@ export function Keymap({ kb }: { kb: KeyboardInfo }) {
       {!stage && <KeyTester />}
 
       {!stage && (
-        <ActionBar
-          changes={changes > 0 ? change : null}
-          unsure={unsure}
-          local={local}
-          blocked={local ? null : blocked}
-          canSave={(usb || local) && loaded}
-          onSave={saveAll}
-          onRevert={() => {
-            discard();
+        <KeysBar
+          kb={kb}
+          page="keymap"
+          nameOf={capOf}
+          only={change}
+          quiet={shown === "actions"}
+          onDropped={() => {
             setKind(null);
             setWaiting(null);
           }}
-          step="keymap"
-          quiet={shown === "actions"}
+          onSaved={tryNew}
         />
       )}
     </div>
-  );
-}
-
-/** One empty list, so a keyboard without geometry keeps the memo below stable. */
-const NO_KEYS: readonly KeyGeo[] = [];
-
-function Plate({
-  kb,
-  layer,
-  catalog,
-  ready,
-  selected,
-  onSelect,
-  asked,
-}: {
-  kb: KeyboardInfo;
-  layer: KeymapLayer;
-  catalog: KeymapCatalog | null;
-  ready: ReadyShortcut[];
-  selected: number | null;
-  onSelect: (led: number | null) => void;
-  /** The key to press now, or the one whose row is pointed at. */
-  asked: number | null;
-}) {
-  const t = useT();
-  const actions = useActions((s) => s.state);
-  const chosen = useKeymap((s) => s.chosen);
-  const recordId = useKeymap((s) => s.recordId);
-  const draft = useKeymap((s) => s.draft[layer]);
-  const saved = useKeymap((s) => s.saved?.[layer] ?? null);
-  const fixed = useKeymap((s) => s.fixed[layer]);
-  const builtin = useKeymap((s) => s.builtin[layer]);
-  const keys = kb.geometry?.keys ?? NO_KEYS;
-  const names = useMacroNames();
-  const layoutMap = useLayout((s) => s.map);
-
-  // Reassigned keys get an orange edge (a red one when turned off), keys
-  // not saved yet a dot; the change count is in the bar below.
-  const { legends, classes } = useMemo(() => {
-    const layout = (hid: number) => layoutLabel(layoutMap, hid);
-    const legends: Record<number, Legend> = {};
-    const classes: Record<number, string> = {};
-    for (const k of keys) {
-      const a = draft[k.led];
-      const cls: string[] = [];
-      if (fixed.includes(k.led)) {
-        // Set in another program, or the keyboard's own function: shown as
-        // such, not editable.
-        const own = builtin.includes(k.led);
-        legends[k.led] = { main: own ? "ƒ" : "•••", text: t(own ? "km.builtin.title" : "km.fixed.title"), sub: k.label };
-        classes[k.led] = own ? "is-locked" : "is-mapped is-locked";
-        continue;
-      }
-      const view = viewOf(a, actions, chosen, { keyboard: recordId, layer, led: k.led, saved: saved?.[k.led] });
-      if (view) {
-        legends[k.led] = { main: <ActionIcon job={view.job} size={16} />, text: actionSays(view, t), sub: k.label };
-        cls.push(view.on ? "is-mapped" : "is-mapped is-rest");
-      } else if (a) {
-        legends[k.led] = {
-          main: actionShort(a, catalog, layout, ready),
-          text: actionText(a, catalog, t, names, layout, ready),
-          sub: k.label,
-        };
-        cls.push(a.kind === "disabled" ? "is-blocked" : "is-mapped");
-      }
-      if (k.led === asked) cls.push("is-asked");
-      if (k.hid === FN_USAGE) cls.push("is-locked");
-      else if (saved && (!sameAction(a, saved[k.led]) || (view?.slot != null && view.slot in chosen)))
-        cls.push("is-pending");
-      if (cls.length) classes[k.led] = cls.join(" ");
-    }
-    return { legends, classes };
-  }, [keys, recordId, layer, draft, saved, fixed, builtin, catalog, ready, t, names, layoutMap, actions, chosen, asked]);
-
-  const selectedSet = useMemo(() => new Set(selected === null ? [] : [selected]), [selected]);
-
-  return (
-    <section
-      onPointerDown={(e) => {
-        if (!(e.target as HTMLElement).closest(".kb-key")) onSelect(null);
-      }}
-      className="dev"
-    >
-      {kb.geometry && (
-        <div className="dev-plate">
-          <KeyboardView
-            geometry={kb.geometry}
-            battery={kb.battery?.percent ?? null}
-            connection={kb.connection}
-            modelId={kb.modelId}
-            look="plain"
-            legends={legends}
-            keyClass={classes}
-            selected={selectedSet}
-            tool="select"
-            onKeyAction={(led, action) => {
-              if (action === "press") onSelect(led === selected ? null : led);
-            }}
-          />
-        </div>
-      )}
-      <div className="dev-live">
-        <span className="flex items-center gap-2">
-          <Keyboard size={13} />
-          {t(layer === "base" ? "km.layer.base.caption" : "km.layer.fn.caption")}
-        </span>
-      </div>
-    </section>
   );
 }
 
@@ -649,6 +521,8 @@ function useAssign(layer: KeymapLayer, keyGeo: KeyGeo | null) {
 }
 
 function Picker({
+  kb,
+  capOf,
   category,
   onCategory,
   panel,
@@ -662,6 +536,9 @@ function Picker({
   f13,
   tabs,
 }: {
+  kb: KeyboardInfo;
+  /** A key's name, "Fn + " before it on that layer. */
+  capOf: (at: KeyAt) => string;
   category: Category;
   onCategory: (c: Category) => void;
   /** The quick actions, around the row of Windows' own shortcuts. */
@@ -683,6 +560,7 @@ function Picker({
 }) {
   const t = useT();
   const layout = useLayoutLabel();
+  const recording = useRecorder((s) => s.take !== null);
   const [mods, setMods] = useState(0);
   const current = useKeymap((s) => (keyGeo ? s.draft[layer][keyGeo.led] : undefined));
   const assignRaw = useAssign(layer, keyGeo);
@@ -718,7 +596,7 @@ function Picker({
             label={t("km.target")}
             value={category}
             onChange={onCategory}
-            disabled={!catalog}
+            disabled={!catalog || recording}
             options={tabs.map((value) => ({
               value,
               label: t(`km.cat.${value}`),
@@ -841,17 +719,7 @@ function Picker({
       )}
 
       {category === "macro" && (
-        <MacroPicker
-          off={off}
-          current={current}
-          assign={assign}
-          isCurrent={isCurrent}
-          chip={chip}
-          keyLed={keyGeo?.led}
-          hold={support.holdMacro}
-          toggle={support.toggleMacro}
-          holdBroken={support.holdMacroBroken}
-        />
+        <MacroPicker kb={kb} off={off} at={keyGeo ? { layer, led: keyGeo.led } : null} capOf={capOf} chip={chip} />
       )}
 
       {category === "actions" && panel(
@@ -911,145 +779,6 @@ function Picker({
   );
 }
 
-const PLAY_MODES: { value: MacroPlayMode; label: MessageKey }[] = [
-  { value: "once", label: "km.play.once" },
-  { value: "times", label: "km.play.times" },
-  { value: "toggle", label: "km.play.toggle" },
-  { value: "hold", label: "km.play.hold" },
-];
-
-/** Pick a macro and how the key plays it. */
-function MacroPicker({
-  off,
-  current,
-  assign,
-  isCurrent,
-  chip,
-  keyLed,
-  hold,
-  toggle,
-  holdBroken,
-}: {
-  off: boolean;
-  current: KeyActionInfo | undefined;
-  assign: (a: KeyActionInfo) => void;
-  isCurrent: (a: KeyActionInfo) => boolean;
-  chip: (active: boolean) => string;
-  keyLed: number | undefined;
-  /** The keyboard plays a macro while its key is held. */
-  hold: boolean;
-  /** It plays one until its key is pressed again. */
-  toggle: boolean;
-  /** It takes that mode but plays it until pressed again (firmware 1.06). */
-  holdBroken: boolean;
-}) {
-  const t = useT();
-  const draft = useMacros((s) => s.draft);
-  const dirtyKey = useMacros((s) => dirtySlots(s).join(","));
-  const dirty = new Set(dirtyKey ? dirtyKey.split(",").map(Number) : []);
-  const setPage = useApp((s) => s.setPage);
-  const [mode, setMode] = useState<MacroPlayMode>("once");
-  const [count, setCount] = useState(2);
-
-  // Show how the selected key plays its macro now.
-  useEffect(() => {
-    if (current?.kind === "macro") {
-      setMode(current.mode);
-      if (current.mode === "times") setCount(current.count);
-    } else {
-      setMode("once");
-    }
-    // Only when another key is selected.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [keyLed]);
-
-  const action = (slot: number): KeyActionInfo => ({
-    kind: "macro",
-    slot,
-    mode,
-    count: mode === "times" ? Math.min(255, Math.max(1, count)) : 1,
-  });
-  const macros = draft.map((m, slot) => ({ m, slot })).filter((x) => x.m !== null);
-
-  if (macros.length === 0) {
-    return (
-      <div className="flex items-center justify-between gap-3 rounded-lg border border-line bg-bg-raise px-4 py-3 text-[13px] text-ink-2">
-        {t("km.macro.none")}
-        <button
-          type="button"
-          onClick={() => setPage("macros")}
-          className="btn-secondary shrink-0"
-        >
-          {t("km.macro.go")}
-        </button>
-      </div>
-    );
-  }
-
-  return (
-    <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-center gap-3">
-        <span className="text-[12px] font-medium">{t("km.play")}</span>
-        <Segmented
-          label={t("km.play")}
-          value={mode}
-          onChange={(m) => {
-            setMode(m);
-            // Re-assign with the new mode when the key already plays a macro.
-            if (current?.kind === "macro" && !off)
-              assign({ ...current, mode: m, count: m === "times" ? Math.min(255, Math.max(1, count)) : 1 });
-          }}
-          disabled={off}
-          options={PLAY_MODES.filter((p) => (p.value !== "hold" || hold) && (p.value !== "toggle" || toggle)).map((p) => ({ value: p.value, label: t(p.label) }))}
-        />
-        {mode === "times" && (
-          <label className="flex items-center gap-1.5 text-[12px] text-ink-2">
-            <input
-              type="number"
-              min={1}
-              max={255}
-              value={count}
-              disabled={off}
-              onChange={(e) => {
-                const n = Math.min(255, Math.max(1, Number(e.target.value) || 1));
-                setCount(n);
-                if (current?.kind === "macro" && current.mode === "times" && !off) assign({ ...current, count: n });
-              }}
-              className="num h-8 w-16 rounded-lg border border-line bg-surface px-2 text-right outline-none focus:border-signal"
-            />
-            {t("km.play.count", { count })}
-          </label>
-        )}
-      </div>
-      {holdBroken && current?.kind === "macro" && current.mode === "hold" && (
-        <p className="flex gap-2 rounded-lg border border-warn/30 bg-warn/10 p-3 text-[12.5px]" data-keymap-hold-note>
-          <AlertTriangle size={14} className="mt-0.5 shrink-0 text-warn" />
-          {t("km.play.holdBroken")}
-        </p>
-      )}
-      <div className="grid grid-cols-2 gap-2">
-        {macros.map(({ m, slot }) => {
-          const a = action(slot);
-          return (
-            <button
-              key={slot}
-              type="button"
-              disabled={off}
-              aria-pressed={isCurrent(a)}
-              onClick={() => assign(a)}
-              className={`${chip(isCurrent(a))} h-10 justify-start`}
-            >
-              <span className="num rounded-md bg-bg-raise px-1.5 text-[11px] text-ink-3">M{slot + 1}</span>
-              <span className="truncate">{m?.name || t("mc.unnamed")}</span>
-              {dirty.has(slot) && <span className="ml-auto text-[11px] text-signal">{t("km.macro.unsaved")}</span>}
-            </button>
-          );
-        })}
-      </div>
-    </div>
-  );
-}
-
 function SelectedCard({
   kb,
   layer,
@@ -1082,7 +811,6 @@ function SelectedCard({
   const pinned = useKeymap((s) => !!keyGeo && s.pinned[layer].includes(keyGeo.led));
   // What the keyboard has for it, taken off here and not saved yet.
   const removed = useKeymap((s) => !!keyGeo && !s.draft[layer][keyGeo.led] && !!s.saved?.[layer][keyGeo.led]);
-  const revertKey = useKeymap((s) => s.revertKey);
   const assign = useAssign(layer, keyGeo);
   const names = useMacroNames();
   const layout = useLayoutLabel();
@@ -1151,7 +879,7 @@ function SelectedCard({
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
             <button
               type="button"
-              onClick={() => (removed ? revertKey(keyGeo.led) : assign({ kind: "default" }))}
+              onClick={() => (removed ? takeBack({ layer, led: keyGeo.led }) : assign({ kind: "default" }))}
               className="btn-secondary"
               data-key-remove={removed ? "undo" : ""}
             >
@@ -1165,17 +893,6 @@ function SelectedCard({
     </section>
   );
 }
-
-/** Letters, digits and signs: the key writes something. */
-const typesSomething = (hid: number): boolean => (hid >= 0x04 && hid <= 0x27) || (hid >= 0x2d && hid <= 0x38);
-
-/** Keys used all the time: those, Enter, Backspace, Tab, Space, Caps Lock,
- *  the arrows, Ctrl, Shift, Alt and Win. */
-const isEveryday = (hid: number): boolean =>
-  typesSomething(hid) ||
-  [0x28, 0x2a, 0x2b, 0x2c, 0x39].includes(hid) ||
-  (hid >= 0x4f && hid <= 0x52) ||
-  (hid >= 0xe0 && hid <= 0xe7);
 
 /** About the layer: how the app knows it, the Fn caveat, and a reset. */
 function LayerCard({ layer }: { layer: KeymapLayer }) {

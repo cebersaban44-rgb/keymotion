@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { forgetBefore, notBack } from "./beforeSave";
 import type { SaveOptions } from "./errors";
 import type { MacroBudgetRule } from "../bindings/MacroBudgetRule";
 import type { MacroFixed } from "../bindings/MacroFixed";
@@ -7,6 +8,10 @@ import type { MacroStepInfo } from "../bindings/MacroStepInfo";
 import type { MacrosState } from "../bindings/MacrosState";
 import { draftFits, freeMacroSlot, IMPORTED } from "./aaText";
 import { applyMacros, getMacrosState } from "./ipc";
+import { deletedSlots, slotsAfter } from "./jointSave";
+import { useKeymap } from "./keymap";
+import { roomFor } from "./recording";
+import { activeKeyboard } from "./store";
 
 /** Slot `i` is macro `i`; `null` is an unused slot. */
 export type Slots = (MacroInfo | null)[];
@@ -42,19 +47,32 @@ export interface MacroStore {
   limits: MacroLimits;
   /** Edits being made; equals `saved` when nothing is pending. */
   draft: Slots;
-  selected: number | null;
-  load: (recordId: string) => Promise<void>;
-  select: (slot: number | null) => void;
-  /** New empty macro in the first free slot; returns the slot, or `null` when full. */
-  create: (name: string) => number | null;
+  /** As the keys' (lib/keymap.ts). */
+  load: (recordId: string) => Promise<boolean>;
+  /** A new macro in the first free slot; returns the slot, or `null` when
+   *  full. Its name without one: "Macro 3" (`word` and a number no other has). */
+  create: (macro: { name: string; steps: MacroStepInfo[] }, word: string) => number | null;
   rename: (slot: number, name: string) => void;
   setSteps: (slot: number, steps: MacroStepInfo[]) => void;
   /** Free the slot; later slots keep their numbers. */
   remove: (slot: number) => void;
-  /** Write every macro (one flash write). */
-  /** `skipKeyCheck`: "Save anyway" after the held-key warning. */
-  save: (opts?: SaveOptions) => Promise<void>;
+  /** Write every macro (one flash write). Called by lib/keysAndMacros.ts,
+   *  which saves the keys with them. `skipKeyCheck`: "Save anyway" after the
+   *  held-key warning. */
+  save: (opts: MacrosSave) => Promise<void>;
   discard: () => void;
+  /** A deleted macro that the keyboard still has, in its place again. */
+  bringBack: (slot: number) => void;
+  /** Edits as they were: the macros of an earlier moment. */
+  putBack: (draft: Slots) => void;
+}
+
+/** What a save writes: the macros as it began. Edits made since wait for the
+ *  next one. */
+export interface MacrosSave extends SaveOptions {
+  slots: Slots;
+  /** Fails once another keyboard is here (lib/jointSave.ts `saveParts`). */
+  still: () => void;
 }
 
 const KEY = "ks.macros.v1";
@@ -67,7 +85,6 @@ interface Persisted {
    *  match. */
   modelId: string;
   draft: Slots;
-  selected: number | null;
   /** The record's `source` the draft was made against ("AA"). */
   source?: string | null;
 }
@@ -102,12 +119,17 @@ function clone(slots: Slots): Slots {
 
 export const useMacros = create<MacroStore>((set, get) => {
   const save = () => {
-    const { recordId, draft, selected, source } = get();
-    if (recordId) persist({ modelId: recordId, draft, selected, source });
+    const { recordId, draft, source } = get();
+    if (recordId) persist({ modelId: recordId, draft, source });
   };
   const update = (patch: Partial<MacroStore>) => {
     set(patch);
     save();
+  };
+  /** A change of the draft by the user. */
+  const change = (patch: Partial<MacroStore>) => {
+    update(patch);
+    notBack();
   };
   const record = (state: MacrosState) => ({
     saved: trim(state.slots),
@@ -128,7 +150,7 @@ export const useMacros = create<MacroStore>((set, get) => {
     const m = draft[slot];
     if (!m) return;
     draft[slot] = fn(m);
-    update({ draft });
+    change({ draft });
   };
   return {
     recordId: null,
@@ -140,33 +162,29 @@ export const useMacros = create<MacroStore>((set, get) => {
     unsure: false,
     limits: DEFAULT_LIMITS,
     draft: [],
-    selected: null,
     load: async (recordId) => {
       const r = record(await getMacrosState(recordId));
       const kept = loadPersisted();
       // A draft made against macros the keyboard no longer holds ("AA":
       // changed in another program since) goes.
       const same = kept.modelId === recordId && Array.isArray(kept.draft) && draftFits(kept.source, r.source);
+      const { saved, recordId: last } = get();
+      if (last !== recordId || !saved || dirtySlots({ saved, draft: r.saved }).length > 0) forgetBefore();
       update({
         recordId,
         ...r,
         draft: same ? withoutFixed(clone(kept.draft as Slots), r.fixed) : clone(r.saved),
-        selected: same ? (kept.selected ?? null) : null,
       });
+      return kept.modelId === recordId && !same && Array.isArray(kept.draft);
     },
-    select: (selected) => update({ selected }),
-    create: (name) => {
-      const { draft, limits, fixed } = get();
-      // Not into a slot that holds a macro made in another program.
-      const slot = freeMacroSlot(
-        draft,
-        fixed.map((f) => f.slot),
-        limits.maxSlots,
-      );
+    create: ({ name, steps }, word) => {
+      const { draft } = get();
+      const slot = freeSlot(get(), activeKeyboard()?.limits.macroBudget ?? "unknown");
       if (slot === null) return null;
       const next = draft.slice();
-      next[slot] = { name, steps: [] };
-      update({ draft: next, selected: slot });
+      for (let i = next.length; i < slot; i++) next[i] = null;
+      next[slot] = { name: name.trim() || freeName(draft, word, slot), steps };
+      change({ draft: next });
       return slot;
     },
     rename: (slot, name) => edit(slot, (m) => ({ ...m, name: name.slice(0, get().limits.maxName) })),
@@ -175,29 +193,31 @@ export const useMacros = create<MacroStore>((set, get) => {
       const draft = get().draft.slice();
       if (slot >= draft.length) return;
       draft[slot] = null;
-      update({ draft: trim(draft), selected: get().selected === slot ? null : get().selected });
+      change({ draft: trim(draft) });
     },
-    save: async (opts) => {
-      saving += 1;
-      try {
+    save: (opts) =>
+      keepingMacros(async () => {
         // "AA": refused when the macros changed on the keyboard since `source`.
-        const r = record(await applyMacros(trim(get().draft), get().source, opts?.skipKeyCheck));
-        update({ ...r, draft: clone(r.saved) });
-      } finally {
-        saving -= 1;
-        if (saving === 0 && adoptAfterSave) {
-          const id = adoptAfterSave;
-          adoptAfterSave = null;
-          void adoptMacrosRecord(id).catch(console.error);
-        }
-      }
-    },
+        const state = await applyMacros(trim(opts.slots), get().source, opts.skipKeyCheck);
+        opts.still();
+        const r = record(state);
+        update({ ...r, draft: trim(slotsAfter(clone(get().draft), opts.slots, clone(r.saved), sameMacro)) });
+      }),
     discard: () => {
       const saved = get().saved;
       if (!saved) return;
-      const selected = get().selected;
-      update({ draft: clone(saved), selected: selected !== null && saved[selected] ? selected : null });
+      change({ draft: clone(saved) });
     },
+    bringBack: (slot) => {
+      const { saved } = get();
+      const had = saved?.[slot];
+      const draft = get().draft.slice();
+      if (!had || draft[slot]) return;
+      for (let i = draft.length; i < slot; i++) draft[i] = null;
+      draft[slot] = had;
+      change({ draft });
+    },
+    putBack: (draft) => change({ draft: withoutFixed(clone(draft), get().fixed) }),
   };
 });
 
@@ -209,17 +229,63 @@ export const useMacros = create<MacroStore>((set, get) => {
 export function stageMacrosImport(recordId: string, slots: Slots) {
   const store = useMacros.getState();
   const draft = withoutFixed(clone(trim(slots)), store.recordId === recordId ? store.fixed : []);
-  if (store.recordId === recordId) useMacros.setState({ draft, selected: null });
-  persist({ modelId: recordId, draft, selected: null, source: store.recordId === recordId ? store.source : IMPORTED });
+  if (store.recordId === recordId) useMacros.setState({ draft });
+  notBack();
+  persist({ modelId: recordId, draft, source: store.recordId === recordId ? store.source : IMPORTED });
 }
 
-/** A save of the page runs: the record is read again after it. */
+/** The place a new macro gets, among those this keyboard has: none that holds
+ *  one made in another program, nor one the keyboard still has a deleted macro
+ *  in. A save that stops half way would else leave a key of the old one with
+ *  the new one. */
+const freeSlot = (s: Pick<MacroStore, "draft" | "saved" | "fixed" | "limits">, rule: MacroBudgetRule): number | null =>
+  freeMacroSlot(s.draft, [...s.fixed.map((f) => f.slot), ...deletedSlots(s.saved ?? [], s.draft)], slotsOf(rule, s.limits.maxSlots));
+
+/** "Macro 3": its place, or the next number no macro has. */
+function freeName(slots: Slots, word: string, slot: number): string {
+  const taken = new Set(slots.map((m) => m?.name));
+  for (let n = slot + 1; ; n++) if (!taken.has(`${word} ${n}`)) return `${word} ${n}`;
+}
+
+/** A save runs: the record is read again after it. */
 let saving = 0;
 let adoptAfterSave: string | null = null;
 
+/** As `keepingKeys` (lib/keymap.ts), for the macros. */
+export async function keepingMacros<T>(save: () => Promise<T>): Promise<T> {
+  saving += 1;
+  try {
+    return await save();
+  } finally {
+    saving -= 1;
+    if (saving === 0 && adoptAfterSave) {
+      const id = adoptAfterSave;
+      adoptAfterSave = null;
+      void adoptMacrosRecord(id).catch(console.error);
+    }
+  }
+}
+
+/** As `readKeysAgain` (lib/keymap.ts): before the macros are written after
+ *  the keys of the same save. */
+export async function readMacrosAgain(): Promise<void> {
+  const { recordId, saved, fixed } = useMacros.getState();
+  if (!recordId) return;
+  const state = await getMacrosState(recordId);
+  // Another keyboard by now: the save stops.
+  if (useMacros.getState().recordId !== recordId) return;
+  if (!saved || dirtySlots({ saved, draft: trim(state.slots) }).length > 0 || JSON.stringify(fixed) !== JSON.stringify(state.fixed)) {
+    adoptAfterSave = recordId;
+    throw new Error("the keyboard's macros changed in another program since Keymotion read them; nothing was written");
+  }
+  useMacros.setState({ unsure: state.unsure, readMs: state.readMs, source: state.source });
+}
+
 /**
  * The record may have changed outside the editor (a profile was loaded):
- * read it again. When it did, the draft (made against the old one) goes.
+ * read it again. When it did, the draft (made against the old one) goes, and
+ * the keys' with it: they name macros by their place, and another one may be
+ * in it now.
  */
 export async function adoptMacrosRecord(recordId: string) {
   if (saving > 0) {
@@ -238,7 +304,7 @@ export async function adoptMacrosRecord(recordId: string) {
   if (loaded && store.saved && sameFixed && dirtySlots({ saved: store.saved, draft: saved }).length === 0) {
     // Read again, the same macros: the draft still fits.
     useMacros.setState({ unsure: state.unsure, readMs: state.readMs, source: state.source });
-    persist({ modelId: recordId, draft: store.draft, selected: store.selected, source: state.source });
+    persist({ modelId: recordId, draft: store.draft, source: state.source });
     return;
   }
   if (loaded) {
@@ -250,14 +316,15 @@ export async function adoptMacrosRecord(recordId: string) {
       source: state.source,
       unsure: state.unsure,
       draft: clone(saved),
-      selected: null,
     });
+    forgetBefore();
+    if (useKeymap.getState().recordId === recordId) useKeymap.getState().discard();
   } else if (state.source !== null && draftFits(loadPersisted().source, state.source)) {
     // Not loaded yet, and a kept draft still fits the keyboard: `load`
     // takes it.
     return;
   }
-  persist({ modelId: recordId, draft: clone(saved), selected: null, source: state.source });
+  persist({ modelId: recordId, draft: clone(saved), source: state.source });
 }
 
 function sameStep(a: MacroStepInfo, b: MacroStepInfo): boolean {
@@ -302,6 +369,28 @@ export function budgetUsed(slots: Slots, rule: MacroBudgetRule = "ff13", fixed: 
   }
 }
 
+/** How many steps macro `slot` can have next to the others; `slot` `null`: a
+ *  new one. */
+export function stepsLeft(s: Pick<MacroStore, "draft" | "saved" | "fixed" | "limits">, rule: MacroBudgetRule, budget: number, slot: number | null): number {
+  const at = slot ?? freeSlot(s, rule) ?? s.draft.length;
+  const others = s.draft.map((m, i) => (i === at ? null : m));
+  const steps = others.reduce((n, m) => n + (m?.steps.length ?? 0), 0) + s.fixed.reduce((n, f) => n + f.steps, 0);
+  return roomFor(rule, budget, steps, {
+    macros: others.filter(Boolean).length + s.fixed.length + 1,
+    places: Math.max(trim(others).length, at + 1),
+  });
+}
+
+/** There is a place for one more macro, and room for a key in it. */
+export const roomForOne = (s: Pick<MacroStore, "draft" | "saved" | "fixed" | "limits">, rule: MacroBudgetRule, budget: number): boolean =>
+  freeSlot(s, rule) !== null &&
+  s.draft.filter(Boolean).length + s.fixed.length < slotsOf(rule, s.limits.maxSlots) &&
+  stepsLeft(s, rule, budget, null) >= 2;
+
+/** SparkLink keeps the way a macro plays with the macro, not with the key: two
+ *  keys can't play one in two ways. */
+export const oneWay = (rule: MacroBudgetRule): boolean => rule === "steps";
+
 /** Slots without the macros made in another program (never changed from
  *  here). */
 function withoutFixed(slots: Slots, fixed: readonly MacroFixed[]): Slots {
@@ -330,12 +419,26 @@ export function budgetOf(rule: MacroBudgetRule, recordBudget: number, reported?:
 const OWN_STEPS = 960;
 const OWN_SLOTS = 16;
 
+/** "aa": its table has one place more, which stays empty (kb-protocol
+ *  `aa::macros::MAX_STORED`). */
+const AA_SLOTS = 99;
+
 /** "each": the steps one macro can have (kb-protocol `shinetek::macros`). */
 export const STEPS_EACH = 60;
 
 /** How many macros a keyboard holds. */
-export const slotsOf = (rule: MacroBudgetRule, listed: number): number =>
-  rule === "steps" ? Math.min(OWN_SLOTS, listed) : listed;
+export function slotsOf(rule: MacroBudgetRule, listed: number): number {
+  switch (rule) {
+    case "steps":
+      return Math.min(OWN_SLOTS, listed);
+    case "aa":
+      return Math.min(AA_SLOTS, listed);
+    case "ff13":
+    case "each":
+    case "unknown":
+      return listed;
+  }
+}
 
 /** The longest pause a step can have, in ms. */
 export const longestPause = (rule: MacroBudgetRule): number => (rule === "steps" ? 32767 : rule === "each" ? 31000 : 65535);

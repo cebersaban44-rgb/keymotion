@@ -2109,6 +2109,10 @@ button.now-more:active {
   line-height: 28px;
   white-space: pre-wrap;
 }
+/* A title takes the focus to be read out; nothing can be done with it. */
+.km-title[tabindex="-1"]:focus-visible {
+  outline: none;
+}
 /* A key's cap in a sentence or a row. */
 .km-keychip {
   display: inline-flex;
@@ -2313,6 +2317,10 @@ button.now-more:active {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+/* Macros: its number, what it is, and the two things to do with it. */
+.km-row.is-macro {
+  grid-template-columns: 40px minmax(0, 1fr) auto;
 }
 /* "Your assignments", beside the keys: no icon, and a name may take two lines. */
 .km-row.is-slim {

@@ -8,7 +8,7 @@ description: Remap any key on keyboards such as the AJAZZ AK980 PRO and AULA F75
 import Screenshot from "~/components/Screenshot.astro";
 import { Aside, Steps } from "@astrojs/starlight/components";
 
-On the **Key mapping** page you change what each key of your keyboard does. A key can send another key or a shortcut, work as a media key or a mouse button, scroll, play a macro, or do nothing at all.
+On the **Key mapping** page you change what each key of your keyboard does. A key can send another key or a shortcut, work as a media key or a mouse button, scroll, run a macro, or do nothing at all.
 
 The steps are the same on every keyboard Keymotion works with; sizes and limits named here are the AK980 PRO's, and Keymotion uses your keyboard's own.
 
@@ -50,11 +50,11 @@ Changed keys get an orange outline, and disabled keys a red one. A small dot mar
 | **Keys** | Any key, grouped as Letters, Digits, Function keys, Editing, Navigation, Symbols, Number pad and Modifier keys. For a shortcut such as Ctrl + C, first turn on **Ctrl**, **Shift**, **Alt** or **Win** under **Held with**, then click the key. F13 to F24 are under Function keys; many keyboards can't send them over the cable, and the page says so on yours. |
 | **Media** | Play / pause, Next track, Previous track, Stop, Volume up, Volume down and Mute; Media player, Email, Calculator and This PC; and the browser's home, back, forward, stop, refresh, favorites and search. |
 | **Mouse** | Left click, Right click, Middle click, Back button, Forward button and Double-click, plus Wheel up and Wheel down. |
-| **Macro** | One of your macros, with a play mode. See [Macros](/keymotion/guide/macros/). |
+| **Macro** | One of your macros, or a new one recorded for this key, and how the key runs it. See [Macros](/keymotion/guide/macros/). |
 | **Quick actions** | A key can open a program, a file or folder or a website, type your saved text, or start the focus timer: see [Quick actions](/keymotion/guide/key-actions/). Also ready-made Windows shortcuts: Show the desktop, Lock the computer, Take a screenshot, Insert an emoji, Open clipboard history, Open File Explorer, Show open windows, Close the window, Copy, Paste and Cut. The keyboard sends them itself, so they work with Keymotion closed too. They are set for the keyboard layout Windows uses when you choose them: if you switch to another layout later, choose them again. |
 | **Special** | **Default** is the key's factory function, or its built-in shortcut on the Fn layer. **Disabled** means pressing the key does nothing. |
 
-On a [keyboard that reports its settings](/keymotion/help/keyboards/#keyboards-that-report-their-settings), **Disabled** and **Double-click** aren't offered yet. The macro playback mode **While held** isn't offered there, nor on the AK980 PRO with firmware 1.06; see [Macros](/keymotion/guide/macros/#give-a-macro-to-a-key).
+On a [keyboard that reports its settings](/keymotion/help/keyboards/#keyboards-that-report-their-settings), **Disabled** and **Double-click** aren't offered yet. How a key can run a macro depends on the keyboard too; see [Macros](/keymotion/guide/macros/#give-a-macro-to-a-key).
 
 <Aside type="tip" title="F13 to F24 with your own tools">
 A key set to F13 to F24 sends a key that no keyboard has, so programs such as AutoHotkey or PowerToys can give it a job without taking a key you use.
@@ -70,7 +70,8 @@ The card **Your assignments**, beside the keys, lists every key that isn't at it
 
 - **Remove** in a row, or **Remove the assignment** under the selected key, takes what you set off that key. The row stays, struck through, until you save; **Cancel** keeps the assignment.
 - **Reset layer**, in the card beside the keys, sets every key on the open layer back to the factory layout.
-- **Revert**, in the bottom bar, drops every change that is not saved yet.
+- **Revert**, in the bottom bar, drops every change that is not saved yet, on the **Macros** page too: keys and macros are saved together.
+- **Undo**, in the same place after a save, brings back what was there before it. Save to keep it.
 
 Removing a macro or a quick action here only frees the key: a macro stays on the **Macros** page. Keys set in another program and the keyboard's own functions aren't in the list, as they can't be changed here.
 

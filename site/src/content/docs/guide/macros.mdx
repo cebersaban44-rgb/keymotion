@@ -8,44 +8,55 @@ description: Record a macro by pressing keys on keyboards such as the AJAZZ AK98
 import Screenshot from "~/components/Screenshot.astro";
 import { Aside, Steps } from "@astrojs/starlight/components";
 
-A macro plays a sequence of key presses and mouse clicks with a single key of your keyboard. You record and edit macros on the **Macros** page, then give one to a key on the [Key mapping](/keymotion/guide/key-mapping/) page.
+A macro is keys pressed one after another. You do it once, and the key you choose repeats all of it. Make one on the **Macros** page, or start from a key on the [Key mapping](/keymotion/guide/key-mapping/) page; both save the macro and its key together.
+
+If you only want a text typed, **Type my saved text** is easier: see [Quick actions](/keymotion/guide/key-actions/).
 
 The steps are the same on every keyboard Keymotion works with; sizes and limits named here are the AK980 PRO's, and Keymotion uses your keyboard's own.
 
-<Screenshot name="macros" alt="The Macros page with one recorded macro selected and its list of steps" />
+<Screenshot name="macros" alt="A macro open on the Macros page: its name, the key that runs it, and its list of steps" />
 
 ## Record a macro
 
 <Steps>
 
-1. Open **Macros** in the sidebar and click **Add**. A new macro opens with a name such as "Macro 1".
-2. Type a name in the box at the top if you like, up to 40 characters.
-3. Under **Delay**, choose **As recorded** to keep the real time between your presses, or **Fixed** to give every step the same delay, in milliseconds.
-4. Click **Record** and press the keys while the Keymotion window is in front. Each press and each release becomes a step.
-5. Click **Stop recording**.
+1. Open **Macros** in the sidebar and click **New macro**. The line at the top shows where you are: **Record it**, **Choose its key**, **Save to keyboard**.
+2. Click **Start recording** and press the keys one after another, with the Keymotion window in front.
+3. Click **End recording** or press the Windows key. The recording also ends when another window comes to the front.
+4. Type a name if you like, up to 40 characters. **Shorten the waits** makes the macro faster; **Bring the waits back** undoes that. Then click **Choose its key**.
+5. Click the key on the keyboard picture, on the base layer or the Fn layer. The page says what that key does now. Under **How should it run?**, choose [how the key runs the macro](#give-a-macro-to-a-key).
+6. Click **Save to keyboard** in the bottom bar, and press the key to try it.
 
 </Steps>
 
-System shortcuts such as the Windows key and Alt+Tab cannot be recorded; keys you press together with the Windows key are left out too. Holding a key down records one press, not repeats. Keys still held when you stop get a release step of their own, so the macro never leaves a key down. Mouse clicks are not recorded; you add them with buttons, as below.
+Every key you press during the recording goes into it, Tab, Enter and Esc too. The Windows key is never recorded. Holding a key down records one press, not repeats. Keys still held at the end are let go, so the macro never leaves a key down. Mouse clicks are not recorded; you add them with buttons, as below.
 
-## Edit the steps
+When there is no room for more keys, the recording ends by itself and says so. On the AK820 MAX and the AK108 V2, a macro takes 30 keys at most.
 
-Each line is one step: a key that is pressed (down arrow) or released (up arrow), and the delay before the next step, in milliseconds.
+A macro doesn't need a key right away: click **Leave it without a key for now**, and **Choose its key** in the list later. If you leave the page during a recording, what you recorded so far is kept as a macro without a key.
 
-- To change a delay, type a new value in its box. It can be from 10 to 65535 ms.
+## Edit a macro
+
+Click **Edit** in the macro's row.
+
+- **Keys that run this macro** lists each key with its own way to run it. **Add another key** adds one, and **Remove** gives a key back what it does by itself.
+- **Steps** opens the list of steps. Each line is a key that is pressed (down arrow) or released (up arrow), and the wait before the next step, in milliseconds. To change a wait, type a new value in its box, from 10 to 65535 ms.
 - Point at a step to show **Move up**, **Move down** and **Delete step**.
-- **Left click**, **Right click** and **Middle click** add a press and a release of that mouse button at the end of the list. Move them where you need them.
-- **Clear steps** deletes every step.
+- **Add keys at the end** records more keys. **Left click**, **Right click** and **Middle click** add a click of that mouse button at the end of the list, on keyboards whose macros can have them. Move it where you need it.
+- **All waits** gives every step the same wait when you click **Apply**.
+- **Record again** replaces the steps with a new recording; the keys that run the macro stay. Don't press one of them meanwhile: it would type the old macro into the recording.
 
-Under the list you see the number of steps and how long the macro takes to play. If the message "A key is never released, so it may stay held when the macro plays." appears, a release step is missing.
+Beside **Steps** you see how many keys the macro has and how long it takes. If the message "A key is never released; it may stay held down when the macro runs." appears, a release step is missing.
 
 ## Save the macros
 
-The bottom bar counts your changes, for example **1 macro changed**, and a dot in the list marks each changed macro. **Save to keyboard** writes all your macros to the keyboard at once. **Revert** drops every change that is not saved yet.
+Macros and the keys that run them are saved together, whichever page you changed them on. The bottom bar counts both, for example **1 macro and 1 key changed**, and **Save to keyboard** saves both. **Revert** drops every change on both pages that is not saved yet. After a save, **Undo** brings back what was there before it, macros and keys together; save to keep it.
+
+If only the first part could be saved, the bar says which one and what that means, for example "The macros are saved, the keys are not: they still do what they did." Click **Save to keyboard** again to save the rest.
 
 On the AK980 PRO with firmware 1.06, live lighting (music mode, agent lights, the focus timer and the like) pauses for a few seconds while the macros are saved, and comes back by itself afterwards. The keyboard takes no macros while live lighting runs.
 
-When you save macros or keys to that keyboard, Keymotion checks that Windows doesn't see Ctrl, Shift, Alt or Win held down. If it does, a macro may still be playing on the keyboard, so nothing is written yet and the bar warns: "Ctrl looks held down; a macro may be playing on the keyboard. Press the macro's key once more, then save." **Save to keyboard** checks again; **Save anyway** saves without checking, for example when you were holding the key yourself. If the key stays held even after you stop the macro, see [A key stays held down](/keymotion/help/recovery/#a-key-stays-held-down).
+When you save macros or keys to that keyboard, Keymotion checks that Windows doesn't see Ctrl, Shift, Alt or Win held down. If it does, a macro may still be running on the keyboard, so nothing is written yet and the bar warns: "Ctrl looks held down; a macro may be running on the keyboard. Press the macro's key once more, then save." **Save to keyboard** checks again; **Save anyway** saves without checking, for example when you were holding the key yourself. If the key stays held even after you stop the macro, see [A key stays held down](/keymotion/help/recovery/#a-key-stays-held-down).
 
 <Aside type="note" title="What the list shows">
 On a [keyboard that reports its settings](/keymotion/help/keyboards/#keyboards-that-report-their-settings), as most do, the list shows the macros on the keyboard itself, read from it, and says when they were read. The keyboard doesn't store names, so a macro made in another program has none here. A macro Keymotion can't show or change is marked **Made in another program**, and saving keeps it as it is. Keymotion doesn't replace it either: a save that would, writes nothing and says so, for example "Macro M3 on the keyboard was made in another program, and Keymotion doesn't replace it. Nothing was written." If the macros changed in another program since Keymotion read them, nothing is written: "The keyboard's macros changed in another program since Keymotion read them. The page now shows them; make your change again."
@@ -55,30 +66,31 @@ The other keyboards can't report their macros, so the list shows what you last s
 
 ## Give a macro to a key
 
-<Screenshot name="key-mapping-macro" alt="The Key mapping page with the Macro category open, Repeat chosen as the playback mode and a macro selected" />
+<Screenshot name="key-mapping-macro" alt="The Key mapping page with the Macro category open, a macro selected and Repeat chosen under How should it run" />
 
 <Steps>
 
-1. Save the macro, then click **Go to Key mapping** under its steps.
-2. Click a key on the keyboard picture and choose **Macro** under **Function to assign**.
-3. Under **Playback**, choose how the key plays the macro.
-4. Click the macro. Each one is listed with its number, such as M1, and its name.
-5. Click **Save to keyboard** on the **Key mapping** page too.
+1. On the **Key mapping** page, click a key on the keyboard picture and choose **Macro** under **Function to assign**.
+2. Click a macro. Each one is listed with its number, such as M1, its name, how many keys it presses, and the other keys that run it. Or click **New macro** to record one for this key; **Use the recording** puts it on the key.
+3. Under **How should it run?**, choose how the key runs the macro.
+4. Click **Save to keyboard**.
 
 </Steps>
 
-The playback modes:
+The ways to run it, as far as your keyboard can:
 
-- **Once:** plays the macro once each time you press the key.
-- **Repeat:** plays it as many times as you type in the box beside it, from 1 to 255.
-- **Until pressed again:** keeps playing it until you press the key again.
-- **While held:** plays it while you hold the key down. Not available on the AK980 PRO with firmware 1.06, nor on a [keyboard that reports its settings](/keymotion/help/keyboards/#keyboards-that-report-their-settings): they don't offer it (see below).
+- **Once:** runs the macro once each time you press the key.
+- **Repeat:** runs it as many times as you type in the box beside it, from 1 to 255.
+- **Until pressed again:** keeps running it until you press the key again.
+- **While held:** runs it while you hold the key down.
 
-On a [keyboard that reports its settings](/keymotion/help/keyboards/#keyboards-that-report-their-settings), a macro that is playing stops whenever Keymotion sends the keyboard something other than live lighting: when it saves something to the keyboard, sets its clock, restores a backup, connects to the keyboard, or checks the battery (once when it connects, then only while the window shows the Overview page or the Effects tab of the Lighting page, at most every 5 minutes). Live lighting and watching the keys live don't stop it. Press the key again to start the macro over. If a macro stops between pressing and releasing a mouse button, that button can stay held until you click it.
+Each key has its own way, except on the AK820 V2 and the AK980 MAX: there a macro runs the same way on every key that runs it, and the page changes them together.
 
-On the AK980 PRO with firmware 1.06, **While held** isn't offered: the keyboard doesn't stop such a macro when you let go of the key, only when you press it again, which is what **Until pressed again** does. A key that was set to it before says so under **Playback**. Keyboards that report their settings don't have it either.
+On a [keyboard that reports its settings](/keymotion/help/keyboards/#keyboards-that-report-their-settings), a macro that is running stops whenever Keymotion sends the keyboard something other than live lighting: when it saves something to the keyboard, sets its clock, restores a backup, connects to the keyboard, or checks the battery (once when it connects, then only while the window shows the Overview page or the Effects tab of the Lighting page, at most every 5 minutes). Live lighting and watching the keys live don't stop it. Press the key again to start the macro over. If a macro stops between pressing and releasing a mouse button, that button can stay held until you click it.
 
-A macro you haven't saved yet shows **Not saved** in this list. Back on the **Macros** page, **Assigned to** lists the keys that play the selected macro; keys on the Fn layer appear as "Fn + key".
+On the AK980 PRO with firmware 1.06, **While held** isn't offered: the keyboard doesn't stop such a macro when you let go of the key, only when you press it again, which is what **Until pressed again** does. A key that was set to it before says so under **How should it run?**.
+
+A macro you haven't saved yet shows **Not saved** in this list. The button **Edit** with the macro's name opens that macro on the **Macros** page.
 
 ## Keyboard memory
 
@@ -86,19 +98,19 @@ A macro you haven't saved yet shows **Not saved** in this list. Back on the **Ma
 
 A [keyboard that reports its settings](/keymotion/help/keyboards/#keyboards-that-report-their-settings) has less macro memory, and the bar counts by its rule and the memory the keyboard reports: one macro can have up to 155 steps there, and there can be at most 99 macros.
 
-When the macros don't fit, the bar turns red, **Save to keyboard** is off and the bottom bar says "The macros do not fit in keyboard memory. Delete some steps."
+When there is no room for another macro, **New macro** is off and the page says so. If the macros don't fit, the bar turns red, **Save to keyboard** is off and the bottom bar says "The macros don't fit in the keyboard's memory. Shorten or delete one."
 
 ## Delete a macro
 
 <Steps>
 
-1. Select the macro and click the bin icon next to its name.
-2. Click **Delete macro** to confirm, or **Cancel**.
+1. Click **Edit** in the macro's row, then **Delete macro**.
+2. The question names the keys that run it: they go back to what they do by themselves. Click **Delete macro** to confirm, or **Cancel**.
 3. Click **Save to keyboard**.
 
 </Steps>
 
-The other macros keep their numbers. Keys that played the deleted macro go back to their default, and the confirmation lists them. That change waits on the **Key mapping** page, so save there as well.
+The other macros keep their numbers. If you deleted the wrong one, click **Undo** after the save and save again: the macro and its keys come back.
 
 <Aside type="note" title="Needs the USB cable">
 You can record and edit macros while the keyboard is connected with the 2.4 GHz receiver or Bluetooth. To save them to the keyboard, connect the USB cable (if the keyboard has a connection switch, set it to USB).

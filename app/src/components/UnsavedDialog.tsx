@@ -24,7 +24,9 @@ export function UnsavedDialog({ items, onCancel }: { items: UnsavedItem[]; onCan
   // An "AA" keyboard that takes no writes: like no cable, with its reason.
   const readOnly = writeBlock(kb, t);
   const needsKeyboard = items.some((i) => i.needsUsb);
-  const canSave = !needsKeyboard || (usb && !readOnly);
+  // Such as a macro without a key in it: the page shows it.
+  const blocked = items.find((i) => i.blocked)?.blocked;
+  const canSave = !blocked && (!needsKeyboard || (usb && !readOnly));
   // Only writes already running: nothing to save, only to wait for.
   const writing = items.every((i) => i.running);
   const [busy, setBusy] = useState(false);
@@ -112,7 +114,7 @@ export function UnsavedDialog({ items, onCancel }: { items: UnsavedItem[]; onCan
           ) : (
             !canSave && (
               <p className="text-[13px] text-ink-2" data-unsaved-blocked>
-                {usb && readOnly ? readOnly : t("unsaved.needsUsb")}
+                {usb || !needsKeyboard ? (readOnly ?? blocked) : t("unsaved.needsUsb")}
               </p>
             )
           )}

@@ -41,7 +41,6 @@ import {
   PART_LABEL,
   PART_NOUN,
   PARTS,
-  partsOf,
   ProfileLoadError,
   profileName,
   profileSummary,
@@ -80,8 +79,8 @@ function useDrafts(kb: KeyboardInfo): (parts: readonly ProfilePart[]) => boolean
   const lighting = useLighting((s) => lightingUnsaved(s, savableLights(kb)) !== null);
   const keymap = useKeymap((s) => dirtyLayers(s).length > 0);
   const macros = useMacros((s) => dirtySlots(s).length > 0);
-  return (parts) =>
-    parts.some((p) => (p === "lighting" && lighting) || (p === "keymap" && keymap) || (p === "macros" && macros));
+  // Edits of keys and macros are one thing: writing either drops both.
+  return (parts) => parts.some((p) => (p === "lighting" && lighting) || ((p === "keymap" || p === "macros") && (keymap || macros)));
 }
 
 /** "Profil 3": the first number not taken. */
@@ -359,6 +358,8 @@ export function Profiles({ kb }: { kb: KeyboardInfo }) {
             ? t(p.builtIn ? "prof.default.changes" : "prof.load.changes", { list: listOf(changed.map((w) => t(PART_NOUN[w])), locale) })
             : null,
           clears ? t("prof.default.macros") : null,
+          !p.builtIn && p.macrosGone > 0 ? t("prof.load.macrosGone", { count: p.macrosGone }) : null,
+          p.keysWithoutMacro > 0 ? t("prof.load.noMacro", { count: p.keysWithoutMacro }) : null,
           state && losesCurrent(p, state) ? t("prof.load.nowhere") : null,
           p.screen && !p.screen.inLibrary ? t("prof.load.missingScreen") : null,
           clock ? t("prof.load.clock") : null,
@@ -387,7 +388,8 @@ export function Profiles({ kb }: { kb: KeyboardInfo }) {
         );
       }
       case "update": {
-        const own = partsOf(p);
+        // Keys that run macros take them along.
+        const own = PARTS.filter((w) => p[w] !== null || (w === "macros" && p.keymap !== null && !!state?.current.keysRunMacros));
         const text = [
           t("prof.update.confirm", { list: listOf(own.map((w) => t(PART_NOUN[w])), locale) }),
           hasDrafts(own) ? t("prof.unsaved") : null,
@@ -966,7 +968,8 @@ function CreateRow({
   const chosen: ProfileParts = {
     lighting: parts.lighting && state.current.lighting,
     keymap: parts.keymap,
-    macros: parts.macros,
+    // Keys that run macros take them along.
+    macros: parts.macros || (parts.keymap && state.current.keysRunMacros),
     screen: parts.screen && state.current.screen !== null,
   };
   const included = PARTS.filter((p) => chosen[p]);
@@ -974,6 +977,7 @@ function CreateRow({
     included.length > 0
       ? t("prof.create.takes", { list: listOf(included.map((p) => t(PART_NOUN[p])), locale) })
       : t("prof.create.none"),
+    chosen.macros && !parts.macros ? t("prof.create.macrosToo") : null,
     parts.lighting && !state.current.lighting ? t("prof.create.noLight") : null,
     parts.screen && state.current.screen === null ? t("prof.create.noScreen") : null,
     hasDrafts(included) ? t("prof.unsaved") : null,
