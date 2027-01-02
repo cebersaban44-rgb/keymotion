@@ -29,6 +29,8 @@ pub enum Standing {
     Declined,
     Expired,
     Withdrawn,
+    /// It no longer fitted the keys.
+    Outdated,
 }
 
 impl Standing {
@@ -41,6 +43,7 @@ impl Standing {
             Self::Declined => "declined",
             Self::Expired => "expired",
             Self::Withdrawn => "withdrawn",
+            Self::Outdated => "outdated",
         }
     }
 }
@@ -141,6 +144,7 @@ impl Book {
             AgentProposalOutcome::Saved => Standing::Saved,
             AgentProposalOutcome::PartlySaved => Standing::PartlySaved,
             AgentProposalOutcome::Declined => Standing::Declined,
+            AgentProposalOutcome::Outdated => Standing::Outdated,
         };
         self.end(standing);
         Some((source, standing))

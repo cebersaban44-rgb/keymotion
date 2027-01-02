@@ -137,11 +137,17 @@ Propose
           browser-stop browser-refresh browser-favorites browser-search
           mouse-left mouse-right mouse-middle mouse-back mouse-forward
           wheel-up wheel-down
+          With ctrl, alt or win a letter is the key of that shortcut; alone or
+          with shift it is what the key types on the user's layout, and a
+          character no single key types there is refused.
   layer   "fn" for what the key does together with Fn
   macro   up to 20 presses, one after another; its name has at most 24
-          characters, in the user's language
-Not for you: a program, a file, a web page or a typed text on a key. The user
-can choose those on Key mapping themselves.
+          characters, in the user's language. Up to 4 macros at once.
+          One with Enter, something after Win, or Space after Tab is shown with
+          a warning that it may start a program: say what it is for.
+Not for you: a program, a file, a web page or a saved text on a key. The user
+can choose those on Key mapping themselves. The list says of such a key only
+opens-program, opens-website, types-text and the like.
 Take keys they can spare: a letter, a digit, Enter, Ctrl, Shift, Win or Alt that
 does something else is missing at the Windows sign-in too.
 
@@ -151,10 +157,10 @@ Then
   turn. Do not poll, and do not say that it is done: only they can save it.
   keymotion-cli keymap request k1    when they ask, or say that they saved it:
       waiting_for_user, opened (not saved yet), saved, partly_saved, declined,
-      expired, withdrawn, gone
+      outdated (the keys changed meanwhile), expired, withdrawn, gone
   keymotion-cli keymap withdraw k1   you changed your mind, and it still waits
-One proposal at a time and 6 an hour, from all agents together. After a no there
-is none for an hour. Exit code 75 then: do not ask the user again.
+One proposal at a time, 6 an hour and 10 in 24 hours, from all agents together.
+After a no there is none for an hour. Exit code 75 then: do not ask again.
 "#;
 
 /// The page for `topic`, or the guide itself.
@@ -205,11 +211,14 @@ mod tests {
 
     #[test]
     fn the_keymap_page_says_the_real_limits_and_proposes_nothing_wrong() {
-        use kb_agent::protocol::{KeymapArgs, KeymapAsk, MAX_KEY_CHANGES, MAX_MACRO_NAME_CHARS, MAX_MACRO_PRESSES};
+        use kb_agent::protocol::{
+            KeymapArgs, KeymapAsk, MAX_KEY_CHANGES, MAX_KEY_MACROS, MAX_MACRO_NAME_CHARS, MAX_MACRO_PRESSES,
+        };
         let flat = KEYMAP.split_whitespace().collect::<Vec<_>>().join(" ");
         assert!(flat.contains(&format!("up to {MAX_KEY_CHANGES} keys at once")));
         assert!(flat.contains(&format!("up to {MAX_MACRO_PRESSES} presses")));
         assert!(flat.contains(&format!("at most {MAX_MACRO_NAME_CHARS} characters")));
+        assert!(flat.contains(&format!("Up to {MAX_KEY_MACROS} macros")));
         assert!(flat.contains("Do not poll") && flat.contains("do not say that it is done"));
         let json = &KEYMAP[KEYMAP.find("[{").unwrap()..KEYMAP.find("}]").unwrap() + 2];
         let changes = crate::cli::changes_from_json(serde_json::from_str(json).unwrap()).unwrap();

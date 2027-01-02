@@ -18,6 +18,8 @@ const A = { kind: "key", modifiers: 0, code: 4 };
 const [F9, F10, F11] = [9, 10, 11];
 const RULE = { "04 xx": "ff13", aa: "aa", shinetek: "each", sparklink: "steps" };
 const KINDS = Object.keys(RULE);
+/** Those that say what their keys do, once they have been asked. */
+const READS = ["aa", "sparklink"];
 
 /** The backend, as far as keys and macros go (device.rs, pages.rs): what each
  *  keyboard holds, and which one is connected. */
@@ -39,7 +41,7 @@ const backend = {
   async getKeymapState(id) {
     const b = backend.boards[id];
     const layer = (l) => ({ assignments: Object.entries(copy(b.keys[l])).map(([led, action]) => ({ led: Number(led), action })), writtenMs: 1, fixed: [], builtin: [], pinned: [], unsure: false });
-    return { base: layer("base"), fn: layer("fn"), readMs: null, source: backend.marks(b).keys };
+    return { base: layer("base"), fn: layer("fn"), readMs: READS.includes(b.kind) && !b.unread ? 1 : null, source: backend.marks(b).keys };
   },
   async getMacrosState(id) {
     const b = backend.boards[id];
@@ -84,6 +86,9 @@ const backend = {
 
   /** What the page said became of an agent's proposal. */
   told: [],
+  async allowProposalsAgain() {
+    backend.told.push("again");
+  },
   async getAgentProposal() {
     return { waiting: null, ended: null };
   },
@@ -103,7 +108,7 @@ const backend = {
   },
 };
 
-const app = await loadApp(["keymap.ts", "macros.ts", "keysAndMacros.ts", "beforeSave.ts", "store.ts", "jointSave.ts", "errors.ts", "keyActions.ts", "recorder.ts", "macroSpeed.ts", "proposals.ts"], backend);
+const app = await loadApp(["keymap.ts", "macros.ts", "keysAndMacros.ts", "beforeSave.ts", "store.ts", "jointSave.ts", "errors.ts", "keyActions.ts", "recorder.ts", "macroSpeed.ts", "proposals.ts", "layout.ts"], backend);
 after(() => app.close());
 const { useKeymap, useMacros, useSaving, useBeforeSave, useApp } = app;
 const t = (key, vars = {}) => `${key}${vars.keys ? ` ${vars.keys}` : ""}`;
@@ -115,7 +120,7 @@ const keyboard = (id, kind, over = {}) => ({
   hasCommandChannel: true,
   features: ["keymap", "macros"],
   modes: [{ connection: "usb", features: ["keymap", "macros"] }],
-  facts: { writable: true },
+  facts: { writable: true, readWhenOpened: READS.includes(kind) },
   featureStates: [],
   limits: { macroBudget: RULE[kind], keyActions: {} },
   geometry: { keys: [F9, F10, F11].map((led) => ({ led, hid: 0x42, label: `F${led}` })) },
@@ -479,7 +484,7 @@ for (const kind of KINDS) {
 
 const { useProposals } = app;
 app.startProposals();
-const [KEY_A, ENTER, FN, PLUS] = [20, 21, 22, 23];
+const [KEY_A, ENTER, FN, PLUS, DEL] = [20, 21, 22, 23, 24];
 const SUPPORT = { disabled: true, highFKeys: true, media: null, shortcuts: true, mouse: true, doubleClick: true, fnLayer: true, missingKeys: [] };
 /** A keyboard with more keys than F9 to F11, and the actions it takes. */
 const board = (kind, support = {}, limits = {}) => ({
@@ -492,6 +497,7 @@ const board = (kind, support = {}, limits = {}) => ({
       { led: ENTER, id: "enter", hid: 0x28, label: "Enter" },
       { led: FN, id: "fn", hid: 0xaf, label: "Fn" },
       { led: PLUS, id: "kp-plus", hid: 0x57, label: "+" },
+      { led: DEL, id: "del", hid: 0x4c, label: "Del" },
     ],
   },
 });
@@ -526,7 +532,12 @@ for (const kind of KINDS) {
     assert.equal(app.openProposal(k.kb, p), true);
     assert.deepEqual([k.pending().keys, k.pending().macros, k.pending().blocked], [3, 1, null]);
     assert.deepEqual(k.on.keys.base, { [F9]: run(0), [F11]: A }, "opened is not written");
-    assert.equal(JSON.parse(localStorage.getItem("ks.proposal.v1")).agent, "codex", "whose they are outlives a restart");
+    // Whose they are outlives a restart, which the backend's own book does not:
+    // no other agent's proposal comes beside it, and the keys can still be seen.
+    assert.equal(JSON.parse(localStorage.getItem("ks.proposal.v1")).agent, "codex");
+    backend.propose({ waiting: null, ended: null });
+    assert.deepEqual([(await backend.ask([does("a", MUTE)])).problem, (await backend.ask(null)).problem], ["unsaved", null]);
+    assert.equal(useProposals.getState().opened.agent, "codex");
     await k.save();
     assert.deepEqual(k.on.keys.base, { [F10]: run(1), [F11]: A, [PLUS]: MUTE });
     assert.deepEqual(k.on.macros[1].steps.map((s) => [s.kind, s.code, s.delayMs]), [
@@ -552,16 +563,21 @@ for (const kind of KINDS) {
     assert.deepEqual([k.pending().keys, k.pending().macros, useProposals.getState().gone], [0, 0, "declined"]);
 
     p = await proposed(k, changes);
-    app.declineProposal(p);
+    app.declineProposal(k.kb, p);
     assert.deepEqual([backend.told, useProposals.getState().waiting], [[`${p.id} declined`], null]);
     assert.deepEqual([backend.log, k.pending().keys], [[], 0]);
+    // The hour without proposals is theirs to end.
+    app.allowAgain();
+    await new Promise((done) => setTimeout(done, 0));
+    assert.deepEqual([backend.told.at(-1), useProposals.getState().gone], ["again", "allowed"]);
 
     // A backup opened over it: what waits then is no agent's any more.
     p = await proposed(k, changes);
     app.openProposal(k.kb, p);
     app.stageKeymapImport(k.id, { base: { assignments: [{ led: F11, action: A }] }, fn: { assignments: [] } });
     app.stageMacrosImport(k.id, [macro(4)]);
-    assert.deepEqual([backend.told.at(-1), useProposals.getState().opened, k.pending().keys > 0], [`${p.id} declined`, null, true]);
+    assert.deepEqual([backend.told.at(-1), useProposals.getState().opened, k.pending().keys > 0], [`${p.id} outdated`, null, true]);
+    assert.equal(useProposals.getState().gone, null, "and it was no answer to the agent");
     app.dropPending();
 
     // One key of two kept: the agent hears that it was not all.
@@ -608,6 +624,21 @@ test("the page's own rules say which keys a proposal can't have", async () => {
   const p = await proposed(k, [does("f9", MUTE)]);
   useKeymap.setState({ fixed: { base: [F9], fn: [] } });
   assert.deepEqual([app.hindranceOf(k.kb, p), app.openProposal(k.kb, p)], ["changed", false]);
+  // To close it then is no "no": agents need not rest.
+  app.declineProposal(k.kb, p);
+  assert.deepEqual([backend.told, useProposals.getState().gone], [[`${p.id} outdated`], "outdated"]);
+});
+
+test("nothing is proposed for keys that nobody has read yet", async () => {
+  const k = await start("aa", { over: board("aa") });
+  const p = await proposed(k, [does("f9", MUTE)]);
+  backend.boards[k.id].unread = true;
+  await app.loadKeysAndMacros(k.id);
+  assert.deepEqual([(await backend.ask(null)).problem, (await backend.ask(p.changes)).problem], ["unread", "unread"]);
+  assert.deepEqual([app.hindranceOf(k.kb, p), app.openProposal(k.kb, p)], ["unread", false]);
+  // One that can't tell what its keys do is known by what was saved.
+  const other = await start("04 xx", { over: board("04 xx") });
+  assert.equal((await backend.ask(null)).problem, null, other.id);
 });
 
 test("one that goes by itself says why, until the page was left", async () => {
@@ -636,23 +667,77 @@ test("a proposal is for the keyboard it was made for", async () => {
   assert.equal((await backend.ask(null)).problem, "no-keyboard");
 });
 
-test("keys somebody needs to get into Windows are named, and a macro that enters something", async () => {
+test("keys somebody needs to get into Windows are named", async () => {
   const k = await start("04 xx", { base: { [ENTER]: MUTE }, over: board("04 xx") });
   const key = { kind: "key", modifiers: 0, code: 0x39 };
   assert.deepEqual(app.keysLost(k.kb, [does("a", key), does("f9", key), does("kp-plus", key)]), [KEY_A]);
   assert.deepEqual(app.keysLost(k.kb, [plays("a", COMMENT)]), [KEY_A]);
   // Not with Fn, not when it gets its own job, nor when it had lost it before.
   assert.deepEqual(app.keysLost(k.kb, [does("a", key, "fn"), does("a", { kind: "default" }), does("a", A), does("enter", key)]), []);
-  const press = (code) => ({ modifiers: 0, code });
-  assert.deepEqual([[press(4), press(0x28)], [{ modifiers: 8, code: 0x15 }, press(6), press(0x58)], COMMENT, [press(0x28)]].map(app.pressesEnter), [true, true, false, false]);
+  // Delete, for Ctrl + Alt + Delete.
+  assert.deepEqual(app.keysLost(k.kb, [does("del", MUTE)]), [DEL]);
+  // A letter the user moved: the key it is on now, unless another gets it.
+  const moved = await start("04 xx", { base: { [F9]: A, [KEY_A]: MUTE }, over: board("04 xx") });
+  for (const taken of [does("f9", MUTE), does("f9", { kind: "default" }), plays("f9", COMMENT)]) assert.deepEqual(app.keysLost(moved.kb, [taken]), [F9]);
+  assert.deepEqual(app.keysLost(moved.kb, [does("f9", MUTE), does("f10", A)]), []);
+  assert.deepEqual(app.keysLost(moved.kb, [does("f9", MUTE), does("a", { kind: "default" })]), []);
+  assert.deepEqual(app.keysLost(moved.kb, [does("a", key)]), [], "it had lost that before");
 });
 
-test("an agent sees what keys do by name, never what is in a macro, a path or a text", async () => {
-  const k = await start("04 xx", { macros: [{ name: "Giriş", steps: [...steps(4), ...steps(5)] }], base: { [F9]: run(0), [F10]: { kind: "media", usage: 0x1d0 } }, fn: { [PLUS]: MUTE }, over: board("04 xx") });
-  app.useActions.setState({ state: { listening: "on", actions: [{ slot: 0, name: "Rapor", job: { kind: "path", path: "C:\\Gizli\\rapor.docx", folder: false }, keys: [{ keyboard: k.id, fnLayer: false, led: F10 }], on: true, tried: true, shortcut: null }] } });
+test("a macro that may start something is known by what it presses", () => {
+  const press = (code, modifiers = 0) => ({ modifiers, code });
+  const [WIN, CTRL, SHIFT] = [8, 1, 2];
+  const starts = {
+    "Enter after something": [press(4), press(0x28)],
+    "Enter alone": [press(0x28)],
+    "Enter of the number pad": [press(6), press(0x58)],
+    "Win + R, then Tab and Space": [press(0x15, WIN), press(6), press(0x2b), press(0x2c)],
+    "Win + X, U, U": [press(0x1b, WIN), press(0x18), press(0x18)],
+    "Win, then a letter": [press(0, WIN), press(6)],
+    "the right Win": [press(0x15, 0x80), press(6)],
+    "Ctrl + Esc is Start too": [press(0x29, CTRL), press(6)],
+    "a key's menu": [press(0x65), press(0x12)],
+    "Shift + F10, the same menu": [press(0x43, SHIFT), press(0x12)],
+    "Space on a button": [press(0x2b), press(0x2b), press(0x2c)],
+  };
+  for (const [what, presses] of Object.entries(starts)) assert.equal(app.mayStart(presses), true, what);
+  const fine = { shortcuts: COMMENT, "Win last": [press(4), press(0x07, WIN)], "words with spaces": [press(4), press(0x2c), press(5)], "Space, then Tab": [press(0x2c), press(0x2b)], "F10 alone": [press(0x43), press(4)] };
+  for (const [what, presses] of Object.entries(fine)) assert.equal(app.mayStart(presses), false, what);
+  const media = (usage) => does("f9", { kind: "media", usage }).job;
+  assert.deepEqual([0x192, 0x18a, 0x194, 0x223, 0xe2, 0x224].map((usage) => app.opensProgram(media(usage))), [true, true, true, true, false, false]);
+});
+
+test("an agent sees what sort of thing a key does, never what it opens or types", async () => {
+  const code = (slot) => ({ kind: "media", usage: 0x1d0 + slot });
+  const url = "https://www.example.com/reset/4711?token=s3cret#me";
+  // As the page names them when the user doesn't (lib/keyActions.ts).
+  const jobs = [
+    { name: app.siteName(url), job: { kind: "web", url } },
+    { name: "rapor.docx", job: { kind: "path", path: "C:\\Gizli\\rapor.docx", folder: false } },
+    { name: "Gizli", job: { kind: "path", path: "C:\\Gizli", folder: true } },
+    { name: "Gizli Uygulama", job: { kind: "app", id: "Gizli.App" } },
+    { name: "Gizli parola", job: { kind: "text", text: "s3cret" } },
+    { name: "Gizli odak", job: { kind: "focus" } },
+  ];
+  assert.match(jobs[0].name, /token=s3cret/, "the name has all of the address in it");
+  const leds = [F10, F11, KEY_A, ENTER, PLUS, DEL];
+  const k = await start("04 xx", {
+    macros: [{ name: "Giriş", steps: [...steps(4), ...steps(5)] }],
+    base: { [F9]: run(0), ...Object.fromEntries(leds.map((led, slot) => [led, code(slot)])) },
+    fn: { [PLUS]: { kind: "key", modifiers: 0, code: 0x34 }, [DEL]: code(6) },
+    over: board("04 xx"),
+  });
+  const actions = jobs.map((j, slot) => ({ ...j, slot, keys: [{ keyboard: k.id, fnLayer: false, led: leds[slot] }], on: true, tried: true, shortcut: null }));
+  app.useActions.setState({ state: { listening: "on", actions, newer: [{ slot: 6, name: "Gizli yenilik", locked: false }] } });
+  app.useLayout.setState({ map: new Map([["Quote", "i"]]) });
   const { keys } = await backend.ask(null);
-  assert.deepEqual(keys.map((x) => [x.key, x.layer, x.name, x.presses]), [["f9", "base", "Giriş", 2], ["f10", "base", "Rapor", null], ["kp-plus", "fn", null, null]]);
-  assert.doesNotMatch(JSON.stringify(keys), /Gizli|key-down|docx/);
+  const at = (layer, id) => keys.find((x) => x.layer === layer && x.key === id);
+  assert.deepEqual(["f10", "f11", "a", "enter", "kp-plus", "del"].map((id) => at("base", id).opens), ["site", "file", "folder", "program", "text", "focus"]);
+  assert.deepEqual([at("fn", "del").opens, at("fn", "kp-plus").types, at("fn", "kp-plus").opens], ["other", "i", null]);
+  assert.deepEqual([at("base", "f9").name, at("base", "f9").presses, at("base", "f9").opens], ["Giriş", 2, null]);
+  const told = [keys, await backend.ask([does("f10", MUTE), does("f99", MUTE)])];
+  assert.doesNotMatch(JSON.stringify(told), /gizli|example|s3cret|key-down|docx|4711/i);
   app.useActions.setState({ state: null });
+  app.useLayout.setState({ map: null });
   assert.equal(k.pending().keys, 0);
 });

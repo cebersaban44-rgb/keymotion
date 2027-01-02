@@ -294,7 +294,7 @@ export async function answerAgentKeys(id: number, answer: AgentKeysAnswer): Prom
 }
 
 /** What an agent proposes for the keys, while it waits for the user, or why
- *  it is gone. Browser preview: `?proposal=3|letters|macro|other|expired`. */
+ *  it is gone. Browser preview: `?proposal=3|letters|macro|24|other|expired`. */
 export async function getAgentProposal(): Promise<AgentProposalNow> {
   if (import.meta.env.DEV && !inTauri) return (await import("./mockProposals")).mockProposal();
   return invoke<AgentProposalNow>("agents_proposal");
@@ -308,6 +308,12 @@ export async function onAgentProposal(cb: (now: AgentProposalNow) => void): Prom
 export async function tellAgentProposal(id: string, outcome: AgentProposalOutcome): Promise<void> {
   if (import.meta.env.DEV && !inTauri) return;
   await invoke("agents_proposal_outcome", { id, outcome });
+}
+
+/** Agents may propose again before the hour after a "no" is over. */
+export async function allowProposalsAgain(): Promise<void> {
+  if (import.meta.env.DEV && !inTauri) return;
+  await invoke("agents_proposals_again");
 }
 
 /** A profile chosen in the tray menu (its id). */

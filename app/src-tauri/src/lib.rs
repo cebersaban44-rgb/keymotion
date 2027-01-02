@@ -637,6 +637,13 @@ fn agents_proposal_outcome(agents: Agents<'_>, id: String, outcome: AgentProposa
     agents.proposal_outcome(&id, outcome);
 }
 
+/// "Allow again": agents may propose before the hour after a "no" is over.
+#[tauri::command]
+fn agents_proposals_again(agents: Agents<'_>) {
+    tracing::debug!("ipc: agents_proposals_again");
+    agents.proposals_again();
+}
+
 /// The page that drew agents' cards is gone (a reload, its window closed).
 fn agents_drawer_gone(app: &AppHandle) {
     if let Some(agents) = app.try_state::<Arc<AgentHandle>>() {
@@ -3370,6 +3377,7 @@ pub fn run() {
             agents_keys_answer,
             agents_proposal,
             agents_proposal_outcome,
+            agents_proposals_again,
             pomodoro_state,
             pomodoro_control,
             pomodoro_configure,

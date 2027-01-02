@@ -3,4 +3,4 @@
 /**
  * What became of a proposal, as the page says it.
  */
-export type AgentProposalOutcome = "opened" | "saved" | "partly-saved" | "declined";
+export type AgentProposalOutcome = "opened" | "saved" | "partly-saved" | "declined" | "outdated";

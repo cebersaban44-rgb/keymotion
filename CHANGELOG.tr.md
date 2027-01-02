@@ -86,9 +86,10 @@ ilgilendiren bir değişiklik bunu belirtir.
 - **Yapay zekâ ajanları tuşlarınızın ne yapacağını ve makroları önerebilir**
   (üçüncü izin, önce kapalıdır). **Tuş atama**, önerideki her tuşu ve ne
   yapacağını gösterir; siz açıp kaydedene kadar hiçbir şey yazılmaz. Windows'a
-  girerken gereken bir tuş işini yitirecekse sizi uyarır. Programları,
-  dosyaları, siteleri ve metinleri tuşlara yalnızca siz koyarsınız. Ajanlar
-  için: `keymotion-cli keymap`.
+  girerken gereken bir tuş işini yitirecekse ve bir makro program ya da komut
+  başlatabilecekse sizi uyarır. Bir ajan tuşa program, dosya, site ya da kayıtlı
+  metin koyamaz; ama önerdiği makro yazı yazabilir ve program başlatabilir.
+  Kaydetmeden önce bastığı tuşları okuyun. Ajanlar için: `keymotion-cli keymap`.
 - Işıkların sayılı olduğu AK820 MAX ve AK108 V2'de ajanlara bugün kaç ışık
   kaldığı söylenir.
 

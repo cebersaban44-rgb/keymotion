@@ -1104,6 +1104,7 @@ const COMMAND_NAME: Record<string, MessageKey> = {
   keymap_saved: "ag.cmd.keymapSaved",
   keymap_partly_saved: "ag.cmd.keymapPartlySaved",
   keymap_declined: "ag.cmd.keymapDeclined",
+  keymap_outdated: "ag.cmd.keymapOutdated",
   keymap_expired: "ag.cmd.keymapExpired",
 };
 

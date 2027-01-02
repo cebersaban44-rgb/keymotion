@@ -1621,6 +1621,9 @@ pub struct CalendarArgs {}
 /// Changes in one proposal: the user sees every one of them before they
 /// open it.
 pub const MAX_KEY_CHANGES: usize = 24;
+/// Macros among them: what each presses stands above the button that opens the
+/// proposal.
+pub const MAX_KEY_MACROS: usize = 4;
 /// Presses in one macro of a proposal.
 pub const MAX_MACRO_PRESSES: usize = 20;
 /// The longest name of a macro in a proposal: the only words of the agent's
@@ -1771,6 +1774,12 @@ impl KeymapArgs {
                     ));
                 }
                 let changes = self.changes.iter().map(KeyChangeArgs::validate).collect::<Result<Vec<_>, _>>()?;
+                if changes.iter().filter(|c| matches!(c.does, KeyDoes::Macro { .. })).count() > MAX_KEY_MACROS {
+                    return Err(AgentError::new(
+                        ErrorCode::TooLarge,
+                        format!("A proposal has at most {MAX_KEY_MACROS} macros, so that the user can read them."),
+                    ));
+                }
                 for (i, c) in changes.iter().enumerate() {
                     if changes[..i].iter().any(|b| b.key == c.key && b.fn_layer == c.fn_layer) {
                         return Err(AgentError::new(ErrorCode::BadValue, format!("{} is there twice.", c.key)));
@@ -2245,6 +2254,9 @@ mod tests {
         let many: Vec<_> = (1..=MAX_KEY_CHANGES).map(|n| one(&format!("k{n}"), "mute")).collect();
         assert!(ask(many.clone()).is_ok());
         assert_eq!(ask([many, vec![one("x", "mute")]].concat()).unwrap_err().code, ErrorCode::TooLarge);
+        let macros = |n: usize| (1..=n).map(|n| KeyChangeArgs { key: format!("k{n}"), ..played.clone() }).collect();
+        assert!(ask(macros(MAX_KEY_MACROS)).is_ok());
+        assert_eq!(ask(macros(MAX_KEY_MACROS + 1)).unwrap_err().code, ErrorCode::TooLarge);
         assert_eq!(ask(vec![]).unwrap_err().code, ErrorCode::BadArgument);
         assert_eq!(ask(vec![one("f9", "mute"), one("F9", "stop")]).unwrap_err().code, ErrorCode::BadValue, "twice");
         let on_fn = KeyChangeArgs { layer: Some("fn".into()), ..one("f9", "stop") };

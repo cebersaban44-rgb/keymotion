@@ -3,4 +3,4 @@
 /**
  * Why nothing can be proposed for the keyboard the page shows.
  */
-export type AgentKeysProblem = "no-keyboard" | "closed";
+export type AgentKeysProblem = "no-keyboard" | "closed" | "unread" | "unsaved";

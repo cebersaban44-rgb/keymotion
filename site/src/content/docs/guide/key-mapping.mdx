@@ -90,11 +90,13 @@ To put a whole layer back to the factory layout:
 An AI agent such as Claude Code or Codex can propose what your keys do, and macros, once you turn on **Propose keys and macros** under **Tools › AI agents**. It never changes a key by itself.
 
 1. A Windows notification says that there is a proposal, and **Key mapping** gets a dot in the sidebar.
-2. On **Key mapping**, a strip at the top lists every key, what it would do and what it does now. Of a macro it shows every key it presses, in order, and how long it takes. If a letter, a digit, Enter, Ctrl, Shift, Win or Alt would no longer do its own job, the strip says so: that holds at the Windows sign-in too, where you type your PIN or password.
-3. **Open the proposal** puts the changes among your unsaved ones, where you can look at them and change them. **I don't want it** deletes the proposal, and no agent can send another for an hour.
+2. On **Key mapping**, a strip at the top lists every key, what it would do and what it does now. Of a macro it shows every key it presses, in order, and how long it takes. If a letter, a digit, Enter, Delete, Ctrl, Shift, Win or Alt would no longer do what it does now, the strip says so: that holds at the Windows sign-in too, where you type your PIN or password. Macros that could start a program or a command, because they press Enter, anything after Win, or Space after Tab, stand right above the buttons: read their keys one by one.
+3. **Open the proposal** puts the changes among your unsaved ones, where you can look at them and change them. **I don't want it** deletes the proposal, and no agent can send another for an hour, unless you choose **Allow again** right after it. If the keyboard's keys have changed since, so that the proposal can't be used any more, deleting it starts no such hour.
 4. **Save to keyboard** writes them; **Revert** drops them.
 
-If you have unsaved changes of your own, save or revert them first. A proposal waits for an hour, one at a time, and only for the keyboard it was made for. If nobody opens it, or the agent takes it back, the page says so. Turning the switch off or quitting Keymotion deletes one that waits; no key changes.
+An agent can't give a key a program, a file, a website or a saved text. A macro it proposes can type, though, and start programs, so read what it presses before you save.
+
+If you have unsaved changes of your own, save or revert them first. While an opened proposal isn't saved, no agent can send another. A proposal waits for an hour, one at a time, and only for the keyboard it was made for. If nobody opens it, or the agent takes it back, the page says so. Turning the switch off or quitting Keymotion deletes one that waits; no key changes.
 
 ## Save and test
 

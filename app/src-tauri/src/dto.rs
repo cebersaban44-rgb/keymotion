@@ -5460,6 +5460,8 @@ pub enum AgentProposalOutcome {
     PartlySaved,
     /// Not wanted, or opened and taken back.
     Declined,
+    /// The keys changed meanwhile, and it went without an answer to it.
+    Outdated,
 }
 
 /// A question to the page about the keys (`agent-keys` event), answered with
@@ -5481,6 +5483,11 @@ pub enum AgentKeysProblem {
     /// Its keys can't be changed here: nobody tried them yet, or Keymotion
     /// only reads it.
     Closed,
+    /// It tells what its keys do, and has not been read yet.
+    Unread,
+    /// An agent's proposal is among the user's unsaved changes: also one from
+    /// before the app's last start, which only the page knows of.
+    Unsaved,
 }
 
 /// Why one key can't be changed so.
@@ -5516,6 +5523,21 @@ pub struct AgentKeyRefusal {
     pub why: AgentKeyWhy,
 }
 
+/// What one of the user's quick actions is for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize, TS)]
+#[serde(rename_all = "kebab-case")]
+#[ts(export)]
+pub enum AgentKeyOpens {
+    Program,
+    File,
+    Folder,
+    Site,
+    Text,
+    Focus,
+    /// Set up on another computer, or in a later version.
+    Other,
+}
+
 /// What a key does that isn't what is printed on it.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize, TS)]
 #[ts(export)]
@@ -5523,7 +5545,12 @@ pub struct AgentKeyNow {
     pub key: String,
     pub layer: KeymapLayer,
     pub action: KeyActionInfo,
-    /// A macro's or a quick action's name. Never what is in it.
+    /// What the key `action` stands for types on the user's layout.
+    pub types: Option<char>,
+    /// It is one of the user's quick actions: what sort. Not its name, which
+    /// for a website is the whole address.
+    pub opens: Option<AgentKeyOpens>,
+    /// A macro's name. Never what is in it.
     pub name: Option<String>,
     /// How many keys a macro presses, those held with others among them.
     pub presses: Option<u32>,

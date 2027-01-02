@@ -405,7 +405,7 @@ pub enum KeymapCmd {
     List,
     /// Propose what keys should do; nothing changes until the user saves it in Keymotion
     Propose(ProposeCmd),
-    /// How it stands with a proposal: waiting_for_user, opened, saved, partly_saved, declined, expired, gone
+    /// How it stands with a proposal: waiting_for_user, opened, saved, partly_saved, declined, outdated, expired, gone
     Request {
         /// Its id, from keymap propose
         id: String,

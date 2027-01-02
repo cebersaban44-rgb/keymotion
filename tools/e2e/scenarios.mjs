@@ -1161,6 +1161,10 @@ export const SCENARIOS = [
       h.check((await h.cli("keymap", "request", more.data.request)).data.state === "declined", "the agent hears the no");
       const again = await h.cli("keymap", "propose", "--key", "f11", "--does", "stop");
       h.check(again.code === 75 && again.error.retry_after_ms > 3500000, "and none for an hour");
+      await tap("[data-proposal-again]");
+      await h.until(`!document.querySelector("[data-proposal-again]")`, "the hour ended by the user");
+      const allowed = await h.cli("keymap", "propose", "--key", "f11", "--does", "stop");
+      h.check(allowed.ok && allowed.data.state === "waiting_for_user", "allowed again, one can come at once");
       h.check(!h.log().includes("Yorum"), "the macro's name is not in the log");
     },
   },

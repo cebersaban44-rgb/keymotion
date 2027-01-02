@@ -19,7 +19,19 @@ import { useSaving, type KeyAt } from "../../lib/keysAndMacros";
 import { useLayoutLabel } from "../../lib/layout";
 import { useMacros } from "../../lib/macros";
 import { secondsOf } from "../../lib/macroSpeed";
-import { declineProposal, hindranceOf, keysLost, openProposal, pressesEnter, stepsOf, useProposals, verdictsOn, type Hindrance } from "../../lib/proposals";
+import {
+  allowAgain,
+  declineProposal,
+  hindranceOf,
+  keysLost,
+  mayStart,
+  openProposal,
+  opensProgram,
+  stepsOf,
+  useProposals,
+  verdictsOn,
+  type Hindrance,
+} from "../../lib/proposals";
 import { useRecorder } from "../../lib/recorder";
 import { pressesOf } from "../../lib/recording";
 import { useApp } from "../../lib/store";
@@ -30,12 +42,14 @@ const WHY: Record<Hindrance, MessageKey | null> = {
   keyboard: "ap.no.keyboard",
   edits: "ap.no.edits",
   changed: "ap.no.changed",
+  unread: "ap.no.unread",
   loading: null,
 };
 
-const GONE: Record<AgentProposalEnd | "declined", MessageKey> = {
-  declined: "ap.gone",
-  off: "ap.gone",
+const GONE: Record<AgentProposalEnd | "declined" | "outdated" | "allowed", MessageKey> = {
+  declined: "ap.gone.declined",
+  allowed: "ap.again.done",
+  outdated: "ap.gone",  off: "ap.gone",
   expired: "ap.gone.expired",
   withdrawn: "ap.gone.withdrawn",
 };
@@ -83,7 +97,28 @@ export function ProposalStrip(words: Words) {
   }
   return gone ? (
     <div ref={after} tabIndex={-1} className="outline-none">
-      <InfoBar tone="ok" icon={<Check size={20} strokeWidth={1.6} />} title={t(GONE[gone])} live data="proposal-gone" />
+      <InfoBar
+        tone="ok"
+        icon={<Check size={20} strokeWidth={1.6} />}
+        title={t(GONE[gone])}
+        live
+        data="proposal-gone"
+        actions={
+          gone === "declined" && (
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={() => {
+                after.current?.focus({ preventScroll: true });
+                allowAgain();
+              }}
+              data-proposal-again
+            >
+              {t("ap.again")}
+            </button>
+          )
+        }
+      />
     </div>
   ) : null;
 }
@@ -104,7 +139,12 @@ function Waiting({ proposal, onAnswer, ...words }: Words & { proposal: AgentProp
   // Done by hand in the meantime: nothing to propose there any more.
   const changes = proposal.changes.filter((_, i) => verdicts[i] !== "same");
   const lost = here ? keysLost(kb, changes) : [];
-  const enters = changes.flatMap(({ job }) => (job.kind === "macro" && pressesEnter(job.presses) ? [job.name] : []));
+  // These stand in the warning itself, right above the buttons: with many keys
+  // the list has scrolled away by then.
+  const starts = (c: AgentKeyChange) => c.job.kind === "macro" && mayStart(c.job.presses);
+  const risky = here ? changes.filter(starts) : [];
+  const warning = useRef<HTMLDivElement>(null);
+  const plain = changes.filter((c) => !starts(c));
   return (
     <section className="card flex flex-col gap-4 p-5" aria-labelledby="ap-title" data-proposal={proposal.id}>
       <div className="flex items-start gap-3">
@@ -116,23 +156,27 @@ function Waiting({ proposal, onAnswer, ...words }: Words & { proposal: AgentProp
           <p className="mt-0.5 text-[13px] text-ink-2">{t("ap.note")}</p>
         </div>
       </div>
-      {here && (
-        <ul className="-mx-2 flex flex-col gap-px" data-proposal-keys={changes.length}>
-          {changes.map((c) => (
-            <Change key={`${c.layer}:${c.key}`} change={c} {...words} />
-          ))}
-        </ul>
-      )}
+      {here && plain.length > 0 && <Changes of={plain} {...words} />}
       {lost.length > 0 && (
         <Warning data="lost">{t("ap.lost", { keys: listOf(lost.map((led) => capOf({ layer: "base", led })), locale) })}</Warning>
       )}
-      {enters.length > 0 && <Warning data="enters">{t("ap.enters", { names: listOf(enters, locale) })}</Warning>}
+      {risky.length > 0 && (
+        <div id="ap-starts" ref={warning} className="flex flex-col gap-2">
+          <Warning data="starts">{t("ap.starts", { count: risky.length })}</Warning>
+          <Changes of={risky} {...words} />
+        </div>
+      )}
       <div className="flex flex-wrap items-center gap-2.5">
         <button
           type="button"
           className="btn-primary"
           disabled={hindrance !== null || saving || recording}
-          aria-describedby={why ? "ap-why" : undefined}
+          aria-describedby={[why && "ap-why", risky.length > 0 && "ap-starts"].filter(Boolean).join(" ") || undefined}
+          // Tab comes here from above the strip: what the macros press comes
+          // into view with the button. Not under a mouse that is pressing it.
+          onFocus={(e) => {
+            if (e.currentTarget.matches(":focus-visible")) warning.current?.scrollIntoView({ block: "nearest" });
+          }}
           onClick={() => {
             onAnswer();
             openProposal(kb, proposal);
@@ -146,8 +190,9 @@ function Waiting({ proposal, onAnswer, ...words }: Words & { proposal: AgentProp
           className="btn-secondary"
           onClick={() => {
             onAnswer();
-            declineProposal(proposal);
+            declineProposal(kb, proposal);
           }}
+          aria-describedby={hindrance === "changed" ? undefined : "ap-rest"}
           data-proposal-decline
         >
           {t("ap.decline")}
@@ -155,6 +200,11 @@ function Waiting({ proposal, onAnswer, ...words }: Words & { proposal: AgentProp
         {why && (
           <p id="ap-why" className="min-w-0 flex-1 basis-[260px] text-[13px] text-warn" role="status" data-proposal-why={hindrance}>
             {t(why, { model: proposal.model })}
+          </p>
+        )}
+        {hindrance !== "changed" && (
+          <p id="ap-rest" className="min-w-0 flex-1 basis-[260px] text-[12px] text-ink-2">
+            {t("ap.rest")}
           </p>
         )}
       </div>
@@ -171,6 +221,16 @@ function Warning({ data, children }: { data: string; children: ReactNode }) {
   );
 }
 
+function Changes({ of, ...words }: Words & { of: readonly AgentKeyChange[] }) {
+  return (
+    <ul className="-mx-2 flex flex-col gap-px" data-proposal-keys={of.length}>
+      {of.map((c) => (
+        <Change key={`${c.layer}:${c.key}`} change={c} {...words} />
+      ))}
+    </ul>
+  );
+}
+
 /** One key: what it gets, every press of a macro in order, and what it has. */
 function Change({ change, kb, capOf, catalog, ready, macroNames }: Words & { change: AgentKeyChange }) {
   const t = useT();
@@ -183,13 +243,16 @@ function Change({ change, kb, capOf, catalog, ready, macroNames }: Words & { cha
   const has = k && saved?.[layer][k.led];
   const view = has ? viewOf(has, actions, {}, { keyboard: recordId, layer, led: k.led, saved: has }) : null;
   const steps = job.kind === "macro" ? stepsOf(job.presses) : [];
+  const gets = job.kind === "action" ? actionText(job.action, catalog, t, macroNames, layout, ready) : "";
   const now = has && (view ? actionSays(view, t) : actionText(has, catalog, t, macroNames, layout, ready));
   return (
     <li className="flex items-start gap-3 rounded-lg px-2 py-1.5" data-proposal-key={`${layer}:${change.key}`}>
       <span className="km-keychip num shrink-0">{k ? capOf({ layer, led: k.led }) : change.key}</span>
       <span className="min-w-0 pt-0.5">
         {job.kind === "action" ? (
-          <span className="block text-[14px]">{actionText(job.action, catalog, t, macroNames, layout, ready)}</span>
+          <span className="block text-[14px]">
+            {opensProgram(job) ? t("ap.opens", { what: gets }) : gets}
+          </span>
         ) : (
           <>
             <span className="block text-[14px] break-words">{t("ap.macro", { name: job.name })}</span>

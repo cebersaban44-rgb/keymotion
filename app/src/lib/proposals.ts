@@ -10,6 +10,7 @@
 import { create } from "zustand";
 import type { AgentKeyChange } from "../bindings/AgentKeyChange";
 import type { AgentKeyNow } from "../bindings/AgentKeyNow";
+import type { AgentKeyOpens } from "../bindings/AgentKeyOpens";
 import type { AgentKeysAnswer } from "../bindings/AgentKeysAnswer";
 import type { AgentKeysAsk } from "../bindings/AgentKeysAsk";
 import type { AgentKeyWhy } from "../bindings/AgentKeyWhy";
@@ -25,11 +26,13 @@ import { aaStatusOf, writeBlock } from "./aa";
 import { hasRoom } from "./changedKeys";
 import { follow } from "./follow";
 import { tNow } from "./i18n";
-import { answerAgentKeys, getAgentProposal, onAgentKeys, onAgentProposal, tellAgentProposal } from "./ipc";
-import { useActions, viewOf } from "./keyActions";
+import { codeFromHid } from "./hidCodes";
+import { allowProposalsAgain, answerAgentKeys, getAgentProposal, onAgentKeys, onAgentProposal, tellAgentProposal } from "./ipc";
+import { useActions, viewOf, type KeyActionView } from "./keyActions";
 import { F13, F24 } from "./keyReach";
 import { FN_USAGE, LAYERS, normalize, sameAction, useKeymap, type Layers } from "./keymap";
 import { dirtyKeys, giveMacro, loadKeysAndMacros, macrosShut, useSaving, type KeyAt } from "./keysAndMacros";
+import { useLayout } from "./layout";
 import { budgetOf, dirtySlots, roomForOne, stepsLeft, useMacros, withNew, type Slots } from "./macros";
 import { fast, plain } from "./macroSpeed";
 import { pressesOf } from "./recording";
@@ -50,8 +53,9 @@ interface Proposals {
   waiting: AgentProposal | null;
   opened: Opened | null;
   /** Why the last one is gone, and nothing has changed: said in its place,
-   *  until the page was left. */
-  gone: AgentProposalEnd | "declined" | null;
+   *  until the page was left. After a "no" agents rest for an hour, unless
+   *  they are allowed again. */
+  gone: AgentProposalEnd | "declined" | "outdated" | "allowed" | null;
 }
 
 const KEY = "ks.proposal.v1";
@@ -184,32 +188,100 @@ export function verdictsOn(kb: KeyboardInfo, changes: readonly AgentKeyChange[])
   return out;
 }
 
-/** Letters, digits, signs, Enter, Backspace, Space, Ctrl, Shift, Alt and Win:
- *  without one of them somebody may not get into Windows. */
+/** Letters, digits, signs, Enter, Backspace, Space, Delete (Ctrl + Alt +
+ *  Delete), Ctrl, Shift, Alt and Win: without one of them somebody may not get
+ *  into Windows. */
 const signsIn = (hid: number): boolean =>
-  (hid >= 0x04 && hid <= 0x28) || hid === 0x2a || (hid >= 0x2c && hid <= 0x38) || hid === 0x64 || (hid >= 0xe0 && hid <= 0xe7);
+  (hid >= 0x04 && hid <= 0x28) ||
+  hid === 0x2a ||
+  (hid >= 0x2c && hid <= 0x38) ||
+  hid === 0x4c ||
+  hid === 0x64 ||
+  (hid >= 0xe0 && hid <= 0xe7);
 
-/** The keys of those that no longer do what is printed on them, by the
- *  proposal, wherever the keyboard is used: at the Windows sign-in too. */
+/** The one key that `action` is, on the key `k`; `null` when it is more or
+ *  something else. */
+function keyIn(k: KeyGeo, action: KeyActionInfo | undefined): number | null {
+  if (!action || action.kind === "default") return k.hid;
+  if (action.kind !== "key") return null;
+  if (action.modifiers === 0) return action.code;
+  const bit = Math.log2(action.modifiers);
+  return action.code === 0 && Number.isInteger(bit) ? 0xe0 + bit : null;
+}
+
+/** The keys that no longer do what they do now, by the proposal, wherever the
+ *  keyboard is used: at the Windows sign-in too. Of a letter that the user
+ *  moved, the key it is on now, unless it gets another. */
 export function keysLost(kb: KeyboardInfo, changes: readonly AgentKeyChange[]): number[] {
   const { saved } = useKeymap.getState();
-  return changes.flatMap(({ key, layer, job }) => {
+  const keys = kb.geometry?.keys ?? [];
+  const base = new Map(keys.map((k) => [k.led, saved?.base[k.led]]));
+  const changed = changes.flatMap(({ key, layer, job }) => {
     const k = keyOf(kb, key);
-    if (!k || layer !== "base" || !signsIn(k.hid) || saved?.base[k.led]) return [];
-    return job.kind === "action" && normalize(layer, k.hid, job.action).kind === "default" ? [] : [k.led];
+    if (!k || layer !== "base") return [];
+    // A macro is no single key, whatever it presses.
+    base.set(k.led, job.kind === "action" ? normalize(layer, k.hid, job.action) : { kind: "disabled" });
+    return [k];
+  });
+  const there = new Set(keys.map((k) => keyIn(k, base.get(k.led))));
+  return changed.flatMap((k) => {
+    const had = keyIn(k, saved?.base[k.led]);
+    const same = had === null || !signsIn(had) || keyIn(k, base.get(k.led)) === had;
+    return same || (had !== k.hid && there.has(had)) ? [] : [k.led];
   });
 }
 
-/** It presses Enter after something else: what that wrote or brought up can
- *  be a command, or a message. */
-export const pressesEnter = (presses: readonly AgentPress[]): boolean => presses.slice(1).some((p) => p.code === 0x28 || p.code === 0x58);
+const ENTER = [0x28, 0x58];
+const [TAB, SPACE, ESCAPE, F10, MENU] = [0x2b, 0x2c, 0x29, 0x43, 0x65];
+
+/** It opens Start, a Windows shortcut or a menu: what comes next chooses there. */
+const opensMenu = ({ modifiers, code }: AgentPress): boolean =>
+  (modifiers & 0x88) !== 0 || code === MENU || (code === ESCAPE && (modifiers & 0x11) !== 0) || (code === F10 && (modifiers & 0x22) !== 0);
+
+/** It can start a program or a command: it presses Enter, something after a
+ *  press with Win, or Space after Tab (a button). */
+export const mayStart = (presses: readonly AgentPress[]): boolean =>
+  presses.some((p, i) => {
+    const before = presses.slice(0, i);
+    return ENTER.includes(p.code) || before.some(opensMenu) || (p.code === SPACE && before.some((b) => b.code === TAB));
+  });
+
+/** The media keys that open a program: the player, mail, the calculator, the
+ *  file manager, the browser. */
+export const opensProgram = (job: AgentKeyChange["job"]): boolean =>
+  job.kind === "action" && job.action.kind === "media" && [0x183, 0x18a, 0x192, 0x194, 0x221, 0x223, 0x22a].includes(job.action.usage);
 
 // ---------------------------------------------------- what the agent asks
 
 const NOTHING: AgentKeysAnswer = { problem: null, recordId: "", model: "", refused: [], same: [], needsCable: false, keys: [] };
 
+/** What sort of quick action. Its name stays here: of a website it is the
+ *  address, with all that is in it. */
+function opensOf({ job }: KeyActionView): AgentKeyOpens {
+  switch (job?.kind) {
+    case "app":
+      return "program";
+    case "path":
+      return job.folder ? "folder" : "file";
+    case "web":
+      return "site";
+    case "text":
+    case "focus":
+      return job.kind;
+    default:
+      return "other";
+  }
+}
+
+/** What the key an action stands for types on the user's layout. */
+function typesOf(a: KeyActionInfo): string | null {
+  const code = a.kind === "key" ? codeFromHid(a.code) : undefined;
+  const types = code && useLayout.getState().map?.get(code);
+  return types && [...types].length === 1 ? types : null;
+}
+
 /** The keys that do something else than what is printed on them. What is in a
- *  macro, and what a key opens or types, stays here: names only. */
+ *  macro, and which program, file, address or text a key has, stays here. */
 function keysNow(kb: KeyboardInfo): AgentKeyNow[] {
   const { saved, recordId } = useKeymap.getState();
   const macros = useMacros.getState().saved ?? [];
@@ -220,7 +292,17 @@ function keysNow(kb: KeyboardInfo): AgentKeyNow[] {
       if (!action) return [];
       const macro = action.kind === "macro" ? macros[action.slot] : null;
       const view = viewOf(action, actions, {}, { keyboard: recordId, layer, led: k.led, saved: action });
-      return [{ key: k.id, layer, action, name: (macro?.name ?? view?.name) || null, presses: macro ? pressesOf(macro.steps).length : null }];
+      return [
+        {
+          key: k.id,
+          layer,
+          action,
+          types: typesOf(action),
+          opens: view && opensOf(view),
+          name: macro?.name || null,
+          presses: macro ? pressesOf(macro.steps).length : null,
+        },
+      ];
     }),
   );
 }
@@ -232,8 +314,11 @@ export async function answerTo(ask: Pick<AgentKeysAsk, "changes">): Promise<Agen
   if (!hasOnCable(kb, "keymap") || !kb.geometry || (ask.changes && writeBlock(kb, tNow, "keymap"))) return { ...NOTHING, problem: "closed" };
   const here = () => useKeymap.getState().recordId === kb.recordId && useMacros.getState().recordId === kb.recordId;
   if (!here()) await loadKeysAndMacros(kb.recordId);
+  if (unread(kb)) return { ...NOTHING, problem: "unread" };
   const answer = { ...NOTHING, recordId: kb.recordId, model: kb.modelName, needsCable: !onCable(kb) };
   if (!ask.changes) return { ...answer, keys: keysNow(kb) };
+  // Also one from before the last start, which the backend knows nothing of.
+  if (useProposals.getState().opened?.recordId === kb.recordId) return { ...NOTHING, problem: "unsaved" };
   const verdicts = verdictsOn(kb, ask.changes);
   return {
     ...answer,
@@ -242,11 +327,15 @@ export async function answerTo(ask: Pick<AgentKeysAsk, "changes">): Promise<Agen
   };
 }
 
+/** It tells what its keys do, and has never been asked: what the app shows of
+ *  them is nothing it knows. */
+const unread = (kb: KeyboardInfo) => kb.facts.readWhenOpened && useKeymap.getState().readMs === null;
+
 const onCable = (kb: KeyboardInfo) => kb.connection === "usb" && kb.hasCommandChannel;
 
 // ------------------------------------------------------ the user's answer
 
-export type Hindrance = "keyboard" | "edits" | "changed" | "loading";
+export type Hindrance = "keyboard" | "edits" | "changed" | "loading" | "unread";
 
 /** Why the proposal can't be opened now. Their own changes are saved or taken
  *  back first: then "Revert" takes back the proposal and nothing else. */
@@ -255,6 +344,7 @@ export function hindranceOf(kb: KeyboardInfo, p: AgentProposal): Hindrance | nul
   const macros = useMacros.getState();
   if (p.recordId !== kb.recordId) return "keyboard";
   if (keys.recordId !== kb.recordId || macros.recordId !== kb.recordId || !keys.saved || !macros.saved) return "loading";
+  if (unread(kb)) return "unread";
   if (dirtyKeys(keys).length > 0 || Object.keys(keys.chosen).length > 0 || dirtySlots(macros).length > 0) return "edits";
   return verdictsOn(kb, p.changes).some((v) => v && v !== "same") ? "changed" : null;
 }
@@ -292,10 +382,19 @@ export function openProposal(kb: KeyboardInfo, p: AgentProposal): boolean {
   return true;
 }
 
-/** "I don't want it": it goes, and no other one comes for an hour. */
-export function declineProposal(p: AgentProposal) {
-  useProposals.setState({ waiting: null, gone: "declined" });
-  void tellAgentProposal(p.id, "declined").catch(console.error);
+/** "I don't want it": it goes, and no other one comes for an hour. Where it no
+ *  longer fits the keys that is no answer to it, and none rests. */
+export function declineProposal(kb: KeyboardInfo, p: AgentProposal) {
+  const gone = hindranceOf(kb, p) === "changed" ? "outdated" : "declined";
+  useProposals.setState({ waiting: null, gone });
+  void tellAgentProposal(p.id, gone).catch(console.error);
+}
+
+/** "Allow again": agents may propose before the hour is over. */
+export function allowAgain() {
+  allowProposalsAgain()
+    .then(() => useProposals.setState((s) => (s.gone === "declined" ? { gone: "allowed" } : s)))
+    .catch(console.error);
 }
 
 const hasKey = (k: Opened["keys"][number], layers: Layers, macros: Slots): boolean => {
@@ -318,9 +417,9 @@ function settle() {
   if (pending && opened.keys.some((k) => hasKey(k, keys.draft, macros.draft))) return;
   const { saved } = keys;
   const on = opened.keys.filter((k) => hasKey(k, saved, macros.saved ?? [])).length;
-  const outcome = on === opened.keys.length ? "saved" : on > 0 ? "partly-saved" : "declined";
+  const outcome = on === opened.keys.length ? "saved" : on > 0 ? "partly-saved" : pending ? "outdated" : "declined";
   keep(null);
-  useProposals.setState({ opened: null, gone: outcome === "declined" && !pending ? "declined" : null });
+  useProposals.setState({ opened: null, gone: outcome === "declined" ? outcome : null });
   void tellAgentProposal(opened.id, outcome).catch(console.error);
 }
 

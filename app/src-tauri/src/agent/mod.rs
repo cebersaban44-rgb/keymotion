@@ -406,6 +406,8 @@ pub trait Host: Send + Sync {
     fn busy(&self) -> Result<Busy, String>;
     /// Where the user's keyboard layout has one of Windows' keys.
     fn usage_of(&self, vk: u16) -> Option<u8>;
+    /// Which key types `c` on that layout, and whether with Shift.
+    fn typing(&self, c: char) -> Option<(u8, bool)>;
     /// Ask the page whether `changes` can be made, or what the keys do.
     /// `None`: it did not answer.
     fn ask_page(&self, changes: Option<&[AgentKeyChange]>) -> Option<AgentKeysAnswer>;
@@ -554,7 +556,7 @@ fn layer_name(layer: KeymapLayer) -> &'static str {
 }
 
 /// An agent's change, in the app's own terms.
-fn change_of(c: &KeyChange, layout: jobs::Layout) -> Result<AgentKeyChange, AgentError> {
+fn change_of(c: &KeyChange, layout: &dyn jobs::Layout) -> Result<AgentKeyChange, AgentError> {
     let bad = |why: String| {
         AgentError::new(ErrorCode::BadValue, format!("{}: {why}.", c.key)).with_hint(
             "keymotion-cli guide keymap has the words. A program, a file, a web page or a text is for the user to give a key.",
@@ -591,6 +593,18 @@ fn refused(wanted: &[AgentKeyChange], answer: &AgentKeysAnswer) -> AgentError {
         format!("Nothing was proposed. These can't be done: {}.", list.join("; ")),
     )
     .with_hint("Leave them out, or choose other keys: keymotion-cli keys lists them.")
+}
+
+/// The keyboard layout of the window in front, by the host.
+struct InFront<'a>(&'a dyn Host);
+
+impl jobs::Layout for InFront<'_> {
+    fn key(&self, vk: u16) -> Option<u8> {
+        self.0.usage_of(vk)
+    }
+    fn typing(&self, c: char) -> Option<(u8, bool)> {
+        self.0.typing(c)
+    }
 }
 
 /// What becomes of a proposal's notification.
@@ -1092,7 +1106,7 @@ impl Core {
                 let slot = format!("w{}", self.write_seq.fetch_add(1, AtomicOrdering::SeqCst));
                 let wall = self.wall();
                 {
-                    let mut l = lock(&self.limits);
+                    let mut l = self.limits(wall);
                     if let Err(wait) = l.profile_writes.room(limits::PROFILE_WRITES, wall, DAY_MS) {
                         return Err(AgentError::new(
                             ErrorCode::RateLimited,
@@ -1228,7 +1242,7 @@ impl Core {
         let slot = format!("r{}", self.write_seq.fetch_add(1, AtomicOrdering::SeqCst));
         let wall = self.wall();
         {
-            let mut l = lock(&self.limits);
+            let mut l = self.limits(wall);
             if let Err(wait) = l.reminders.room(limits::REMINDERS, wall, DAY_MS) {
                 return Err(AgentError::new(
                     ErrorCode::RateLimited,
@@ -1309,6 +1323,16 @@ impl Core {
                 "The keys of this keyboard can't be changed in Keymotion now.",
             )
             .with_hint("The Key mapping page says why. Tell the user; do not retry.")),
+            Some(AgentKeysProblem::Unread) => Err(AgentError::new(
+                ErrorCode::NeedsUsb,
+                "Keymotion has not read the keys of this keyboard yet, so it does not know what they do.",
+            )
+            .with_hint("It reads them when the keyboard is on its USB cable. Tell the user.")),
+            Some(AgentKeysProblem::Unsaved) => Err(AgentError::new(
+                ErrorCode::NotNow,
+                "The user has opened a proposal and not saved it yet: one at a time, for all agents.",
+            )
+            .with_hint("It is on Key mapping, to be saved or taken back. Tell the user; do not poll.")),
         }
     }
 
@@ -1345,7 +1369,7 @@ impl Core {
 
     /// The keys that do something else than what is printed on them.
     fn keys_now(&self, answer: &AgentKeysAnswer) -> Value {
-        let layout = |vk| self.host.usage_of(vk);
+        let layout = InFront(&*self.host);
         let keys: Vec<Value> = answer
             .keys
             .iter()
@@ -1353,7 +1377,7 @@ impl Core {
                 let mut v = json!({
                     "key": k.key,
                     "layer": layer_name(k.layer),
-                    "does": jobs::says(k.action, k.name.is_some(), &layout),
+                    "does": jobs::says(k.action, k.opens, k.types, &layout),
                 });
                 if let Some(name) = &k.name {
                     v["name"] = json!(name);
@@ -1371,8 +1395,7 @@ impl Core {
         self.keys_allowed()?;
         self.expire_proposal();
         let wall = self.wall();
-        let declined = lock(&self.limits).keys_declined_at;
-        // A time ahead of the clock counts as now, as the other limits do.
+        let declined = self.limits(wall).keys_declined_at;
         if let Some(rests) = declined.map(|at| REST_MS.saturating_sub(wall.saturating_sub(at))).filter(|ms| *ms > 0) {
             return Err(AgentError::new(
                 ErrorCode::NotNow,
@@ -1388,14 +1411,21 @@ impl Core {
         if lock(&self.proposals).busy() {
             return Err(one_waits());
         }
-        if let Err(wait) = lock(&self.limits).proposals.room(limits::PROPOSALS, wall, HOUR_MS) {
-            return Err(AgentError::new(
-                ErrorCode::RateLimited,
-                format!("Agents made {} proposals in the last hour: no more for now.", limits::PROPOSALS),
-            )
-            .with_retry_after(Duration::from_millis(wait)));
+        let (today, lately) = {
+            let mut l = self.limits(wall);
+            let today = l.proposals.room(limits::PROPOSALS_A_DAY, wall, DAY_MS);
+            (today, l.proposals.room_within(limits::PROPOSALS, wall, HOUR_MS))
+        };
+        for (room, most, span) in [(today, limits::PROPOSALS_A_DAY, "24 hours"), (lately, limits::PROPOSALS, "hour")] {
+            if let Err(wait) = room {
+                return Err(AgentError::new(
+                    ErrorCode::RateLimited,
+                    format!("Agents made {most} proposals in the last {span}: no more for now."),
+                )
+                .with_retry_after(Duration::from_millis(wait)));
+            }
         }
-        let layout = |vk| self.host.usage_of(vk);
+        let layout = InFront(&*self.host);
         let wanted = asked.iter().map(|c| change_of(c, &layout)).collect::<Result<Vec<_>, _>>()?;
         let answer = self.ask_page(Some(&wanted))?;
         if !answer.refused.is_empty() {
@@ -1480,6 +1510,7 @@ impl Core {
                 self.store_limits(&l);
                 "keymap_declined"
             }
+            Standing::Outdated => "keymap_outdated",
             _ => "",
         };
         if !command.is_empty() {
@@ -1489,9 +1520,27 @@ impl Core {
         self.tell_proposal(Notice::Remove);
     }
 
+    /// The user lets agents propose again before the hour after a "no" is over.
+    pub fn proposals_again(&self) {
+        let mut l = lock(&self.limits);
+        if l.keys_declined_at.take().is_some() {
+            self.store_limits(&l);
+        }
+    }
+
     /// Now, as the limits count it: Unix ms.
     fn wall(&self) -> u64 {
         self.host.wall_ms().max(0.0) as u64
+    }
+
+    /// The limits at `wall`. Times a wrong clock left ahead of it are now, and
+    /// kept so.
+    fn limits(&self, wall: u64) -> MutexGuard<'_, Limits> {
+        let mut l = lock(&self.limits);
+        if l.settle(wall) {
+            self.store_limits(&l);
+        }
+        l
     }
 
     /// Keep the limits' times on disk (after every change: a few an hour).
@@ -1770,7 +1819,7 @@ impl Core {
             }
             let wall = self.wall();
             let (id, sent, mine) = {
-                let mut l = lock(&self.limits);
+                let mut l = self.limits(wall);
                 if let Err(wait) = l.cards.room(usize::from(s.screen_per_hour), wall, HOUR_MS) {
                     return Err(AgentError::new(
                         ErrorCode::RateLimited,
@@ -1887,7 +1936,7 @@ impl Core {
         let show_ms = u64::from(s.long_task.show_s) * 1000;
         let id = {
             let mut book = lock(&self.cards);
-            let mut l = lock(&self.limits);
+            let mut l = self.limits(wall);
             if l.cards.room(usize::from(s.screen_per_hour), wall, HOUR_MS).is_err() {
                 tracing::debug!(%agent, "long task done: no card, the hour's cards are used");
                 return;
@@ -2641,6 +2690,10 @@ impl Host for AppHost {
         kb_winsys::layout::usage_of(vk)
     }
 
+    fn typing(&self, c: char) -> Option<(u8, bool)> {
+        kb_winsys::layout::typing(c)
+    }
+
     fn ask_page(&self, changes: Option<&[AgentKeyChange]>) -> Option<AgentKeysAnswer> {
         let ask = |id| {
             let ask = AgentKeysAsk { id, changes: changes.map(<[_]>::to_vec) };
@@ -2959,6 +3012,10 @@ impl AgentHandle {
         self.core.proposal_outcome(id, outcome);
     }
 
+    pub fn proposals_again(&self) {
+        self.core.proposals_again();
+    }
+
     /// Claude Code and Codex: here, connected; keymotion-cli; PATH.
     pub fn connections(&self) -> AgentConnections {
         apps::connections(&self.place, self.user_path.as_ref())
@@ -3256,6 +3313,9 @@ mod tests {
         }
         fn usage_of(&self, _vk: u16) -> Option<u8> {
             None
+        }
+        fn typing(&self, c: char) -> Option<(u8, bool)> {
+            jobs::Layout::typing(&jobs::Us, c)
         }
         fn ask_page(&self, changes: Option<&[AgentKeyChange]>) -> Option<AgentKeysAnswer> {
             lock(&self.asked).push(changes.map(<[_]>::to_vec));
@@ -3832,20 +3892,81 @@ mod tests {
         assert_eq!((core.proposal().waiting, core.proposal().ended), (None, Some(AgentProposalEnd::Off)));
     }
 
+    /// "No" can be taken back, and one that no longer fitted the keys is none.
+    #[test]
+    fn the_rest_after_a_no_is_the_users_to_end() {
+        let fake = Fake::new();
+        let core = core_with(&fake, with_keys());
+        let one = || propose(&[("f9", "mute")]);
+        let answered = |outcome| {
+            call(&core, "codex", one()).unwrap();
+            let id = core.proposal().waiting.unwrap().id;
+            core.proposal_outcome(&id, outcome);
+            call(&core, "codex", keymap("request", Some(&id))).unwrap()["state"].clone()
+        };
+        assert_eq!(answered(AgentProposalOutcome::Outdated), "outdated");
+        assert_eq!(answered(AgentProposalOutcome::Declined), "declined");
+        assert_eq!(call(&core, "codex", one()).unwrap_err().code, ErrorCode::NotNow);
+        core.proposals_again();
+        call(&core, "codex", one()).unwrap();
+        // Also over a start of the app.
+        call(&core_with(&fake, with_keys()), "codex", one()).unwrap();
+    }
+
+    /// Declined while the clock was a year ahead: an hour after the next look
+    /// it is over, also when the app starts in between.
+    #[test]
+    fn a_wrong_clock_stops_nobody_for_a_year() {
+        let fake = Fake::new();
+        let year = 365 * DAY_MS;
+        let ahead = Limits { keys_declined_at: Some(fake.wall_ms() as u64 + year), ..Limits::default() };
+        fake.save_json(limits::FILE, &serde_json::to_value(&ahead).unwrap()).unwrap();
+        let one = || propose(&[("f9", "mute")]);
+        let core = core_with(&fake, with_keys());
+        assert_eq!(call(&core, "codex", one()).unwrap_err().retry_after_ms, Some(REST_MS));
+        fake.advance(REST_MS);
+        call(&core_with(&fake, with_keys()), "codex", one()).unwrap();
+    }
+
+    /// What a proposal from before the app's last start left among the user's
+    /// changes, and keys nobody has read: only the page knows.
+    #[test]
+    fn the_page_says_when_nothing_can_be_proposed() {
+        let fake = Fake::new();
+        let core = core_with(&fake, with_keys());
+        for (problem, code, says) in [
+            (AgentKeysProblem::Unsaved, ErrorCode::NotNow, "not saved"),
+            (AgentKeysProblem::Unread, ErrorCode::NeedsUsb, "has not read"),
+        ] {
+            lock(&fake.page).as_mut().unwrap().problem = Some(problem);
+            let e = call(&core, "another", propose(&[("f9", "mute")])).unwrap_err();
+            assert!(e.code == code && e.message.contains(says), "{e:?}");
+            assert!(core.proposal().waiting.is_none());
+        }
+    }
+
     /// Each one comes with a notification, also in place of the last.
     #[test]
     fn taking_back_and_proposing_again_has_an_end() {
         let fake = Fake::new();
         let core = core_with(&fake, with_keys());
         let one = || propose(&[("f9", "mute")]);
-        for n in 0..limits::PROPOSALS {
+        let taken_back = |n: usize| {
             call(&core, &format!("name-{n}"), one()).unwrap();
             let id = core.proposal().waiting.unwrap().id;
             call(&core, &format!("name-{n}"), keymap("withdraw", Some(&id))).unwrap();
-        }
+        };
+        (0..limits::PROPOSALS).for_each(taken_back);
         let e = call(&core, "another", one()).unwrap_err();
         assert_eq!((e.code, e.retry_after_ms), (ErrorCode::RateLimited, Some(HOUR_MS)));
+        assert!(e.message.contains("last hour"), "{}", e.message);
         fake.advance(HOUR_MS);
+        // And in a day.
+        (limits::PROPOSALS..limits::PROPOSALS_A_DAY).for_each(taken_back);
+        let e = call(&core, "another", one()).unwrap_err();
+        assert_eq!((e.code, e.retry_after_ms), (ErrorCode::RateLimited, Some(DAY_MS - HOUR_MS)));
+        assert!(e.message.contains("last 24 hours"), "{}", e.message);
+        fake.advance(DAY_MS - HOUR_MS);
         call(&core, "another", one()).unwrap();
     }
 
@@ -3884,30 +4005,45 @@ mod tests {
     /// user's own paths: names only.
     #[test]
     fn the_list_of_keys_has_names_and_nothing_that_is_in_them() {
-        use crate::dto::{AgentKeyNow, KeyActionInfo, MacroPlayMode};
+        use crate::dto::{AgentKeyNow, AgentKeyOpens, KeyActionInfo, MacroPlayMode};
         let fake = Fake::new();
         let core = core_with(&fake, with_keys());
-        let now = |key: &str, layer, action, name: Option<&str>, presses| AgentKeyNow {
+        let now = |key: &str, layer, action| AgentKeyNow {
             key: key.into(),
             layer,
             action,
-            name: name.map(str::to_string),
-            presses,
+            types: None,
+            opens: None,
+            name: None,
+            presses: None,
         };
         let macro_ = KeyActionInfo::Macro { slot: 0, mode: MacroPlayMode::Once, count: 1 };
         lock(&fake.page).as_mut().unwrap().keys = vec![
-            now("f9", KeymapLayer::Base, KeyActionInfo::Key { modifiers: 1, code: 6 }, None, None),
-            now("f10", KeymapLayer::Fn, macro_, Some("Sign in"), Some(12)),
-            now("f11", KeymapLayer::Base, KeyActionInfo::Media { usage: 0x1D3 }, Some("Work folder"), None),
+            now("f9", KeymapLayer::Base, KeyActionInfo::Key { modifiers: 1, code: 6 }),
+            AgentKeyNow { name: Some("Sign in".into()), presses: Some(12), ..now("f10", KeymapLayer::Fn, macro_) },
+            AgentKeyNow {
+                opens: Some(AgentKeyOpens::Site),
+                ..now("f11", KeymapLayer::Base, KeyActionInfo::Media { usage: 0x1D3 })
+            },
+            AgentKeyNow {
+                types: Some('ş'),
+                ..now("f12", KeymapLayer::Base, KeyActionInfo::Key { modifiers: 0, code: 0x33 })
+            },
         ];
         assert_eq!(
             call(&core, "codex", keymap("list", None)).unwrap(),
             json!({"model": "AK980 PRO", "keys": [
                 {"key": "f9", "layer": "main", "does": "ctrl+c"},
                 {"key": "f10", "layer": "fn", "does": "macro", "name": "Sign in", "presses": 12},
-                {"key": "f11", "layer": "main", "does": "quick-action", "name": "Work folder"},
+                {"key": "f11", "layer": "main", "does": "opens-website"},
+                {"key": "f12", "layer": "main", "does": "ş"},
             ]})
         );
+        // An answer can't bring an action's name along: there is no place for it.
+        let named = json!({"key": "f11", "layer": "base", "action": {"kind": "default"}, "types": null,
+            "opens": "site", "name": null, "presses": null, "address": "https://x.y/z?token=1"});
+        let read: AgentKeyNow = serde_json::from_value(named).unwrap();
+        assert!(!format!("{read:?}").contains("token"));
     }
 
     #[test]
