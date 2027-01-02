@@ -30,6 +30,17 @@ pub struct Occurrence {
     pub end_ms: f64,
     /// A whole day ("Proje teslimi"), not a time.
     pub all_day: bool,
+    /// Entered as free time: a note of something, not a meeting.
+    pub free: bool,
+}
+
+/// A calendar, as far as it was understood.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Opened {
+    pub events: Vec<Occurrence>,
+    /// An entry, or how often it repeats, was not understood: one may be
+    /// missing.
+    pub incomplete: bool,
 }
 
 /// Most repeats a single event may open up into within the span.
@@ -43,8 +54,8 @@ pub const NOT_A_CALENDAR: &str = "not a calendar";
 
 /// The events and time zones of a feed, each read on its own: one line
 /// the parser does not take spoils only its own event, not the calendar
-/// (and not the events after it).
-fn blocks(unfolded: &str) -> Vec<String> {
+/// (and not the events after it). `true`: one has no end.
+fn blocks(unfolded: &str) -> (Vec<String>, bool) {
     let mut out = Vec::new();
     let mut open: Option<(String, Vec<&str>)> = None;
     for line in unfolded.lines() {
@@ -64,13 +75,25 @@ fn blocks(unfolded: &str) -> Vec<String> {
             }
         }
     }
-    out
+    (out, open.is_some())
+}
+
+/// Free time, by the calendar's own word (`TRANSP`) or Outlook's.
+fn is_free(e: &Component) -> bool {
+    let says = |name, word: &str| text_of(e, name).is_some_and(|v| v.trim().eq_ignore_ascii_case(word));
+    says("TRANSP", "TRANSPARENT") || says("X-MICROSOFT-CDO-BUSYSTATUS", "FREE")
+}
+
+/// [`open`]'s events.
+#[cfg(test)]
+fn occurrences(text: &str, from_ms: f64, to_ms: f64, local: &TimeZone) -> Result<Vec<Occurrence>, String> {
+    open(text, from_ms, to_ms, local).map(|o| o.events)
 }
 
 /// Events of `text` that overlap `from_ms..to_ms`, sorted by start.
 /// `local`: the zone of floating times and whole days (the PC's zone).
 /// Errors: [`WEB_PAGE`], [`NOT_A_CALENDAR`].
-pub fn occurrences(text: &str, from_ms: f64, to_ms: f64, local: &TimeZone) -> Result<Vec<Occurrence>, String> {
+pub fn open(text: &str, from_ms: f64, to_ms: f64, local: &TimeZone) -> Result<Opened, String> {
     let unfolded = unfold(text);
     let head = unfolded.trim_start_matches('\u{feff}').trim_start();
     if head.starts_with('<') {
@@ -79,8 +102,8 @@ pub fn occurrences(text: &str, from_ms: f64, to_ms: f64, local: &TimeZone) -> Re
     if !head.get(..15).is_some_and(|h| h.eq_ignore_ascii_case("BEGIN:VCALENDAR")) {
         return Err(NOT_A_CALENDAR.into());
     }
-    let blocks = blocks(&unfolded);
-    let mut skipped = 0;
+    let (blocks, cut) = blocks(&unfolded);
+    let mut skipped = usize::from(cut);
     let components: Vec<Component> = blocks
         .iter()
         .filter_map(|b| match read_calendar(b) {
@@ -92,9 +115,6 @@ pub fn occurrences(text: &str, from_ms: f64, to_ms: f64, local: &TimeZone) -> Re
         })
         .flatten()
         .collect();
-    if skipped > 0 {
-        tracing::debug!(skipped, "calendar entries not understood; left out");
-    }
     let zones = Zones::new(&components, local);
     let events: Vec<&Component> =
         components.iter().filter(|c| c.name.as_str().eq_ignore_ascii_case("VEVENT")).collect();
@@ -114,7 +134,11 @@ pub fn occurrences(text: &str, from_ms: f64, to_ms: f64, local: &TimeZone) -> Re
         if text_of(e, "STATUS").is_some_and(|s| s.eq_ignore_ascii_case("CANCELLED")) {
             continue;
         }
-        let Some(start) = prop(e, "DTSTART").and_then(|p| zones.parse(p)) else { continue };
+        let Some(start) = prop(e, "DTSTART").and_then(|p| zones.parse(p)) else {
+            skipped += 1;
+            continue;
+        };
+        let free = is_free(e);
         let all_day = start.all_day;
         let length = event_length(e, &zones, &start);
         let uid = text_of(e, "UID").unwrap_or_default();
@@ -128,6 +152,7 @@ pub fn occurrences(text: &str, from_ms: f64, to_ms: f64, local: &TimeZone) -> Re
             start_ms: s.as_millisecond() as f64,
             end_ms: s.as_millisecond() as f64 + length_ms,
             all_day,
+            free,
         };
         let overlaps = |o: &Occurrence| o.end_ms > from_ms && o.start_ms < to_ms;
 
@@ -136,6 +161,7 @@ pub fn occurrences(text: &str, from_ms: f64, to_ms: f64, local: &TimeZone) -> Re
             (Some(rule), false) => repeats(e, &zones, rule.val.as_str(), &start, length, from_ms, to_ms)
                 .unwrap_or_else(|err| {
                     tracing::debug!(%uid, "repeat rule not understood ({err}); first instance only");
+                    skipped += 1;
                     vec![start.at.timestamp()]
                 }),
             _ => vec![start.at.timestamp()],
@@ -152,7 +178,10 @@ pub fn occurrences(text: &str, from_ms: f64, to_ms: f64, local: &TimeZone) -> Re
     }
     out.sort_by(|a, b| a.start_ms.total_cmp(&b.start_ms).then_with(|| a.title.cmp(&b.title)));
     out.dedup();
-    Ok(out)
+    if skipped > 0 {
+        tracing::debug!(skipped, "calendar entries not understood; left out");
+    }
+    Ok(Opened { events: out, incomplete: skipped > 0 })
 }
 
 /// Starts of a repeating event within the span (an instance still running
@@ -580,6 +609,32 @@ END:VCALENDAR\r\n";
             ("03-09 02:30", "f1"),
         ];
         assert_eq!(got, want.map(|(w, u)| (w.to_string(), u)));
+    }
+
+    #[test]
+    fn free_time_is_marked_and_what_is_not_understood_is_said() {
+        let day = (at(2026, 11, 10, 0, 0), at(2026, 11, 11, 0, 0));
+        let feed = |entry: &str| {
+            format!(
+                "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:a\r\nSUMMARY:x\r\n{entry}\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+            )
+        };
+        let of = |entry: &str| {
+            let o = open(&feed(entry), day.0, day.1, &ist()).unwrap();
+            (o.events.iter().map(|e| e.free).collect::<Vec<_>>(), o.incomplete)
+        };
+        let start = "DTSTART:20261110T080000Z\r\nDURATION:PT1H";
+        assert_eq!(of(start), (vec![false], false));
+        assert_eq!(of(&format!("{start}\r\nTRANSP:OPAQUE")), (vec![false], false));
+        assert_eq!(of(&format!("{start}\r\nTRANSP:TRANSPARENT")), (vec![true], false));
+        assert_eq!(of(&format!("{start}\r\nX-MICROSOFT-CDO-BUSYSTATUS:FREE")), (vec![true], false));
+        // A start or a repeat nobody can read: a meeting may be missing.
+        assert_eq!(of("DTSTART:soon"), (vec![], true));
+        assert_eq!(of(&format!("{start}\r\nRRULE:FREQ=SOMETIMES")), (vec![false], true));
+        let cut = feed(start).replace("END:VEVENT", "X-MORE:1");
+        assert!(open(&cut, day.0, day.1, &ist()).unwrap().incomplete);
+        // One that was called off is understood.
+        assert_eq!(of("STATUS:CANCELLED\r\nDTSTART:soon"), (vec![], false));
     }
 
     #[test]

@@ -998,7 +998,9 @@ export const SCENARIOS = [
       const list = `(await window.__TAURI_INTERNALS__.invoke("reminders_state")).reminders.map((r) => r.reminder)`;
       const own = { id: "", title: "See the doctor", note: "", icon: "bell", color: [255, 176, 32], enabled: true, card: false, sound: false };
       await h.invoke("reminders_save", { reminder: { ...own, when: { kind: "once", at: Date.now() + 3600000 } } });
-      for (const args of [["remind", "list"], ["calendar"], ["profile", "list"], ["focus", "status"]]) {
+      const off = await h.cli("status");
+      h.check(off.ok && !off.data.agents.enabled && Object.keys(off.data).length === 2, "access off: status says that and no more");
+      for (const args of [["remind", "list"], ["calendar"], ["profile", "list"], ["focus", "status"], ["keys"], ["log"]]) {
         const r = await h.cli(...args);
         h.check(r.code === 77 && r.error.code === "agent_access_off", `access off: ${args.join(" ")} tells nothing`);
       }

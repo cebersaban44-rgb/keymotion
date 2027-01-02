@@ -366,6 +366,12 @@ impl Pending {
 #[derive(Default)]
 pub struct PendingImport(pub Mutex<Option<Pending>>);
 
+/// The user's own: what an agent set is for a moment on this computer, and
+/// would be theirs in another list.
+fn own_reminders(all: impl IntoIterator<Item = Reminder>) -> Vec<Reminder> {
+    all.into_iter().filter(|r| r.by.is_none()).collect()
+}
+
 /// Check everything an import would use, so it rarely fails half-way:
 /// pictures decode and pass the keyboard's limits, keymaps and macros
 /// belong to known models, the lighting state has the right shape.
@@ -415,6 +421,10 @@ pub fn check(mut backup: Backup, in_library: &dyn Fn(&str) -> bool) -> Result<(P
             }
             items.push(ReadyItem { name: item.name, kind: item.kind, anim });
         }
+    }
+
+    if let Some(r) = backup.reminders.as_mut() {
+        r.reminders = own_reminders(std::mem::take(&mut r.reminders));
     }
 
     let mut sections = Vec::new();
@@ -509,7 +519,7 @@ pub fn collect(app: &AppHandle, with_addresses: bool) -> Result<Backup, String> 
     let reminders = app.state::<Arc<RemindersHandle>>().state()?;
     b.reminders = Some(RemindersBackup {
         settings: reminders.settings,
-        reminders: reminders.reminders.into_iter().map(|r| r.reminder).collect(),
+        reminders: own_reminders(reminders.reminders.into_iter().map(|r| r.reminder)),
     });
     b.calendar = Some(app.state::<Arc<CalendarHandle>>().export(with_addresses)?);
     if let Ok(dir) = app.path().app_config_dir() {
@@ -681,9 +691,7 @@ pub fn apply(app: &AppHandle, pending: Pending, sections: &[BackupSection]) -> B
         run(BackupSection::Reminders, &mut out, &mut || {
             let handle = app.state::<Arc<RemindersHandle>>();
             handle.configure(r.settings.clone())?;
-            for info in handle.state()?.reminders {
-                handle.remove(&info.reminder.id)?;
-            }
+            handle.remove_own()?;
             let mut skipped = 0;
             for mut reminder in r.reminders.clone() {
                 reminder.id.clear();
@@ -823,7 +831,11 @@ mod tests {
         });
         b.reminders = Some(RemindersBackup {
             settings: ReminderSettings::default(),
-            reminders: vec![Reminder { title: "Su iç".into(), ..Reminder::default() }],
+            reminders: vec![
+                Reminder { title: "Su iç".into(), ..Reminder::default() },
+                // From a file somebody changed: no agent's is counted or comes.
+                Reminder { title: "Tests".into(), by: Some("codex".into()), ..Reminder::default() },
+            ],
         });
         b.calendar = Some(CalendarBackup { settings: CalendarSettings::default(), sources: None });
         b.lighting = serde_json::json!({ "tab": "effects", "perKey": { "33": "#ff8a3d" } }).as_object().cloned();

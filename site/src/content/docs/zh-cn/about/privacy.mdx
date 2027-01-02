@@ -81,11 +81,11 @@ Keymotion 只为八件事连接互联网：你添加的日历、更新检查、�
 
 - **编程应用传递什么。** 已连接的 Claude Code 或 Codex 会在发生事情时运行 Keymotion 的命令行工具 `keymotion-cli`：任务完成、有问题在等待、出现错误。在编程应用交给它的内容中，keymotion-cli 只传递事件名称、会话 ID（转换为简短代码）、智能体所在项目文件夹的名称（只有最后一级文件夹，显示在会话编号旁）、通知类型、失败类别以及子代理的类型。你写给智能体的内容、智能体的消息、对话记录，以及工具收到或返回的内容，从不传递、不写入日志，也不保存。为了把问题和回答对应起来，一次工具调用只以在你电脑上由它计算出的代码（哈希）来识别，无法从这个代码还原出调用内容。
 - **Keymotion 不发送任何内容。** keymotion-cli 通过只有你在这台电脑上的 Windows 用户才能打开的连接与 Keymotion 通信，不经过网络。Keymotion 不会把与智能体有关的任何内容发送到任何地方。
-- **智能体能看到什么。** 开启访问后：键盘的型号、电量和灯光、你的配置文件名称、专注计时器是否在运行、其他智能体的灯光和会话（连同其项目文件夹名称），以及**最近操作**。还有两项，只有你在同一处开启后才能看到：开启**查看会议时间**后，可以看到未来 24 小时内会议的开始和结束时间，但永远看不到会议的名称、地点、参加者和日历地址；开启**设置提醒**后，可以看到智能体设置的提醒，但永远看不到你自己的提醒。智能体是另一个程序：它看到的内容会按照其所用 AI 服务的条款发送给该服务。
+- **智能体能看到什么。** 访问关闭时，只能看到 Keymotion 正在运行、它的版本，以及访问已关闭。开启访问后：键盘的型号、按键、电量和灯光、智能体灯光是否因游戏或夜间而暂停、你如何设置智能体灯光、你的配置文件名称、专注计时器是否在运行、其他智能体的灯光和会话（连同其项目文件夹名称），以及**最近操作**。还有两项，只有你在同一处开启后才能看到：开启**查看会议时间**后，可以看到未来 24 小时内会议的开始和结束时间，但永远看不到会议的名称、地点、参加者和日历地址；开启**设置提醒**后，可以看到智能体设置的提醒，但永远看不到你自己的提醒。智能体是另一个程序：它看到的内容会按照其所用 AI 服务的条款发送给该服务。
 - **Keymotion 保存什么。** 智能体设置保存在 `agents.json` 中。**最近操作**（哪个智能体在何时请求了什么、结果以及它更改的设置）只在 Keymotion 运行时保留。日志文件中最多只记录智能体名称、命令和结果。
 - **Keymotion 在编程应用文件夹中写入什么。** 只有在你批准 **AI 智能体**页面显示的列表之后才会写入；**移除连接**会再把它们删除。
   - Claude Code，在 `%USERPROFILE%\.claude\` 中：`settings.json` 里的钩子，以及 `skills\keymotion\SKILL.md` 中的技能。
-  - Codex，在 `%USERPROFILE%\.codex\` 中：`hooks.json` 里的钩子，以及 `rules\keymotion.rules` 中的一条规则，允许智能体的键盘命令在 Codex 的沙盒之外运行。技能放在 `%USERPROFILE%\.agents\skills\keymotion\SKILL.md`。
+  - Codex，在 `%USERPROFILE%\.codex\` 中：`hooks.json` 里的钩子，以及 `rules\keymotion.rules` 中的一条规则，允许智能体的 Keymotion 命令在 Codex 的沙盒之外运行。技能放在 `%USERPROFILE%\.agents\skills\keymotion\SKILL.md`。
   - 更改文件之前，会在旁边保留一份原来的副本（`settings.json.before-keymotion`、`hooks.json.before-keymotion`）。每个技能文件夹中还有 `connection.json`（Keymotion 对自己所添加内容的记录），以及在你退出 Keymotion 或关闭智能体访问期间存在的 `stopped.json`，它告诉钩子不要启动 Keymotion。
   - 这些文件中你自己的设置保持不变。Keymotion 启动时只更新它自己的技能文件和 Codex 规则，而且只在它们比当前版本旧时才更新。
 - **PATH，仅限从 GitHub 安装的 Keymotion。** 连接还会把 Keymotion 的 `bin` 文件夹添加到你的用户 PATH 中，这样终端可以直接按名称找到 `keymotion-cli`。原来的值保存在注册表的 `HKCU\Software\Keymotion\UserPath` 下。卸载 Keymotion 时，如果这个文件夹是 Keymotion 添加的，会把它从 PATH 中移除。
