@@ -945,7 +945,10 @@ export const SCENARIOS = [
       await h.invoke("live_ack_factory");
       await h.invoke("live_configure", { enabled: true, plan: null, nowPlaying: false, restore: null, songStop: null });
       const reminder = { id: "", title: "Call home", note: "", icon: "bell", color: [255, 176, 32], enabled: true, card: true, sound: false };
-      await h.invoke("reminders_save", { reminder: { ...reminder, when: { kind: "once", at: Date.now() + 2000 } } });
+      // The end of the minute before: it goes off at once, and the minute that
+      // runs now is another time for it below.
+      const before = Math.floor(Date.now() / 60000) * 60000 - 1;
+      await h.invoke("reminders_save", { reminder: { ...reminder, when: { kind: "once", at: before } } });
       const live = `(await window.__TAURI_INTERNALS__.invoke("live_state"))`;
       const list = `(await window.__TAURI_INTERNALS__.invoke("reminders_state"))`;
       await settles(h, `${live}.showing`, "reminder", "its card on the screen", 30000);
