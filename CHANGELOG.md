@@ -84,6 +84,11 @@ are only on GitHub. A change that concerns only one of them says so.
   it sees the times of the next 24 hours, never what they're called or where.
   This works with Claude Code, Codex and scripts (`keymotion-cli remind`,
   `keymotion-cli calendar`).
+- **AI agents can propose what your keys do, and macros** (a third switch, off at
+  first). **Key mapping** shows every key of a proposal and what it would do;
+  nothing is written until you open it and save. It warns you when a key you
+  need to sign in to Windows would lose its job. Only you can give a key a
+  program, a file, a website or a text. For agents: `keymotion-cli keymap`.
 - On the AK820 MAX and AK108 V2, whose lights are counted, agents are told how
   many are left today.
 

@@ -83,6 +83,12 @@ ilgilendiren bir değişiklik bunu belirtir.
   önümüzdeki 24 saatin saatlerini görür, adlarını ve yerlerini görmez. Claude
   Code, Codex ve betiklerle çalışır (`keymotion-cli remind`, `keymotion-cli
   calendar`).
+- **Yapay zekâ ajanları tuşlarınızın ne yapacağını ve makroları önerebilir**
+  (üçüncü izin, önce kapalıdır). **Tuş atama**, önerideki her tuşu ve ne
+  yapacağını gösterir; siz açıp kaydedene kadar hiçbir şey yazılmaz. Windows'a
+  girerken gereken bir tuş işini yitirecekse sizi uyarır. Programları,
+  dosyaları, siteleri ve metinleri tuşlara yalnızca siz koyarsınız. Ajanlar
+  için: `keymotion-cli keymap`.
 - Işıkların sayılı olduğu AK820 MAX ve AK108 V2'de ajanlara bugün kaç ışık
   kaldığı söylenir.
 

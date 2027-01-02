@@ -510,7 +510,7 @@ export const zhCN: Partial<Messages> = {
   "ap.now": "现在：{what}",
   "ap.lost": "以下按键将不再执行原来的功能：{keys}。登录 Windows 时也是如此：你可能无法输入 PIN 或密码。",
   "ap.enters": "这个宏还会按下 Enter：{names}。它可能会在你当时所在的窗口里运行命令或发送消息，请逐一看清它按下的键。",
-  "ap.no.edits": "请先保存或撤销你自己的更改。",
+  "ap.no.edits": "请先保存或放弃你自己的更改。",
   "ap.no.keyboard": "这条建议是给 {model} 的。连接那把键盘后即可打开。",
   "ap.no.changed": "键盘上的按键在此期间已经改变，这条建议不能再用了。",
   "ap.opened": "这些更改由 {agent} 建议",
