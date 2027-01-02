@@ -508,15 +508,42 @@ export const SCENARIOS = [
       await tap("[data-macro-new]");
       await tap("[data-recorder-start]");
       await settles(h, phase, "on", "it records");
-      await type("KeyH", "Tab", "KeyI");
+      await type("KeyH");
+      await h.sleep(700);
+      await type("Tab", "KeyI");
       h.check(await h.page(`return document.querySelector('[data-action-save]').disabled;`), "nothing can be saved meanwhile");
       await type("MetaLeft");
       await settles(h, phase, "done", "the Windows key ends it");
+      const speed = `document.querySelector("[data-macro-speed]")?.dataset.macroSpeed ?? null`;
+      await settles(h, speed, "fast", "and the pause between its keys is short now, without being asked");
       await tap("[data-recorder-use]");
       await h.until(`!!document.querySelector("[data-key-step]")`, "the page to ask for the key");
       await press(f9);
       await settles(h, `document.querySelector("[data-key-step]")?.dataset.keyStep`, `base:${f9.led}`, "F9 is chosen");
       await save({ macros: [[0x0b, 0x2b, 0x0c]], f9: 0, f10: null }, "the macro and its key went with one save");
+      // The pause after H: on the keyboard it is short, and the recorded one
+      // can still be chosen.
+      const pause = async (right, what) => {
+        let ms;
+        for (let i = 0; i < 80; i++) {
+          ms = (await h.invoke("macros_state", { recordId: kb.recordId })).slots[0].steps[1].delayMs;
+          if (right(ms)) break;
+          await h.sleep(250);
+        }
+        h.check(right(ms), `${what} (${ms} ms)`);
+      };
+      const run = async (value, right, what) => {
+        await tap(`[data-macro-speed] [data-value="${value}"]`);
+        await settles(h, speed, value, `the speed is ${value}`);
+        await tap('[data-infobar="action"] [data-action-save]');
+        await pause(right, what);
+        await settles(h, `document.querySelector('[data-infobar="action"] [data-action-save]').disabled`, true, "nothing is left to save");
+      };
+      await pause((ms) => ms <= 20, "the keyboard has the short pause");
+      await tap('[data-macro="0"] [data-macro-open]');
+      await run("recorded", (ms) => ms >= 600, "as it was recorded, saved");
+      await run("fast", (ms) => ms <= 20, "and fast again");
+      await tap("[data-macro-back]");
 
       // Key mapping: the key first, the recording for it.
       await tap('[data-nav="keymap"]');

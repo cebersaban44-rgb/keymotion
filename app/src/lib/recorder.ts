@@ -7,6 +7,7 @@
 import { create } from "zustand";
 import type { MacroStepInfo } from "../bindings/MacroStepInfo";
 import { useMacros } from "./macros";
+import { atSpeed, ROUND_END, speedForMore, speedOf } from "./macroSpeed";
 import { Take, type TakeRules } from "./recording";
 
 /** What a recording is for: a new macro, all of an existing one, or more
@@ -26,7 +27,10 @@ interface Recorder {
   start: () => void;
   /** So far, while it goes on. */
   heard: (steps: MacroStepInfo[]) => void;
+  /** It is over, and its waits are short from now on (lib/macroSpeed.ts);
+   *  keys at the end of a macro run as fast as it does. */
   end: (steps: MacroStepInfo[], full?: boolean) => void;
+  /** The speed chosen for it. */
   change: (steps: MacroStepInfo[]) => void;
   /** Drop it. */
   cancel: () => void;
@@ -45,7 +49,11 @@ export const useRecorder = create<Recorder>((set, get) => {
     start: () => patch({ phase: "on", steps: [], full: false }),
     heard: (steps) => patch({ steps }),
     // Nothing was pressed: it can begin again.
-    end: (steps, full = false) => patch({ phase: steps.length > 0 ? "done" : "ready", steps, full }),
+    end: (steps, full = false) => {
+      const what = get().take?.for;
+      const speed = what?.kind === "more" ? speedForMore(useMacros.getState().draft[what.slot]?.steps ?? []) : "fast";
+      patch({ phase: steps.length > 0 ? "done" : "ready", steps: atSpeed(steps, speed), full });
+    },
     change: (steps) => patch({ steps }),
     cancel: () => set({ take: null }),
     use: (name, word) => {
@@ -55,11 +63,19 @@ export const useRecorder = create<Recorder>((set, get) => {
       const { create: add, setSteps, draft } = useMacros.getState();
       const { steps, for: what } = take;
       if (what.kind === "new" || !draft[what.slot]) return add({ name, steps }, word);
-      setSteps(what.slot, what.kind === "more" ? [...draft[what.slot]!.steps, ...steps] : steps);
+      const had = draft[what.slot]!.steps;
+      setSteps(what.slot, what.kind === "more" ? joined(had, steps) : steps);
       return what.slot;
     },
   };
 });
+
+/** `more` at the end of a macro, all of it as fast as the macro is. Waits set
+ *  by hand stay as they are. */
+const joined = (had: MacroStepInfo[], more: MacroStepInfo[]): MacroStepInfo[] => {
+  const all = [...had, ...more];
+  return speedOf(had) === "own" ? all : atSpeed(all, speedForMore(had));
+};
 
 /** The page is left: what was recorded for now is kept as a macro of its own,
  *  never in the place of another. */
@@ -77,8 +93,8 @@ const WIN_KEYS: ReadonlySet<string> = new Set(["MetaLeft", "MetaRight", "OSLeft"
 /** Listen to the keys until the recording ends: by `stop`, the Windows key,
  *  another window in front, or no more room. Every key goes to the recording,
  *  also Tab, Enter and Escape. Returns `stop`. */
-export function listen(rules: TakeRules, codeOf: (code: string) => number | undefined): () => void {
-  const take = new Take(rules);
+export function listen(rules: Omit<TakeRules, "end">, codeOf: (code: string) => number | undefined): () => void {
+  const take = new Take({ ...rules, end: ROUND_END });
   const { heard, end } = useRecorder.getState();
   let over = false;
   const stop = (full = false) => {
@@ -87,6 +103,7 @@ export function listen(rules: TakeRules, codeOf: (code: string) => number | unde
     window.removeEventListener("keydown", down, true);
     window.removeEventListener("keyup", up, true);
     window.removeEventListener("blur", away);
+    take.stop(performance.now());
     end(take.all, full);
   };
   const away = () => stop();

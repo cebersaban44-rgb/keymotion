@@ -8,6 +8,7 @@ import type { MacroInfo } from "../../bindings/MacroInfo";
 import type { MacroStepInfo } from "../../bindings/MacroStepInfo";
 import { useT, type MessageKey } from "../../lib/i18n";
 import { budgetOf, longestPause, stepsLeft, useMacros } from "../../lib/macros";
+import { FAST, reshaped, setWaits } from "../../lib/macroSpeed";
 import { lengthText, useStepName } from "./Recorder";
 
 const MOUSE: { mask: number; key: MessageKey }[] = [
@@ -44,23 +45,21 @@ export function StepsEditor({
   const wait = (ms: number) => Math.min(maxDelay, Math.max(limits.minDelayMs, Math.round(ms)));
   const room = stepsLeft(macros, rule, budgetOf(rule, limits.budget, kb.device?.macroBytes), slot) - steps.length;
 
-  const update = (i: number, patch: Partial<MacroStepInfo>) =>
-    setSteps(
-      slot,
-      steps.map((s, j) => (j === i ? { ...s, ...patch } : s)),
-    );
+  /** Other steps, as fast as they were. */
+  const shape = (next: MacroStepInfo[]) => setSteps(slot, reshaped(steps, next));
+  const setWait = (i: number, ms: number) => setSteps(slot, setWaits(steps, (j) => (j === i ? ms : undefined)));
   const move = (i: number, by: number) => {
     const j = i + by;
     if (j < 0 || j >= steps.length) return;
     const next = steps.slice();
     [next[i], next[j]] = [next[j]!, next[i]!];
-    setSteps(slot, next);
+    shape(next);
   };
   const addClick = (mask: number) =>
-    setSteps(slot, [
+    shape([
       ...steps,
-      { kind: "mouse-down", code: mask, delayMs: wait(20) },
-      { kind: "mouse-up", code: mask, delayMs: wait(20) },
+      { kind: "mouse-down", code: mask, delayMs: wait(FAST.press) },
+      { kind: "mouse-up", code: mask, delayMs: wait(FAST.release) },
     ]);
   const unbalanced = useMemo(() => {
     const down = new Set<string>();
@@ -113,8 +112,8 @@ export function StepsEditor({
                         max={maxDelay}
                         value={s.delayMs}
                         aria-label={t("mc.delay")}
-                        onChange={(e) => update(i, { delayMs: Number(e.target.value) || 0 })}
-                        onBlur={(e) => update(i, { delayMs: wait(Number(e.target.value) || 0) })}
+                        onChange={(e) => setWait(i, Number(e.target.value) || 0)}
+                        onBlur={(e) => setWait(i, wait(Number(e.target.value) || 0))}
                         className="num h-7 w-[72px] rounded-md border border-line bg-surface px-1.5 text-right text-[12px] text-ink outline-none focus:border-signal"
                       />
                       ms
@@ -128,12 +127,7 @@ export function StepsEditor({
                       </IconButton>
                       <IconButton
                         label={t("mc.removeStep")}
-                        onClick={() =>
-                          setSteps(
-                            slot,
-                            steps.filter((_, j) => j !== i),
-                          )
-                        }
+                        onClick={() => shape(steps.filter((_, j) => j !== i))}
                       >
                         <X size={13} />
                       </IconButton>
@@ -173,12 +167,7 @@ export function StepsEditor({
               <button
                 type="button"
                 className="btn-secondary btn-sm"
-                onClick={() =>
-                  setSteps(
-                    slot,
-                    steps.map((s) => ({ ...s, delayMs: wait(allMs) })),
-                  )
-                }
+                onClick={() => setSteps(slot, setWaits(steps, () => wait(allMs)))}
               >
                 {t("mc.allWaits.set")}
               </button>

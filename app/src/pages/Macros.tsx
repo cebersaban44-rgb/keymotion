@@ -15,6 +15,7 @@ import { MacrosNote } from "../components/LackNote";
 import { KeyStep } from "../components/macros/KeyStep";
 import { playing, PlayMode } from "../components/macros/PlayMode";
 import { lengthText, Recorder } from "../components/macros/Recorder";
+import { SpeedChoice } from "../components/macros/SpeedChoice";
 import { StepsEditor } from "../components/macros/StepsEditor";
 import { aaStatusOf } from "../lib/aa";
 import { listOf, percent, useAgo, useT, type MessageKey } from "../lib/i18n";
@@ -315,13 +316,13 @@ const MacroNumber = ({ slot }: { slot: number }) => (
 function Edit({ kb, slot, macro, capOf }: { kb: KeyboardInfo; slot: number; macro: MacroInfo; capOf: (at: KeyAt) => string }) {
   const t = useT();
   const locale = useApp((s) => s.locale);
-  const { rename, remove, limits } = useMacros();
+  const { rename, remove, setSteps, limits } = useMacros();
   const { draft: keys, pinned, assign } = useKeymap();
   const open = useMacroFlow((s) => s.open);
   const take = useRecorder((s) => s.take);
   const openRecorder = useRecorder((s) => s.open);
   const [asking, setAsking] = useState(false);
-  const [steps, setSteps] = useState(false);
+  const [steps, openSteps] = useState(false);
   const head = useRef<HTMLInputElement>(null);
   const cancel = useRef<HTMLButtonElement>(null);
   // Again after a recording for it.
@@ -409,9 +410,10 @@ function Edit({ kb, slot, macro, capOf }: { kb: KeyboardInfo; slot: number; macr
         </div>
       </Part>
 
-      <div className="border-t border-line pt-4">
-        {macro.steps.length === 0 && <p className="mb-3 text-[13px] text-warn">{t("mc.empty", { name: macro.name || t("mc.unnamed") })}</p>}
-        <StepsEditor kb={kb} slot={slot} macro={macro} open={steps} onOpen={setSteps} onMore={() => openRecorder({ kind: "more", slot })} />
+      <div className="flex flex-col gap-4 border-t border-line pt-4">
+        {macro.steps.length === 0 && <p className="text-[13px] text-warn">{t("mc.empty", { name: macro.name || t("mc.unnamed") })}</p>}
+        <SpeedChoice steps={macro.steps} minDelay={limits.minDelayMs} onChange={(next) => setSteps(slot, next)} />
+        <StepsEditor kb={kb} slot={slot} macro={macro} open={steps} onOpen={openSteps} onMore={() => openRecorder({ kind: "more", slot })} />
       </div>
 
       <div className="flex flex-col gap-3 border-t border-line pt-4">
