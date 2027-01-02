@@ -92,11 +92,15 @@ impl Book {
     }
 
     /// One nobody opened in time goes: whose it was. An opened one is the
-    /// user's, for as long as they leave it there. A clock that was put back
-    /// makes none live longer.
+    /// user's, for as long as they leave it there. Where the clock was put
+    /// back, the hour counts from then.
     pub fn expire(&mut self, wall: u64) -> Option<SourceName> {
-        let over = |n: &&Now| !n.opened && (wall < n.at || wall - n.at >= LIFE_MS);
-        let source = self.now.as_ref().filter(over)?.source.clone();
+        let now = self.now.as_mut().filter(|n| !n.opened)?;
+        now.at = now.at.min(wall);
+        if wall - now.at < LIFE_MS {
+            return None;
+        }
+        let source = now.source.clone();
         self.end(Standing::Expired);
         self.ended = Some(AgentProposalEnd::Expired);
         Some(source)
@@ -194,9 +198,11 @@ mod tests {
         assert_eq!((b.busy(), b.standing(&id)), (false, Some(Standing::Expired)));
         // The page can say why it is gone, until there is another one.
         assert_eq!(b.now(), AgentProposalNow { waiting: None, ended: Some(AgentProposalEnd::Expired) });
-        // A clock put back a year keeps none for a year.
+        // A clock put back a year keeps none for a year, and drops none.
         put(&mut b, T);
-        assert!(b.now().ended.is_none() && b.expire(T - 1).is_some());
+        let back = T - 365 * 24 * LIFE_MS;
+        assert!(b.now().ended.is_none() && b.expire(back).is_none());
+        assert!(b.expire(back + LIFE_MS - 1).is_none() && b.expire(back + LIFE_MS).is_some());
         // An opened one stays as long as the user leaves it.
         let id = put(&mut b, T);
         assert!(b.told(&id, AgentProposalOutcome::Opened).is_some());
