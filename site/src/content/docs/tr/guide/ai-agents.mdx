@@ -16,7 +16,7 @@ Claude Code ya da Codex gibi bir kodlama ajanı bir işi bitirince, onayınızı
 
 1. Kenar çubuğunda **Araçlar** altından **Yapay zekâ ajanları**'nı açın.
 2. **Ajanlar klavyeyi kullanabilsin**'i açın.
-3. **Bağlanacaklar** adımında Keymotion bu bilgisayardaki her kodlama uygulamasına ne ekleneceğini söyler: Claude Code ve Codex bir iş bitince, onayınızı beklerken ya da hata verince Keymotion'a haber verir ve ajana klavyeyi nasıl kullanacağını anlatan kısa bir not (yetenek) alır; Codex ayrıca ajanın klavye komutlarını korumalı alanının dışında çalıştırmasına izin verir. GitHub'dan kurulan Keymotion'da terminaller `keymotion-cli`'ı adıyla da bulur. **Ayrıntılar** dosyaları, her birine kaç kanca eklendiğini ve değişen her dosyanın kopyasının nerede saklandığını gösterir.
+3. **Bağlanacaklar** adımında Keymotion bu bilgisayardaki her kodlama uygulamasına ne ekleneceğini söyler: Claude Code ve Codex bir iş bitince, onayınızı beklerken ya da hata verince Keymotion'a haber verir ve ajana klavyeyi nasıl kullanacağını anlatan kısa bir not (yetenek) alır; Codex ayrıca ajanın Keymotion komutlarını korumalı alanının dışında çalıştırmasına izin verir. GitHub'dan kurulan Keymotion'da terminaller `keymotion-cli`'ı adıyla da bulur. **Ayrıntılar** dosyaları, her birine kaç kanca eklendiğini ve değişen her dosyanın kopyasının nerede saklandığını gösterir.
 4. **Bağla ve aç**'a tıklayın. Burada durmak için **Vazgeç**'e tıklayın: hiçbir şey yazılmaz, erişim kapalı kalır.
 5. **Tamamlandı** neyin bağlandığını söyler. **Tamam**'a tıklayın.
 
@@ -63,6 +63,17 @@ Siz kapattıysanız kapalı kalır: Keymotion'dan çıktıktan (saatin yanındak
 ## Ajanlar başka neler yapabilsin
 
 Bunlar önce kapalıdır: **Ekrana yazı ve görsel gönderme** (her gönderim klavyenin belleğine yazar; bütün ajanlar birlikte saatte en çok dört, bu sayıyı yanındaki listeden 1 ile 20 arasında değiştirebilirsiniz), **Odak zamanlayıcısını kullanma** ve **Profil ışığını kaydetme** (tuş atamalarına ve makrolara hiçbir zaman dokunmaz). **Oyundayken ajan ışıklarını gizle** açıktır: oyun oturumu sürerken ışıklar bekler. Ajanlar ekrana gönderebiliyorken [canlı ekran](/keymotion/tr/guide/screen/) kapalıysa sayfa bunu söyler ve **Canlı ekranı aç** düğmesini sunar.
+
+### Hatırlatıcılar ve toplantı saatleri
+
+Önce kapalı gelen iki izin daha var:
+
+- **Hatırlatıcı kurma:** "20 dakika sonra dağıtıma bakmamı hatırlat". Ajan, en çok yedi gün sonrasına bir kez gelecek bir hatırlatıcı kurar; Keymotion çalıştığı sürece, ajan işini çoktan bitirmiş olsa da gelir. Bir yapay zekâ ajanının kurduğunu söyleyen bir Windows bildirimiyle ve tuşlarda bir dalgayla gelir (ışıkların sayılı olduğu AK820 MAX ve AK108 V2'de dalga yoktur). Bütün ajanların birlikte en çok beş hatırlatıcısı bekler, günde en çok on tane kurulur. [Hatırlatıcılar](/keymotion/tr/guide/reminders/) sayfası hangisini hangi ajanın kurduğunu gösterir; değiştirebilirsiniz, o zaman sizin olur, ya da silebilirsiniz. Ajanlar yalnızca ajanların kurduklarını görür ve siler, sizin hatırlatıcılarınızı hiç görmez. Zamanı geldiğinde bilgisayar uykudaysa ya da Keymotion kapalıysa geç gelmez; o sayfada **Geçti** olarak kalır. Dalgası, ajanların öteki ışıkları gibi oyundayken ve gece gizlenir; bildirim yine gelir. Anahtarı kapattığınızda önceden kurulmuş olanlar kalır ve gelir; onları Hatırlatıcılar sayfasından silebilirsiniz.
+- **Toplantı saatlerini görme:** Ajan, önümüzdeki 24 saatteki toplantıların ne zaman başlayıp bittiğini görür; uzun bir işi toplantıdan sonraya bırakır ya da toplantıdan önce size hatırlatır. Toplantının adını, yerini ve katılanları hiç görmez; çünkü bunları başkaları yazar ve davetteki bir cümle ajanı yanıltabilir. Gördükleri, ajanın kullandığı yapay zekâ hizmetine gider.
+
+Kapalı bir izne takılan ajan bunu size söyler. Bu izinler, ajanların Keymotion üzerinden yaptıkları içindir; bilgisayarınızda zaten sizin yetkinizle çalışan bir programı durdurmaz.
+
+Claude Code'u ya da Codex'i önceki bir sürümle bağladıysanız yapmanız gereken bir şey yok: Keymotion açılınca notunu ve Codex'in kuralını kendisi yeniler. O sırada Codex açıksa bir kez kapatıp açın.
 
 <Screenshot name="agent-card-text" alt="Klavyenin ekranında bir ajan kartı, üç kat büyük: Tests başlığı ve All 214 passed, Ready to merge yazısı" />
 

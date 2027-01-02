@@ -1015,6 +1015,68 @@ export const SCENARIOS = [
     },
   },
   {
+    // What agents may do with reminders and meetings, asked as an agent asks:
+    // nothing until the user turned it on, and never anything of the user's.
+    name: "agent-reminders",
+    sim: "aa769",
+    short: true,
+    async run(h) {
+      await h.until(`${KEYBOARDS}.find((k) => k.modelId === "ajazz-ak980-pro") ?? null`, "the simulated AK980 PRO", 40000);
+      const list = `(await window.__TAURI_INTERNALS__.invoke("reminders_state")).reminders.map((r) => r.reminder)`;
+      const own = { id: "", title: "See the doctor", note: "", icon: "bell", color: [255, 176, 32], enabled: true, card: false, sound: false };
+      await h.invoke("reminders_save", { reminder: { ...own, when: { kind: "once", at: Date.now() + 3600000 } } });
+      const off = await h.cli("status");
+      h.check(off.ok && !off.data.agents.enabled && Object.keys(off.data).length === 2, "access off: status says that and no more");
+      for (const args of [["remind", "list"], ["calendar"], ["profile", "list"], ["focus", "status"], ["keys"], ["log"]]) {
+        const r = await h.cli(...args);
+        h.check(r.code === 77 && r.error.code === "agent_access_off", `access off: ${args.join(" ")} tells nothing`);
+      }
+      const { settings } = await h.invoke("agents_state");
+      await h.invoke("agents_save", { settings: { ...settings, enabled: true } });
+      for (const args of [["remind", "add", "x", "--in", "1h"], ["calendar"]]) {
+        const r = await h.cli(...args);
+        h.check(r.code === 77 && r.error.code === "permission_off", `its switch is off: ${args[0]}`);
+      }
+      // The user turns both on.
+      const tap = tapper(h);
+      await tap('[data-nav="agents"]');
+      for (const row of ["may-remind", "may-see-meetings"]) {
+        await h.until(`document.querySelector('[data-row="${row}"] [role="switch"]')?.getAttribute("aria-checked") === "false"`, `${row}, off at first`);
+        await tap(`[data-row="${row}"] [role="switch"]`);
+        await h.until(`document.querySelector('[data-row="${row}"] [role="switch"]').getAttribute("aria-checked") === "true"`, `${row} on`);
+      }
+      const meetings = await h.cli("calendar");
+      h.check(meetings.ok && meetings.data.calendars === 0 && meetings.warnings.length === 1, "without a calendar it says that it knows nothing");
+
+      const set = await h.cli("--source", "codex:91be", "remind", "add", "Dağıtıma bak", "--in", "2h");
+      h.check(set.ok && set.data.title === "Dağıtıma bak", "Codex sets a reminder");
+      const seen = await h.cli("remind", "list");
+      h.check(seen.data.reminders.length === 1 && !JSON.stringify(seen).includes("doctor"), "agents see the one, and not the user's own");
+      const theirs = await h.page(`return ${list}.find((r) => !r.by).id;`);
+      h.check((await h.cli("remind", "cancel", theirs)).code === 65, "the user's own is not there to be cancelled");
+      await tap('[data-nav="reminders"]');
+      await h.until(`document.querySelectorAll("[data-reminder]").length === 2`, "both on the page");
+      h.check((await h.page(`return document.querySelector('[data-reminder="${set.data.id}"]').innerText;`)).includes("Codex"), "the page says who set it");
+      h.check((await h.cli("remind", "cancel", set.data.id)).ok, "cancelled");
+      await h.until(`document.querySelectorAll("[data-reminder]").length === 1`, "and gone from the page");
+
+      // One that comes: gone afterwards, while the user's own stays.
+      const soon = new Date(Date.now() + 65000);
+      const at = `${String(soon.getHours()).padStart(2, "0")}:${String(soon.getMinutes()).padStart(2, "0")}`;
+      // Just before midnight that is a time of tomorrow, which --at alone isn't.
+      const when = soon.getDate() === new Date().getDate() ? ["--at", at] : ["--in", "1m"];
+      const next = await h.cli("remind", "add", "Look at the tests", ...when);
+      h.check(next.ok && next.data.in_ms <= 125000, `the next one in ${Math.round(next.data.in_ms / 1000)} s`);
+      const end = Date.now() + next.data.in_ms + 10000;
+      while (!h.log().includes("reminder went off") && Date.now() < end) await h.sleep(500);
+      h.check(h.log().includes("reminder went off"), "it goes off");
+      await h.until(`${list}.length === 1`, "it is gone from the list");
+      h.check(!/Dağıtıma|Look at the tests|doctor/.test(h.log()), "none of their titles is in the log");
+      const log = await h.cli("log");
+      h.check(!/tests|Dağıtıma/.test(JSON.stringify(log)), "nor in what agents can read back");
+    },
+  },
+  {
     // A screen that stands the other way round and takes the high byte of a
     // pixel first, as its keyboard says: pictures are made for it upright,
     // and wait for the guide, since nobody has seen one work like that. The

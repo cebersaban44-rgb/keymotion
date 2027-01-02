@@ -4422,7 +4422,8 @@ impl Actor {
         let (used, limit, agents) = self.alerts.of_today(&usb.record_id, &alert_lights::today(), cost);
         let long = self.stream_stays.is_some() || self.showing().iter().any(|l| !l.brief());
         let shows = state == AlertLightsState::On || (long && state != AlertLightsState::Locked);
-        Some(AlertLightsInfo { state, used, limit, agents, shows })
+        let agents_left = self.alerts.agents_left(&usb.record_id, &alert_lights::today(), cost);
+        Some(AlertLightsInfo { state, used, limit, agents, agents_left, over: long, shows })
     }
 
     fn has_layer(&self) -> bool {

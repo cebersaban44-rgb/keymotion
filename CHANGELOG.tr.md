@@ -76,6 +76,15 @@ ilgilendiren bir değişiklik bunu belirtir.
   kadar kapalıdır.
 - Rusça ve Çincede, **Ayarlar**'daki bir satırdan çevirideki bir hatayı bize
   yazabilirsiniz.
+- **Yapay zekâ ajanları size hatırlatma yapabilir ve toplantılarınızın saatini
+  görebilir.** İkisinin de **Yapay zekâ ajanları** sayfasında kendi izni vardır,
+  ikisi de önce kapalıdır. Ajanın kurduğu hatırlatıcı bir kez, bunu bir ajanın
+  kurduğunu söyleyen bir Windows bildirimiyle gelir; toplantılardan yalnızca
+  önümüzdeki 24 saatin saatlerini görür, adlarını ve yerlerini görmez. Claude
+  Code, Codex ve betiklerle çalışır (`keymotion-cli remind`, `keymotion-cli
+  calendar`).
+- Işıkların sayılı olduğu AK820 MAX ve AK108 V2'de ajanlara bugün kaç ışık
+  kaldığı söylenir.
 
 ### Değişti
 
@@ -144,6 +153,10 @@ ilgilendiren bir değişiklik bunu belirtir.
 - Tuşları manyetik olan bir klavyenin yeni alınan yedeğinde bu tuşların ayarları
   da tutuluyor; elinizdeki yedek olduğu gibi kalıyor. Keymotion bu ayarları
   değiştirmiyor ve şimdilik geri yüklemiyor.
+- **Ajanlar klavyeyi kullanabilsin** kapalıyken ajanlar yalnızca kapalı
+  olduğunu öğrenir: artık klavyenizi, profillerinizin adlarını, odak
+  zamanlayıcısının çalışıp çalışmadığını ve öteki ajanların yaptıklarını göremez. Keymotion
+  güncellenirken Codex açıksa Codex'i bir kez kapatıp açın.
 
 ### Düzeltildi
 

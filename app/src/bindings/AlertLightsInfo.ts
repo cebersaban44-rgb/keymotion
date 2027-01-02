@@ -15,6 +15,14 @@ limit: number | null,
  */
 agents: number | null, 
 /**
+ * How many of agents may still come today.
+ */
+agentsLeft: number | null, 
+/**
+ * A light that stays is on: they show over it, and aren't counted.
+ */
+over: boolean, 
+/**
  * One that comes now lights the keys.
  */
 shows: boolean, };

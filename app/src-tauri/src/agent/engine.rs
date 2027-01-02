@@ -59,6 +59,9 @@ use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 
 pub const MAX_PER_SOURCE: usize = 8;
+/// Said with every refusal while access is off. An agent in a sandbox would
+/// else ask to run the same outside of it.
+const ACCESS_OFF_HINT: &str = "The user can turn it on in Keymotion › Tools › AI agents. Tell them, and go on without it: do not retry, and do not look for another way round it.";
 /// Sources with lights at once.
 pub const MAX_SOURCES: usize = 64;
 pub const RATE_PER_SECOND: usize = 20;
@@ -433,9 +436,14 @@ impl Engine {
     ) -> (Result<Value, AgentError>, Effects) {
         let name = command.name();
         match command {
-            Command::Log(args) => (args.validate().map(|limit| self.log_view(limit)), Effects::default()),
+            // What others asked for, and how the user has it, is theirs to show.
+            Command::Log(args) => {
+                let log = self.allowed().and_then(|()| args.validate()).map(|limit| self.log_view(limit));
+                (log, Effects::default())
+            }
             Command::SettingsGet(args) => {
-                (args.validate().and_then(|key| self.settings_get(key.as_deref())), Effects::default())
+                let key = self.allowed().and_then(|()| args.validate());
+                (key.and_then(|key| self.settings_get(key.as_deref())), Effects::default())
             }
             Command::Hello(_) | Command::Status(_) | Command::Keys(_) => (
                 Err(AgentError::new(ErrorCode::Internal, format!("{name} is answered elsewhere."))),
@@ -489,7 +497,7 @@ impl Engine {
     ) -> Result<Value, AgentError> {
         if !self.settings.enabled {
             return Err(AgentError::new(ErrorCode::AgentAccessOff, "Agent access is off in Keymotion.")
-                .with_hint("The user can turn it on in Keymotion › Tools › AI agents."));
+                .with_hint(ACCESS_OFF_HINT));
         }
         match command {
             Command::Signal(args) => self.signal(source, &args, lights, now, id),
@@ -1263,7 +1271,7 @@ impl Engine {
             Ok(())
         } else {
             Err(AgentError::new(ErrorCode::AgentAccessOff, "Agent access is off in Keymotion.")
-                .with_hint("The user can turn it on in Keymotion › Tools › AI agents."))
+                .with_hint(ACCESS_OFF_HINT))
         }
     }
 
@@ -2055,9 +2063,11 @@ mod tests {
         assert!(!e.busy());
         assert_eq!(e.log_entries().len(), 5, "a second apart, each refusal is logged");
         assert!(e.log_entries().iter().all(|l| l.error.as_deref() == Some("agent_access_off")));
-        // Reading still works.
-        assert!(run(&mut e, "cli", Command::Log(LogArgs::default()), 0).is_ok());
-        assert!(run(&mut e, "cli", Command::SettingsGet(Default::default()), 0).is_ok());
+        // Nor does it tell what it knows; that isn't an entry of its own.
+        for read in [Command::Log(LogArgs::default()), Command::SettingsGet(Default::default())] {
+            assert_eq!(run(&mut e, "cli", read, 9000).unwrap_err().code, ErrorCode::AgentAccessOff);
+        }
+        assert_eq!(e.log_entries().len(), 5);
     }
 
     #[test]

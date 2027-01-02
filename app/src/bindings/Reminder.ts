@@ -22,4 +22,9 @@ card: boolean,
 /**
  * The Windows notification sound.
  */
-sound: boolean, };
+sound: boolean, 
+/**
+ * The AI agent that set it (`claude-code`): it comes once, as a
+ * notification, and is gone then. Changed by the user it is theirs.
+ */
+by?: string, };

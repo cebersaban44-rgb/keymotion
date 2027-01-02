@@ -583,14 +583,25 @@ pub const MAX_CARD_TITLE_CHARS: usize = 24;
 /// themselves: zero-width characters, direction overrides, the byte-order
 /// mark. Refused so a card shows what it says.
 fn is_invisible(c: char) -> bool {
-    matches!(c, '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2060}'..='\u{2069}' | '\u{FEFF}')
+    matches!(c,
+        '\u{00AD}' | '\u{034F}' | '\u{061C}' | '\u{115F}' | '\u{1160}' | '\u{17B4}' | '\u{17B5}'
+        | '\u{180B}'..='\u{180F}' | '\u{200B}'..='\u{200F}' | '\u{2028}'..='\u{202E}'
+        | '\u{2060}'..='\u{206F}' | '\u{3164}' | '\u{FEFF}' | '\u{FFA0}' | '\u{FFF0}'..='\u{FFFB}'
+        | '\u{E0000}'..='\u{E0FFF}')
+}
+
+/// Nothing of it is seen where it stands alone: spaces, the empty braille
+/// cell, and marks that only change the character before them.
+fn is_blank(c: char) -> bool {
+    c.is_whitespace()
+        || matches!(c, '\u{2800}' | '\u{0300}'..='\u{036F}' | '\u{20D0}'..='\u{20FF}' | '\u{FE00}'..='\u{FE0F}')
 }
 
 /// Text for the keyboard's screen: not empty, at most `max_chars`
 /// characters on at most `max_lines` lines (`\n` between lines), and only
 /// visible characters.
 pub fn check_text(text: &str, max_chars: usize, max_lines: usize) -> Result<(), AgentError> {
-    if text.trim().is_empty() {
+    if text.chars().all(is_blank) {
         return Err(AgentError::new(ErrorCode::BadText, "The text is empty."));
     }
     if let Some(c) = text.chars().find(|&c| (c.is_control() && c != '\n') || is_invisible(c)) {

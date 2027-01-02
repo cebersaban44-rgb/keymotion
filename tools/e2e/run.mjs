@@ -6,6 +6,7 @@
 // feature, and the app refuses to start otherwise.
 //
 //   pnpm --dir app tauri build --debug --no-bundle --features sim
+//   cargo build -p keymotion-cli        # for the scenarios of the AI agents
 //   node tools/e2e/run.mjs [--exe target/debug/keymotion.exe] [--only a,b]
 //                          [--set short|full] [--fresh] [--logs dir]
 //
@@ -21,11 +22,11 @@
 // it again with Delete my data in the same run; the inbox scenario does the
 // same with a survey answer.
 
-import { spawn, execFileSync } from "node:child_process";
+import { spawn, spawnSync, execFileSync } from "node:child_process";
 import { createRequire } from "node:module";
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { SCENARIOS, STAGING } from "./scenarios.mjs";
 
@@ -131,6 +132,17 @@ function helpers(page) {
   return { invoke, until, text, click, sleep };
 }
 
+/** `keymotion-cli` as an agent runs it, on the simulated app and no other
+ *  (`env` names its pipe): its exit code and its JSON. */
+function cliOf(env) {
+  const cli = join(dirname(exe), "keymotion-cli.exe");
+  return (...args) => {
+    const r = spawnSync(cli, [...args, "--json", "--no-start"], { env, encoding: "utf8", timeout: 30000, windowsHide: true });
+    if (r.error) throw new Error(`${cli}: ${r.error.message}`);
+    return { code: r.status, ...JSON.parse(r.stdout) };
+  };
+}
+
 function kill(child) {
   if (!child || child.exitCode !== null) return;
   try {
@@ -215,6 +227,7 @@ for (const [index, s] of chosen.entries()) {
     ...process.env,
     KEYMOTION_SIM: s.sim,
     KEYMOTION_CLI_TEST_HOME: home,
+    KEYMOTION_CLI_TEST_PIPE: `\\\\.\\pipe\\keymotion-cli-test-e2e-${process.pid}-${s.name}`,
     // The simulator passes it to WebView2 itself (sim.rs): WebView2 ignored
     // WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS on the CI runner.
     KEYMOTION_SIM_CDP_PORT: String(PORT),
@@ -245,7 +258,7 @@ for (const [index, s] of chosen.entries()) {
       steps.push(`${ok ? "ok  " : "FAIL"} ${what}`);
       if (!ok) throw new Error(what);
     };
-    await s.run({ ...h, page: cdp.page, check, log: () => Buffer.concat(out).toString("utf8") });
+    await s.run({ ...h, page: cdp.page, check, cli: cliOf(env), log: () => Buffer.concat(out).toString("utf8") });
   } catch (e) {
     failed = String(e.message ?? e);
     if (!cdp) writeFileSync(join(logs, `${s.name}.diag.txt`), diagnose());
