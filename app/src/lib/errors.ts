@@ -12,6 +12,7 @@
 // own raises the corner card ("Something unexpected went wrong",
 // lib/report.ts), once a session.
 
+import { PartlySaved } from "./jointSave";
 import { errorRule, EXPECTED, reportText } from "./errorRules";
 import type { MessageKey, MessageVars } from "./i18n";
 import { logUiError } from "./ipc";
@@ -49,6 +50,12 @@ const textOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
  *  counted. The caller that shows it offers the report itself, so the
  *  corner card never repeats it. */
 export function explainError(e: unknown, t: Translate): ExplainedError {
+  if (e instanceof PartlySaved) {
+    // What went comes first, then why the rest didn't.
+    const why = explainError(e.cause, t);
+    const went = e.done === "keys" ? (e.waits ? "save.part.keys.new" : "save.part.keys") : e.here ? "save.part.macros.here" : "save.part.macros";
+    return { ...why, message: `${t(went)} ${why.message}` };
+  }
   const raw = textOf(e);
   const { key, vars } = errorRule(raw);
   const expected = EXPECTED.has(key);

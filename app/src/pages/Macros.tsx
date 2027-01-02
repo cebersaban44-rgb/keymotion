@@ -1,104 +1,69 @@
-import { ArrowDown, ArrowUp, Circle, Info, Keyboard, Lock, MousePointerClick, Plus, Square, Trash2, Usb, X } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+// Macros: the macros of this keyboard, and for each the keys that run it. A
+// new one goes in three steps that stay in view: record it, choose its key,
+// save. Key mapping has the same recorder and the same save for somebody who
+// starts from a key. Steps, waits and mouse clicks are changed only here.
+
+import { ArrowLeft, Check, Info, Keyboard, Lock, Pencil, Plus, TextCursorInput, Trash2, Usb } from "lucide-react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { KeyboardInfo } from "../bindings/KeyboardInfo";
-import type { KeymapCatalog } from "../bindings/KeymapCatalog";
-import type { KeymapLayer } from "../bindings/KeymapLayer";
 import type { MacroInfo } from "../bindings/MacroInfo";
-import type { MacroStepInfo } from "../bindings/MacroStepInfo";
 import { ConnectionNote } from "../components/ConnectionNote";
-import { ActionBar } from "../components/ActionBar";
-import { InfoBar, Segmented } from "../components/controls";
+import { InfoBar } from "../components/controls";
 import { KeyboardNotices } from "../components/KeyboardNotices";
+import { KeysBar } from "../components/KeysBar";
 import { MacrosNote } from "../components/LackNote";
-import { aaStatusOf, useWriteBlock } from "../lib/aa";
-import { hidFromCode } from "../lib/hidCodes";
-import { getKeymapCatalog } from "../lib/ipc";
-import { decimal, percent, useAgo, useT, type MessageKey } from "../lib/i18n";
-import { useKeymap, type Layers } from "../lib/keymap";
-import { budgetOf, budgetUsed, dirtySlots, duration, longestPause, slotsOf, STEPS_EACH, useMacros, type Slots } from "../lib/macros";
-import { useLayoutLabel } from "../lib/layout";
+import { KeyStep } from "../components/macros/KeyStep";
+import { playing, PlayMode } from "../components/macros/PlayMode";
+import { lengthText, Recorder } from "../components/macros/Recorder";
+import { StepsEditor } from "../components/macros/StepsEditor";
+import { aaStatusOf } from "../lib/aa";
+import { listOf, percent, useAgo, useT, type MessageKey } from "../lib/i18n";
+import { useKeymap } from "../lib/keymap";
+import { NO_KEYS, useCatalog, useKeyName } from "../lib/keyNames";
+import { keysOf, macrosShut, playOn, type KeyAt } from "../lib/keysAndMacros";
+import { useLeave } from "../lib/leave";
+import { useMacroFlow } from "../lib/macroFlow";
+import { budgetOf, budgetUsed, dirtySlots, oneWay, roomForOne, useMacros } from "../lib/macros";
+import { useRecorder } from "../lib/recorder";
 import { useApp } from "../lib/store";
-
-type Timing = "real" | "fixed";
-
-const MOUSE: { mask: number; key: MessageKey }[] = [
-  { mask: 1, key: "mc.mouse.left" },
-  { mask: 2, key: "mc.mouse.right" },
-  { mask: 4, key: "mc.mouse.middle" },
-];
-
-/** The Windows keys (`KeyboardEvent.code`), left out of a recording. */
-const WIN_KEYS: ReadonlySet<string> = new Set(["MetaLeft", "MetaRight", "OSLeft", "OSRight"]);
-
-let catalogCache: Promise<KeymapCatalog> | null = null;
-function useCatalog(): KeymapCatalog | null {
-  const [catalog, setCatalog] = useState<KeymapCatalog | null>(null);
-  useEffect(() => {
-    catalogCache ??= getKeymapCatalog();
-    let live = true;
-    catalogCache.then((c) => live && setCatalog(c)).catch(console.error);
-    return () => {
-      live = false;
-    };
-  }, []);
-  return catalog;
-}
-
-/** Keys (by label) that play macro `slot`, per layer. */
-function useBoundKeys(kb: KeyboardInfo, slot: number | null): { layer: KeymapLayer; led: number; label: string }[] {
-  const draft = useKeymap((s) => s.draft);
-  return useMemo(() => {
-    if (slot === null) return [];
-    const keys = kb.geometry?.keys ?? [];
-    const out: { layer: KeymapLayer; led: number; label: string }[] = [];
-    for (const layer of ["base", "fn"] as const) {
-      for (const [led, a] of Object.entries(draft[layer])) {
-        if (a.kind === "macro" && a.slot === slot) {
-          const k = keys.find((x) => x.led === Number(led));
-          out.push({ layer, led: Number(led), label: k?.label || k?.id || led });
-        }
-      }
-    }
-    return out;
-  }, [draft, kb.geometry, slot]);
-}
-
-/** Whether a key of `saved` plays macro `slot`. */
-const playsMacro = (saved: Layers, slot: number) =>
-  Object.values(saved).some((keys) => Object.values(keys).some((a) => a.kind === "macro" && a.slot === slot));
 
 export function Macros({ kb }: { kb: KeyboardInfo }) {
   const t = useT();
   const usb = kb.connection === "usb" && kb.hasCommandChannel && kb.features.includes("macros");
-  const catalog = useCatalog();
-  const { draft, limits, selected, select, create, recordId, saved, save, discard, fixed } = useMacros();
+  const macros = useMacros();
+  const { draft, limits, recordId, saved, fixed } = macros;
   const loaded = saved !== null && recordId === kb.recordId;
   // The keyboard family counts macro memory its own way; macros made in
   // another program take their part.
   const rule = kb.limits.macroBudget;
-  const used = budgetUsed(draft, rule, fixed);
   const budget = budgetOf(rule, limits.budget, kb.device?.macroBytes);
-  const full = draft.filter(Boolean).length + fixed.length >= slotsOf(rule, limits.maxSlots);
-  const changed = dirtySlots({ saved, draft });
-  const unsure = useMacros((s) => s.unsure);
   const closed = aaStatusOf(kb)?.macrosClosed ?? false;
-  const readOnly = useWriteBlock(kb, "macros") ?? (closed ? t("mc.closed.title") : null);
-  // "each": a macro goes out with the keys that play it, so what no key has
-  // yet, or a new name, stays on this computer.
-  const keys = useKeymap((s) => (s.recordId === kb.recordId ? s.saved : null));
-  const steps = (slots: Slots | null, slot: number) => JSON.stringify(slots?.[slot]?.steps);
-  const goes = changed.length ? changed.filter((slot) => steps(saved, slot) !== steps(draft, slot)) : draft.map((_, slot) => slot);
-  const local = rule === "each" && !unsure && !!keys && !goes.some((slot) => playsMacro(keys, slot));
+  const shut = macrosShut(kb, t);
+  const { view: wanted, open } = useMacroFlow();
+  const recording = useRecorder((s) => s.take !== null);
+  const openRecorder = useRecorder((s) => s.open);
+  // The macro that is open can go: deleted, or the list was read again. So
+  // can a recording: the window was about to close.
+  const gone = "slot" in wanted ? !draft[wanted.slot] : wanted.at === "record" && !recording;
+  const view = gone ? ({ at: "list" } as const) : wanted;
+  const catalog = useCatalog();
+  const nameOf = useKeyName(catalog, kb.geometry?.keys ?? NO_KEYS);
+  const capOf = ({ layer, led }: KeyAt) => `${layer === "fn" ? "Fn + " : ""}${nameOf(led)}`;
+  // Back from one macro: the list's title is read out. Not when the page opens.
+  const [opened, setOpened] = useState(false);
+  if (view.at !== "list" && !opened) setOpened(true);
+  // Left for another page: the list is what opens next time.
+  useLeave(() => open({ at: "list" }));
 
   return (
-    <div className="@container flex flex-col gap-6">
-      <header className="flex items-end justify-between gap-6">
-        <div>
+    <div className="@container flex flex-col gap-5">
+      <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
+        <div className="min-w-0">
           <h1 className="page-title">{t("nav.macros")}</h1>
-          <p className="page-desc">{t(kb.limits.keyActions.mouseInMacros ? "mc.eyebrow" : "mc.eyebrow.keys")}</p>
+          <p className="page-desc">{t("mc.eyebrow")}</p>
         </div>
         {/* "each": every macro has its own room. */}
-        {rule !== "each" && <Memory used={used} budget={budget} />}
+        {rule !== "each" && <Memory used={budgetUsed(draft, rule, fixed)} budget={budget} />}
       </header>
 
       {!usb && (
@@ -107,47 +72,88 @@ export function Macros({ kb }: { kb: KeyboardInfo }) {
       <KeyboardNotices kb={kb} />
       {closed && <MacrosNote />}
 
-      <div className="grid grid-cols-[240px_minmax(0,1fr)] items-start gap-5 @3xl:grid-cols-[280px_minmax(0,1fr)]">
-        <div className="sticky top-4 flex flex-col gap-5">
-          <section className="card flex flex-col gap-2 p-3">
-            <div className="flex items-center justify-between px-2 pt-2 pb-1">
-              <div className="eyebrow">{t("mc.list")}</div>
-              <button
-                type="button"
-                disabled={!loaded || full}
-                onClick={() => create(`${t("mc.newName")} ${draft.filter(Boolean).length + 1}`)}
-                className="btn-primary"
-              >
-                <Plus size={13} />
-                {t("mc.new")}
-              </button>
-            </div>
-            <MacroList onSelect={select} selected={selected} />
-            <RecordNote />
-          </section>
-        </div>
-        {selected !== null && draft[selected] ? (
-          <Editor key={selected} kb={kb} slot={selected} macro={draft[selected]!} catalog={catalog} />
-        ) : (
-          <section className="card flex flex-col items-center gap-3 p-10 text-center">
-            <Keyboard size={28} className="text-ink-3" />
-            <p className="max-w-[46ch] text-[13px] text-ink-2">{t("mc.emptyEditor")}</p>
-          </section>
-        )}
-      </div>
+      {view.at === "list" ? (
+        <List
+          kb={kb}
+          capOf={capOf}
+          shut={shut}
+          room={loaded && roomForOne(macros, rule, budget)}
+          focus={opened}
+          onNew={() => {
+            openRecorder({ kind: "new" });
+            open({ at: "record" });
+          }}
+        />
+      ) : (
+        <section className="card flex flex-col gap-5 p-5" data-macro-view={view.at}>
+          {view.at === "record" && (
+            <>
+              <StepLine at={0} />
+              <Recorder
+                kb={kb}
+                title={t("rec.new")}
+                use={t("rec.toKey")}
+                onUsed={(slot) => open({ at: "key", slot, more: false })}
+                onCancel={() => open({ at: "list" })}
+              />
+            </>
+          )}
+          {view.at === "key" && (
+            <>
+              {!view.more && <KeyStepLine kb={kb} slot={view.slot} />}
+              <KeyStep
+                key={view.slot}
+                kb={kb}
+                slot={view.slot}
+                leave={(picked) => t(view.more ? "mc.key.toMacro" : picked ? "mc.key.toList" : "mc.key.none")}
+                onLeave={() => open(view.more ? { at: "edit", slot: view.slot } : { at: "list" })}
+              />
+            </>
+          )}
+          {view.at === "edit" && <Edit key={view.slot} kb={kb} slot={view.slot} macro={draft[view.slot]!} capOf={capOf} />}
+        </section>
+      )}
 
-      <ActionBar
-        changes={changed.length > 0 ? t("bar.macrosChanged", { count: changed.length }) : null}
-        unsure={unsure}
-        blocked={readOnly ?? (used <= budget ? null : rule === "each" ? t("err.st.macroSteps", { n: STEPS_EACH }) : t("mc.overBudget"))}
-        canSave={usb && loaded}
-        onSave={save}
-        onRevert={discard}
-        step="macros"
-        local={local}
+      <KeysBar
+        kb={kb}
+        page="macros"
+        nameOf={capOf}
+        onSaved={() => {
+          // The new macro is done; one that was being changed stays open.
+          if (view.at === "key") open(view.more ? { at: "edit", slot: view.slot } : { at: "list" });
+        }}
       />
     </div>
   );
+}
+
+const STEPS: readonly MessageKey[] = ["mc.step.record", "mc.step.key", "mc.step.save"];
+
+/** "1 Record it · 2 Choose its key · 3 Save": where a new macro is. */
+function StepLine({ at }: { at: number }) {
+  const t = useT();
+  return (
+    <ol className="flex flex-wrap items-center gap-x-4 gap-y-2 text-[13px]" data-macro-step={at + 1}>
+      {STEPS.map((k, i) => (
+        <li key={k} aria-current={i === at ? "step" : undefined} className={`flex items-center gap-1.5 ${i === at ? "font-semibold text-ink" : "text-ink-2"}`}>
+          <span
+            className={`num flex h-5 w-5 items-center justify-center rounded-full text-[12px] ${
+              i < at ? "bg-ok text-bg" : i === at ? "bg-signal text-signal-ink" : "bg-surface-2"
+            }`}
+          >
+            {i < at ? <Check size={11} aria-hidden /> : i + 1}
+          </span>
+          {t(k)}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+/** Once a key runs it, what is left is to save. */
+function KeyStepLine({ kb, slot }: { kb: KeyboardInfo; slot: number }) {
+  const on = useKeymap((s) => keysOf(kb, s.draft, slot).length > 0);
+  return <StepLine at={on ? 2 : 1} />;
 }
 
 function Memory({ used, budget }: { used: number; budget: number }) {
@@ -158,442 +164,305 @@ function Memory({ used, budget }: { used: number; budget: number }) {
     <div className="flex w-[220px] flex-col gap-1.5">
       <div className="flex items-baseline justify-between text-[12px]">
         <span className="text-ink-2">{t("mc.memory")}</span>
-        <span className={`num ${over ? "text-danger" : "text-ink-3"}`}>
-          {percent(pct)}
-        </span>
+        <span className={`num ${over ? "text-danger" : "text-ink-3"}`}>{percent(pct)}</span>
       </div>
       <div className="h-1.5 overflow-hidden rounded-full bg-surface-2">
-        <div
-          className={`h-full rounded-full ${over ? "bg-danger" : "bg-signal"}`}
-          style={{ width: `${Math.max(pct, used > 0 ? 2 : 0)}%` }}
-        />
+        <div className={`h-full rounded-full ${over ? "bg-danger" : "bg-signal"}`} style={{ width: `${Math.max(pct, used > 0 ? 2 : 0)}%` }} />
       </div>
     </div>
   );
 }
 
-function MacroList({ selected, onSelect }: { selected: number | null; onSelect: (slot: number) => void }) {
+function List({
+  kb,
+  capOf,
+  shut,
+  room,
+  focus,
+  onNew,
+}: {
+  kb: KeyboardInfo;
+  capOf: (at: KeyAt) => string;
+  shut: string | null;
+  room: boolean;
+  /** The title takes the focus: a part of the page was open before. */
+  focus: boolean;
+  onNew: () => void;
+}) {
   const t = useT();
-  const draft = useMacros((s) => s.draft);
-  const fixed = useMacros((s) => s.fixed);
-  const minDelay = useMacros((s) => s.limits.minDelayMs);
-  const dirtyKey = useMacros((s) => dirtySlots(s).join(","));
-  const dirty = new Set(dirtyKey ? dirtyKey.split(",").map(Number) : []);
-  const items = draft.map((m, slot) => ({ m, slot })).filter((x): x is { m: MacroInfo; slot: number } => !!x.m);
-  if (items.length === 0 && fixed.length === 0) return <p className="px-2 pb-2 text-[13px] text-ink-3">{t("mc.none")}</p>;
-  // In slot order, the macros made in another program among them.
+  const locale = useApp((s) => s.locale);
+  const setPage = useApp((s) => s.setPage);
+  const open = useMacroFlow((s) => s.open);
+  const macros = useMacros();
+  const keys = useKeymap();
+  const dirty = dirtySlots(macros);
+  const min = macros.limits.minDelayMs;
+  const head = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (focus) head.current?.focus({ preventScroll: true });
+    // Only as it opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  // In the order of their places, those of another program among them.
   const rows = [
-    ...items.map((x) => ({ slot: x.slot, m: x.m as MacroInfo | null, steps: x.m.steps.length })),
-    ...fixed.map((f) => ({ slot: f.slot, m: null, steps: f.steps })),
+    ...macros.draft.flatMap((m, slot) => (m ? [{ slot, m: m as MacroInfo | null, steps: m.steps.length }] : [])),
+    ...macros.fixed.map((f) => ({ slot: f.slot, m: null, steps: f.steps })),
   ].sort((a, b) => a.slot - b.slot);
   return (
-    <ul className="flex flex-col gap-1">
-      {rows.map(({ m, slot, steps }) =>
-        m === null ? (
-          <li key={slot} className="flex items-center gap-3 rounded-lg px-2.5 py-2" title={t("mc.fixed.note")} data-macro-fixed={slot}>
-            <span className="num flex h-8 w-9 shrink-0 items-center justify-center rounded-lg bg-surface-2 text-[12px] font-semibold text-ink-3">
-              M{slot + 1}
-            </span>
-            <span className="flex min-w-0 flex-1 flex-col">
-              <span className="truncate text-[13px] font-medium text-ink-2">{t("mc.fixed.name")}</span>
-              <span className="num text-[11px] text-ink-3">{t("mc.steps", { count: steps })}</span>
-            </span>
-            <Lock size={13} className="shrink-0 text-ink-3" aria-label={t("mc.fixed.note")} />
-          </li>
-        ) : (
-        <li key={slot}>
-          <button
-            type="button"
-            aria-current={selected === slot}
-            onClick={() => onSelect(slot)}
-            className={`flex w-full items-center gap-3 rounded-lg border px-2.5 py-2 text-left transition-colors ${
-              selected === slot ? "border-signal bg-signal/10" : "border-transparent hover:bg-surface-2"
-            }`}
-          >
-            <span className="num flex h-8 w-9 shrink-0 items-center justify-center rounded-lg bg-surface-2 text-[12px] font-semibold">
-              M{slot + 1}
-            </span>
-            <span className="flex min-w-0 flex-1 flex-col">
-              <span className="truncate text-[13px] font-medium">{m.name || t("mc.unnamed")}</span>
-              <span className="num text-[11px] text-ink-3">
-                {t("mc.steps", { count: m.steps.length })} · {decimal(duration(m, minDelay) / 1000, 2)} {t("time.s")}
-              </span>
-            </span>
-            {dirty.has(slot) && (
-              <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-signal" title={t("km.legend.pending")} />
-            )}
-          </button>
-        </li>
-        ),
+    <>
+      {kb.limits.keyActions.highFKeys && (
+        <InfoBar
+          icon={<TextCursorInput size={20} strokeWidth={1.6} />}
+          data="macros-text"
+          actions={
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={() => {
+                useMacroFlow.setState({ text: true });
+                setPage("keymap");
+              }}
+              data-macro-text
+            >
+              {t("mc.text.go")}
+            </button>
+          }
+        >
+          {t("mc.text")}
+        </InfoBar>
       )}
-    </ul>
+      <section className="card flex flex-col gap-3 p-5" aria-labelledby="mc-list" data-macro-list={rows.length}>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 ref={head} id="mc-list" tabIndex={-1} className="km-title outline-none">
+            {t("mc.list")}
+          </h2>
+          <button type="button" disabled={!room || !!shut} title={shut ?? undefined} onClick={onNew} className="btn-primary" data-macro-new>
+            <Plus size={15} strokeWidth={1.6} aria-hidden />
+            {t("mc.new")}
+          </button>
+        </div>
+        {shut && <p className="text-[13px] text-warn">{shut}</p>}
+        {!room && !shut && macros.saved !== null && <p className="text-[13px] text-ink-2">{t("mc.full")}</p>}
+        {rows.length === 0 && <p className="text-[14px] text-ink-2">{t("mc.none")}</p>}
+        {rows.length > 0 && (
+          <ul className="-mx-2 flex flex-col gap-px">
+            {rows.map(({ m, slot, steps }) => {
+              if (!m)
+                return (
+                  <li key={slot} className="km-row is-macro" title={t("mc.fixed.note")} data-macro-fixed={slot}>
+                    <MacroNumber slot={slot} />
+                    <span className="min-w-0">
+                      <span className="km-row-name text-ink-2">{t("mc.fixed.name")}</span>
+                      <span className="text-[13px] text-ink-2">{t("mc.steps", { count: steps })}</span>
+                    </span>
+                    <Lock size={15} className="mr-2 text-ink-3" aria-label={t("mc.fixed.note")} />
+                  </li>
+                );
+              const on = keysOf(kb, keys.draft, slot);
+              // Its key went to the keyboard, and it didn't: the save stopped
+              // half way.
+              const waits = !macros.saved?.[slot] && !!keys.saved && keysOf(kb, keys.saved, slot).length > 0;
+              const name = m.name || t("mc.unnamed");
+              return (
+                <li key={slot} className="km-row is-macro" data-macro={slot}>
+                  <MacroNumber slot={slot} />
+                  <span className="min-w-0">
+                    <span className="km-row-name text-[14px]">{name}</span>
+                    <span className="block text-[13px] text-ink-2">
+                      {lengthText(m.steps, min, t)}
+                      {" · "}
+                      {on.length > 0 ? t("mc.runs", { keys: listOf(on.map(capOf), locale) }) : t("mc.notBound")}
+                      {dirty.includes(slot) && ` · ${t("km.legend.pending")}`}
+                    </span>
+                    {waits && <span className="block text-[13px] text-warn">{t("mc.waits")}</span>}
+                  </span>
+                  <span className="flex flex-wrap items-center justify-end gap-2">
+                    {on.length === 0 && (
+                      <button
+                        type="button"
+                        className="btn-secondary btn-sm"
+                        disabled={!!shut || m.steps.length === 0}
+                        aria-label={`${t("mc.step.key")}: ${name}`}
+                        onClick={() => open({ at: "key", slot, more: false })}
+                        data-macro-key
+                      >
+                        <Keyboard size={14} strokeWidth={1.6} aria-hidden />
+                        {t("mc.step.key")}
+                      </button>
+                    )}
+                    <button type="button" className="btn-secondary btn-sm" aria-label={`${t("mc.edit")}: ${name}`} onClick={() => open({ at: "edit", slot })} data-macro-open>
+                      <Pencil size={14} strokeWidth={1.6} aria-hidden />
+                      {t("mc.edit")}
+                    </button>
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+        <RecordNote />
+      </section>
+    </>
   );
 }
 
-function Editor({
-  kb,
-  slot,
-  macro,
-  catalog,
-}: {
-  kb: KeyboardInfo;
-  slot: number;
-  macro: MacroInfo;
-  catalog: KeymapCatalog | null;
-}) {
+const MacroNumber = ({ slot }: { slot: number }) => (
+  <span className="num flex h-8 w-10 shrink-0 items-center justify-center rounded-lg bg-surface-2 text-[12px] font-semibold text-ink-2">M{slot + 1}</span>
+);
+
+/** One macro: its name, the keys that run it, its steps, recording it again
+ *  and deleting it. */
+function Edit({ kb, slot, macro, capOf }: { kb: KeyboardInfo; slot: number; macro: MacroInfo; capOf: (at: KeyAt) => string }) {
   const t = useT();
-  const { rename, setSteps, remove, limits } = useMacros();
-  const assign = useKeymap((s) => s.assign);
-  const setPage = useApp((s) => s.setPage);
-  const bound = useBoundKeys(kb, slot);
-  const layout = useLayoutLabel();
-  const [recording, setRecording] = useState(false);
-  const [timing, setTiming] = useState<Timing>("real");
-  const [fixedMs, setFixedMs] = useState(20);
-  const [confirmDelete, setConfirmDelete] = useState(false);
-  const steps = macro.steps;
-  const stepsRef = useRef(steps);
-  stepsRef.current = steps;
-
-  const maxDelay = longestPause(kb.limits.macroBudget);
-  const clampDelay = (ms: number) => Math.min(maxDelay, Math.max(limits.minDelayMs, Math.round(ms)));
-
-  // Recording: keys by position, until "Stop". Keys held at the end are
-  // released so a played macro never leaves a key down.
+  const locale = useApp((s) => s.locale);
+  const { rename, remove, limits } = useMacros();
+  const { draft: keys, pinned, assign } = useKeymap();
+  const open = useMacroFlow((s) => s.open);
+  const take = useRecorder((s) => s.take);
+  const openRecorder = useRecorder((s) => s.open);
+  const [asking, setAsking] = useState(false);
+  const [steps, setSteps] = useState(false);
+  const head = useRef<HTMLInputElement>(null);
+  const cancel = useRef<HTMLButtonElement>(null);
+  // Again after a recording for it.
+  const recording = take !== null;
   useEffect(() => {
-    if (!recording) return;
-    const held = new Set<number>();
-    const startLength = stepsRef.current.length;
-    let last = performance.now();
-    const add = (kind: MacroStepInfo["kind"], code: number) => {
-      const now = performance.now();
-      const next = stepsRef.current.slice();
-      const prev = next[next.length - 1];
-      if (prev && timing === "real" && next.length > startLength) {
-        next[next.length - 1] = { ...prev, delayMs: clampDelay(now - last) };
-      }
-      next.push({ kind, code, delayMs: clampDelay(timing === "fixed" ? fixedMs : limits.minDelayMs) });
-      last = now;
-      setSteps(slot, next);
-    };
-    // The Windows key and what is pressed with it belong to Windows (the
-    // page says so): Win+Shift+S added "Shift, Win" steps, and a played
-    // Win opens Start (M4, 2026-12-12). Neither is recorded.
-    let win = false;
-    const down = (e: KeyboardEvent) => {
-      e.preventDefault();
-      e.stopPropagation();
-      if (WIN_KEYS.has(e.code)) win = true;
-      const code = hidFromCode(e.code);
-      if (win || e.repeat || code === undefined || held.has(code)) return;
-      held.add(code);
-      add("key-down", code);
-    };
-    const up = (e: KeyboardEvent) => {
-      e.preventDefault();
-      e.stopPropagation();
-      if (WIN_KEYS.has(e.code)) win = false;
-      const code = hidFromCode(e.code);
-      if (code === undefined || !held.has(code)) return;
-      held.delete(code);
-      add("key-up", code);
-    };
-    window.addEventListener("keydown", down, true);
-    window.addEventListener("keyup", up, true);
-    return () => {
-      window.removeEventListener("keydown", down, true);
-      window.removeEventListener("keyup", up, true);
-      if (held.size) {
-        const next = stepsRef.current.slice();
-        for (const code of held) next.push({ kind: "key-up", code, delayMs: clampDelay(limits.minDelayMs) });
-        setSteps(slot, next);
-      }
-    };
-    // Settings are read when recording starts.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    if (!recording) head.current?.focus({ preventScroll: true });
   }, [recording]);
+  useEffect(() => {
+    if (asking) cancel.current?.focus();
+  }, [asking]);
+  const shut = macrosShut(kb, t);
+  const on = keysOf(kb, keys, slot);
+  // Its factory function is the keyboard's own and never comes back: with the
+  // macro gone, the key would be left on an empty place.
+  const stuck = on.filter((k) => pinned[k.layer].includes(k.led));
+  const names = (list: KeyAt[]) => listOf(list.map(capOf), locale);
 
-  const label = (s: MacroStepInfo) => {
-    if (s.kind === "mouse-down" || s.kind === "mouse-up") {
-      const m = MOUSE.find((x) => x.mask === s.code);
-      return m ? t(m.key) : `${t("mc.mouse")} ${s.code}`;
-    }
-    return layout(s.code) ?? catalog?.keys.find((k) => k.code === s.code)?.label ?? `0x${s.code.toString(16)}`;
-  };
-  const update = (i: number, patch: Partial<MacroStepInfo>) =>
-    setSteps(
-      slot,
-      steps.map((s, j) => (j === i ? { ...s, ...patch } : s)),
+  if (take)
+    return (
+      <Recorder
+        kb={kb}
+        title={t(take.for.kind === "more" ? "rec.more" : "rec.replace", { name: macro.name || t("mc.unnamed") })}
+        ownKeys={on.length > 0 ? names(on) : undefined}
+        use={t("rec.use")}
+        onUsed={() => {}}
+        onCancel={() => {}}
+      />
     );
-  const move = (i: number, by: number) => {
-    const j = i + by;
-    if (j < 0 || j >= steps.length) return;
-    const next = steps.slice();
-    [next[i], next[j]] = [next[j]!, next[i]!];
-    setSteps(slot, next);
-  };
-  const addClick = (mask: number) =>
-    setSteps(slot, [
-      ...steps,
-      { kind: "mouse-down", code: mask, delayMs: clampDelay(fixedMs) },
-      { kind: "mouse-up", code: mask, delayMs: clampDelay(fixedMs) },
-    ]);
-  const unbalanced = useMemo(() => {
-    const down = new Set<string>();
-    for (const s of steps) {
-      const id = `${s.kind.startsWith("mouse") ? "m" : "k"}${s.code}`;
-      if (s.kind.endsWith("down")) down.add(id);
-      else down.delete(id);
-    }
-    return down.size > 0;
-  }, [steps]);
-
-  const doDelete = () => {
-    for (const b of bound) assign(b.led, { kind: "default" }, b.layer);
-    remove(slot);
-  };
 
   return (
-    <section className="card flex flex-col gap-5 p-5">
-      <div className="flex items-center gap-3">
-        <span className="num flex h-10 w-11 shrink-0 items-center justify-center rounded-lg border border-line-strong bg-surface-2 text-[13px] font-semibold">
-          M{slot + 1}
-        </span>
+    <div className="flex flex-col gap-5">
+      <div className="flex flex-wrap items-center gap-3">
+        <button type="button" className="btn-secondary" onClick={() => open({ at: "list" })} data-macro-back>
+          <ArrowLeft size={15} strokeWidth={1.6} aria-hidden />
+          {t("nav.macros")}
+        </button>
+        <MacroNumber slot={slot} />
         <input
+          ref={head}
           value={macro.name}
           maxLength={limits.maxName}
           onChange={(e) => rename(slot, e.target.value)}
           aria-label={t("mc.name")}
           placeholder={t("mc.unnamed")}
-          disabled={recording}
-          className="h-10 flex-1 rounded-lg border border-line bg-bg-raise px-3 text-[15px] font-medium outline-none focus:border-signal"
+          className="h-10 min-w-[180px] flex-1 rounded-lg border border-line-strong bg-bg-raise px-3 text-[15px] font-medium outline-none focus:border-signal"
+          data-macro-name
         />
-        {confirmDelete ? (
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={doDelete}
-              className="flex h-9 items-center gap-1.5 rounded-lg bg-danger px-3 text-[13px] font-semibold text-white"
-            >
-              <Trash2 size={13} />
-              {t("mc.delete")}
-            </button>
-            <button
-              type="button"
-              onClick={() => setConfirmDelete(false)}
-              className="h-9 rounded-lg px-2 text-[13px] text-ink-2 hover:text-ink"
-            >
-              {t("unsaved.cancel")}
-            </button>
-          </div>
-        ) : (
-          <button
-            type="button"
-            disabled={recording}
-            onClick={() => setConfirmDelete(true)}
-            aria-label={t("mc.delete")}
-            className="flex h-9 w-9 items-center justify-center rounded-lg text-ink-3 hover:bg-surface-2 hover:text-danger disabled:opacity-40"
-          >
-            <Trash2 size={15} />
-          </button>
-        )}
       </div>
-      {confirmDelete && (
-        <p className="-mt-2 text-[12px] text-ink-2">
-          {bound.length
-            ? t("mc.deleteBound", { keys: bound.map((b) => b.label).join(", ") })
-            : t("mc.deleteHint")}
-        </p>
-      )}
 
-      <div className="flex flex-wrap items-center gap-3 rounded-lg border border-line bg-bg-raise p-3">
-        <button
-          type="button"
-          onClick={() => setRecording(!recording)}
-          className={`flex h-9 items-center gap-2 rounded-lg px-3.5 text-[13px] font-semibold transition-colors ${
-            recording ? "bg-danger text-white" : "bg-surface-2 text-ink hover:bg-surface"
-          }`}
-        >
-          {recording ? <Square size={13} fill="currentColor" /> : <Circle size={13} fill="var(--danger)" stroke="none" />}
-          {recording ? t("mc.stop") : t("mc.record")}
-        </button>
-        <Segmented
-          label={t("mc.timing")}
-          value={timing}
-          onChange={setTiming}
-          disabled={recording}
-          options={[
-            { value: "real", label: t("mc.timing.real") },
-            { value: "fixed", label: t("mc.timing.fixed") },
-          ]}
-        />
-        {timing === "fixed" && (
-          <label className="flex items-center gap-1.5 text-[12px] text-ink-2">
-            <input
-              type="number"
-              min={limits.minDelayMs}
-              max={maxDelay}
-              value={fixedMs}
-              disabled={recording}
-              onChange={(e) => setFixedMs(Number(e.target.value) || limits.minDelayMs)}
-              className="num h-8 w-20 rounded-lg border border-line bg-surface px-2 text-right outline-none focus:border-signal"
-            />
-            ms
-          </label>
-        )}
-        <span className="ml-auto flex items-center gap-1.5">
-          {kb.limits.keyActions.mouseInMacros && MOUSE.map((m) => (
-            <button
-              key={m.mask}
-              type="button"
-              disabled={recording}
-              onClick={() => addClick(m.mask)}
-              className="btn-secondary btn-sm"
-            >
-              <MousePointerClick size={13} aria-hidden />
-              {t(m.key)}
-            </button>
-          ))}
-        </span>
-      </div>
-      {recording && (
-        <p className="flex items-center gap-2 rounded-lg border border-danger/30 bg-danger/10 px-3 py-2 text-[13px]">
-          <span className="h-2 w-2 animate-pulse rounded-full bg-danger" />
-          {t("mc.recordingHint")}
-        </p>
-      )}
-
-      {steps.length === 0 ? (
-        <p className="text-[13px] text-ink-3">{t(kb.limits.keyActions.mouseInMacros ? "mc.noSteps" : "mc.noSteps.keys")}</p>
-      ) : (
-        <ol className="flex max-h-[460px] flex-col gap-1 overflow-y-auto pr-1">
-          {steps.map((s, i) => {
-            const down = s.kind.endsWith("down");
-            return (
-              <li
-                key={i}
-                className="group grid grid-cols-[28px_20px_1fr_auto_auto] items-center gap-2.5 rounded-lg px-2 py-1 hover:bg-surface-2"
-              >
-                <span className="num text-right text-[11px] text-ink-3">{i + 1}</span>
-                <span className={down ? "text-signal" : "text-ink-3"} title={t(down ? "mc.press" : "mc.release")}>
-                  {down ? <ArrowDown size={14} /> : <ArrowUp size={14} />}
-                </span>
-                <span className="flex items-center gap-2 text-[13px]">
-                  <span className="num rounded-md border border-line bg-surface px-1.5 py-0.5 text-[12px]">
-                    {label(s)}
-                  </span>
-                  <span className="text-[12px] text-ink-3">{t(down ? "mc.press" : "mc.release")}</span>
-                </span>
-                <label className="flex items-center gap-1 text-[12px] text-ink-3">
-                  <input
-                    type="number"
-                    min={limits.minDelayMs}
-                    max={maxDelay}
-                    value={s.delayMs}
-                    disabled={recording}
-                    aria-label={t("mc.delay")}
-                    onChange={(e) => update(i, { delayMs: Number(e.target.value) || 0 })}
-                    onBlur={(e) => update(i, { delayMs: clampDelay(Number(e.target.value) || 0) })}
-                    className="num h-7 w-[72px] rounded-md border border-line bg-surface px-1.5 text-right text-[12px] text-ink outline-none focus:border-signal"
-                  />
-                  ms
-                </label>
-                <span className="flex opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
-                  <IconButton label={t("mc.up")} disabled={recording || i === 0} onClick={() => move(i, -1)}>
-                    <ArrowUp size={13} />
-                  </IconButton>
-                  <IconButton
-                    label={t("mc.down")}
-                    disabled={recording || i === steps.length - 1}
-                    onClick={() => move(i, 1)}
-                  >
-                    <ArrowDown size={13} />
-                  </IconButton>
-                  <IconButton
-                    label={t("mc.removeStep")}
-                    disabled={recording}
-                    onClick={() =>
-                      setSteps(
-                        slot,
-                        steps.filter((_, j) => j !== i),
-                      )
-                    }
-                  >
-                    <X size={13} />
-                  </IconButton>
-                </span>
+      <Part title={t("mc.keysTitle")}>
+        {on.length === 0 && <p className="text-[13px] text-ink-2">{t("mc.notBound")}</p>}
+        {on.length > 0 && (
+          <ul className="flex flex-col gap-2">
+            {on.map((k) => (
+              <li key={`${k.layer}:${k.led}`} className="flex flex-wrap items-center gap-3" data-macro-runs={`${k.layer}:${k.led}`}>
+                <span className="km-keychip num min-w-[64px]">{capOf(k)}</span>
+                <PlayMode
+                  value={{ mode: k.action.mode, count: k.action.mode === "times" ? k.action.count : 2 }}
+                  onChange={(play) => playOn(k, playing(slot, play), kb)}
+                  support={kb.limits.keyActions}
+                  label={`${capOf(k)}: ${t("km.play")}`}
+                  disabled={!!shut}
+                />
+                <button
+                  type="button"
+                  className="btn-secondary btn-sm ml-auto"
+                  disabled={stuck.includes(k)}
+                  aria-label={`${t("km.mine.remove")}: ${capOf(k)}`}
+                  onClick={() => assign(k.led, { kind: "default" }, k.layer)}
+                  data-macro-unbind
+                >
+                  {t("km.mine.remove")}
+                </button>
               </li>
-            );
-          })}
-        </ol>
-      )}
-
-      <div className="flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-line pt-4 text-[12px] text-ink-2">
-        <span className="num">
-          {t("mc.steps", { count: steps.length })} · {decimal(duration(macro, limits.minDelayMs) / 1000, 2)} {t("time.s")}
-        </span>
-        {steps.length > 0 && (
-          <button
-            type="button"
-            disabled={recording}
-            onClick={() => setSteps(slot, [])}
-            className="flex items-center gap-1.5 text-ink-3 hover:text-ink disabled:opacity-40"
-          >
-            <X size={12} />
-            {t("mc.clear")}
-          </button>
+            ))}
+          </ul>
         )}
-        {unbalanced && !recording && <span className="text-warn">{t("mc.unbalanced")}</span>}
-        <span className="ml-auto flex items-center gap-2">
-          {bound.length ? (
-            <>
-              {t("mc.boundTo")}
-              {bound.map((b) => (
-                <span key={`${b.layer}-${b.led}`} className="num rounded-md border border-line px-1.5 py-0.5">
-                  {b.layer === "fn" ? `Fn + ${b.label}` : b.label}
-                </span>
-              ))}
-            </>
-          ) : (
-            t("mc.notBound")
-          )}
-          <button
-            type="button"
-            onClick={() => setPage("keymap")}
-            className="btn-secondary"
-          >
-            {t("mc.bind")}
+        {oneWay(kb.limits.macroBudget) && on.length > 1 && <p className="text-[13px] text-ink-2">{t("km.play.oneWay")}</p>}
+        {stuck.length > 0 && <p className="text-[13px] text-ink-2">{t("mc.stuck", { keys: names(stuck) })}</p>}
+        <div>
+          <button type="button" className="btn-secondary" disabled={!!shut || macro.steps.length === 0} onClick={() => open({ at: "key", slot, more: true })} data-macro-key>
+            <Plus size={15} strokeWidth={1.6} aria-hidden />
+            {t(on.length > 0 ? "mc.key.more" : "mc.step.key")}
           </button>
-        </span>
+        </div>
+      </Part>
+
+      <div className="border-t border-line pt-4">
+        {macro.steps.length === 0 && <p className="mb-3 text-[13px] text-warn">{t("mc.empty", { name: macro.name || t("mc.unnamed") })}</p>}
+        <StepsEditor kb={kb} slot={slot} macro={macro} open={steps} onOpen={setSteps} onMore={() => openRecorder({ kind: "more", slot })} />
       </div>
-    </section>
+
+      <div className="flex flex-col gap-3 border-t border-line pt-4">
+        <div className="flex flex-wrap items-center gap-2">
+          <button type="button" className="btn-secondary" disabled={!!shut} onClick={() => openRecorder({ kind: "again", slot })} data-macro-again>
+            {t("mc.again")}
+          </button>
+          <button type="button" className="btn-secondary" disabled={asking || stuck.length > 0} onClick={() => setAsking(true)} data-macro-delete>
+            <Trash2 size={15} strokeWidth={1.6} aria-hidden />
+            {t("mc.delete")}
+          </button>
+        </div>
+        {asking && (
+          <InfoBar
+            tone="warn"
+            title={t("mc.delete.ask", { name: macro.name || t("mc.unnamed") })}
+            data="macro-delete"
+            actions={
+              <>
+                <button ref={cancel} type="button" className="btn-secondary" onClick={() => setAsking(false)}>
+                  {t("unsaved.cancel")}
+                </button>
+                <button
+                  type="button"
+                  className="btn-primary"
+                  onClick={() => {
+                    for (const k of on) assign(k.led, { kind: "default" }, k.layer);
+                    remove(slot);
+                    open({ at: "list" });
+                  }}
+                  data-macro-delete-yes
+                >
+                  {t("mc.delete")}
+                </button>
+              </>
+            }
+          >
+            {on.length > 0 ? t("mc.deleteBound", { keys: names(on) }) : t("mc.deleteHint")}
+          </InfoBar>
+        )}
+      </div>
+    </div>
   );
 }
 
-function IconButton({
-  label,
-  disabled,
-  onClick,
-  children,
-}: {
-  label: string;
-  disabled?: boolean;
-  onClick: () => void;
-  children: ReactNode;
-}) {
-  return (
-    <button
-      type="button"
-      aria-label={label}
-      title={label}
-      disabled={disabled}
-      onClick={onClick}
-      className="flex h-7 w-7 items-center justify-center rounded-md text-ink-3 hover:bg-surface hover:text-ink disabled:opacity-30"
-    >
-      {children}
-    </button>
-  );
-}
+const Part = ({ title, children }: { title: string; children: ReactNode }) => (
+  <div className="flex flex-col gap-3">
+    <h3 className="text-[14px] font-semibold">{title}</h3>
+    {children}
+  </div>
+);
 
 /** Where the list comes from: what was last saved ("04 xx", which can't
  *  report its macros), or the keyboard itself ("AA"), and when. */
@@ -603,16 +472,15 @@ function RecordNote() {
   const writtenMs = useMacros((s) => s.writtenMs);
   const readMs = useMacros((s) => s.readMs);
   return (
-    <p className="mx-2 mb-1 flex gap-2 border-t border-line pt-3 text-[12px] text-ink-2" data-macros-source={readMs ? "keyboard" : "record"}>
-      <Info size={13} className="mt-0.5 shrink-0 text-ink-3" />
+    <p className="flex gap-2 border-t border-line pt-3 text-[12px] text-ink-2" data-macros-source={readMs ? "keyboard" : "record"}>
+      <Info size={13} className="mt-0.5 shrink-0 text-ink-3" aria-hidden />
       {readMs ? (
         <span>
           {t("mc.readNote.aa")} <span className="text-ink-3">{t("mc.record.read", { ago: ago(readMs) })}</span>
         </span>
       ) : (
         <span>
-          {t("mc.readNote")}{" "}
-          <span className="text-ink-3">{writtenMs ? t("mc.record.at", { ago: ago(writtenMs) }) : t("mc.record.never")}</span>
+          {t("mc.readNote")} <span className="text-ink-3">{writtenMs ? t("mc.record.at", { ago: ago(writtenMs) }) : t("mc.record.never")}</span>
         </span>
       )}
     </p>

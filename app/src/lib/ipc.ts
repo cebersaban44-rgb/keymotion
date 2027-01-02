@@ -2027,6 +2027,7 @@ function mockInfo(p: MockProfile, builtIn: boolean, cur: MockCurrent, items: Scr
         : { kind: "per-key", keys: Object.keys(p.lighting.colors).length, brightness: p.lighting.brightness },
     keymap: p.keymap ? p.keymap.base.length + p.keymap.fn.length : null,
     macros: p.macros ? p.macros.filter(Boolean).length : null,
+    macrosGone: !p.macros || on("macros") ? 0 : cur.macros.filter((m) => m && !p.macros!.some((x) => JSON.stringify(x?.steps) === JSON.stringify(m.steps))).length,
     screen: p.screen ? { id: p.screen.id, name: item?.name ?? p.screen.name, inLibrary: !!item, pages: item?.pages ?? 0 } : null,
     onKeyboard: PARTS.some(has) && PARTS.every(on),
     toWrite: differ.filter((part) => !mockAbsent(p, part)),
@@ -2035,6 +2036,8 @@ function mockInfo(p: MockProfile, builtIn: boolean, cur: MockCurrent, items: Scr
   };
 }
 
+const mockRunsMacros = (cur: MockCurrent) => [...cur.keymap.base, ...cur.keymap.fn].some((a) => a.action.kind === "macro");
+
 async function mockProfilesState(modelId: string): Promise<ProfilesState> {
   const cur = await mockCurrent(modelId);
   const { items } = await mockLibrary(modelId);
@@ -2042,7 +2045,7 @@ async function mockProfilesState(modelId: string): Promise<ProfilesState> {
   return {
     profiles: list.map((p) => mockInfo(p, false, cur, items)),
     factory: mockInfo(MOCK_DEFAULT, true, cur, items),
-    current: { lighting: !!cur.lighting, screen: cur.screen?.name ?? null },
+    current: { lighting: !!cur.lighting, screen: cur.screen?.name ?? null, keysRunMacros: mockRunsMacros(cur) },
     full: list.length >= 100,
   };
 }
@@ -2074,7 +2077,7 @@ async function mockCreateProfile(modelId: string, name: string, parts: ProfilePa
     updatedMs: 0,
     lighting: parts.lighting ? cur.lighting : null,
     keymap: parts.keymap ? structuredClone(cur.keymap) : null,
-    macros: parts.macros ? structuredClone(cur.macros) : null,
+    macros: parts.macros || (parts.keymap && mockRunsMacros(cur)) ? structuredClone(cur.macros) : null,
     screen: parts.screen ? cur.screen : null,
   };
   if (!PARTS.some((part) => p[part] !== null)) throw new Error("nothing to put in the profile");
@@ -2101,7 +2104,7 @@ async function mockUpdateProfile(modelId: string, id: string): Promise<void> {
   return mockChange(id, (_, p) => {
     if (p.lighting && cur.lighting) p.lighting = cur.lighting;
     if (p.keymap) p.keymap = structuredClone(cur.keymap);
-    if (p.macros) p.macros = structuredClone(cur.macros);
+    if (p.macros || (p.keymap && mockRunsMacros(cur))) p.macros = structuredClone(cur.macros);
     if (p.screen && cur.screen) p.screen = cur.screen;
   });
 }

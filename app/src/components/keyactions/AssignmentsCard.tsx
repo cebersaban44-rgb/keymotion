@@ -11,6 +11,7 @@ import { actionSays, useActions, viewOf } from "../../lib/keyActions";
 import { sameAction, useKeymap } from "../../lib/keymap";
 import { actionText, type MacroNames } from "../../lib/keymapLabels";
 import { useLayoutLabel } from "../../lib/layout";
+import { useMacros } from "../../lib/macros";
 import type { ReadyShortcut } from "../../lib/windowsShortcuts";
 
 const KIND: Record<AssignmentKind, MessageKey> = {
@@ -45,6 +46,7 @@ export function AssignmentsCard({
   const layout = useLayoutLabel();
   const actions = useActions((s) => s.state);
   const { recordId, draft, saved, fixed, pinned, chosen, assign, revertKey } = useKeymap();
+  const macros = useMacros();
   if (!saved) return null;
   const rows = assignmentsOf(
     keys.map((k) => k.led),
@@ -70,6 +72,8 @@ export function AssignmentsCard({
             const kind = kindOfAssignment(action, !!view);
             const cap = `${layer === "fn" ? "Fn + " : ""}${nameOf(led)}`;
             const here = selected?.layer === layer && selected.led === led;
+            // The save stopped after the keys: its macro isn't there yet.
+            const waits = !unsaved && action.kind === "macro" && !!macros.draft[action.slot] && !macros.saved?.[action.slot];
             const button = t(gone ? "unsaved.cancel" : "km.mine.remove");
             return (
               <li
@@ -87,6 +91,7 @@ export function AssignmentsCard({
                     <span className="block text-[12px] text-ink-2">
                       {gone ? t("km.mine.gone") : unsaved || (view?.slot != null && view.slot in chosen) ? `${t(KIND[kind])} · ${t("km.legend.pending")}` : t(KIND[kind])}
                     </span>
+                    {waits && <span className="block text-[12px] text-warn">{t("mc.waits")}</span>}
                   </span>
                 </button>
                 <button

@@ -342,6 +342,15 @@ impl ProfileKeymap {
         self.base.len() + self.fn_layer.len()
     }
 
+    /// A key runs a macro. Without the macros such a key only has a number,
+    /// and would run whatever macro has that number later.
+    pub fn runs_macros(&self) -> bool {
+        [Layer::Base, Layer::Fn].into_iter().any(|l| {
+            let layer = StoredLayer { entries: self.layer(l).clone(), ..Default::default() };
+            layer.actions().values().any(|a| matches!(a, KeyAction::Macro { .. }))
+        })
+    }
+
     /// Checked against `model` and in the canonical form the record keeps
     /// after a write (so a loaded profile matches its record).
     pub fn checked(self, model: &Model) -> Option<Self> {
@@ -875,6 +884,8 @@ pub struct ProfileInfo {
     pub keymap: Option<u32>,
     /// Macros; `null`: not in the profile.
     pub macros: Option<u32>,
+    /// Macros on the keyboard that loading deletes: they aren't in it.
+    pub macros_gone: u32,
     pub screen: Option<ProfileScreenInfo>,
     /// Every part it holds is on the keyboard.
     pub on_keyboard: bool,
@@ -897,6 +908,8 @@ pub struct ProfileCurrent {
     pub lighting: bool,
     /// The library item on the screen, by name; `null` when it is not one.
     pub screen: Option<String>,
+    /// A key runs a macro: a profile with the keys takes the macros too.
+    pub keys_run_macros: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
@@ -984,7 +997,13 @@ pub fn info(
             .filter(|&part| !p.part_matches(part, current) && !(part == ProfilePart::Screen && gone))
             .collect()
     };
-    let (absent, to_write) = differ.into_iter().partition(|&part| p.absent(part, current));
+    let (absent, to_write): (Vec<_>, Vec<_>) = differ.into_iter().partition(|&part| p.absent(part, current));
+    // By what they type, wherever they are and whatever they are called.
+    let kept = |m: &StoredMacro| p.macros.iter().flatten().flatten().any(|own| own.steps == m.steps);
+    let macros_gone = match to_write.contains(&ProfilePart::Macros) {
+        true => current.macros.iter().flatten().filter(|m| !kept(m)).count() as u32,
+        false => 0,
+    };
     ProfileInfo {
         id: p.id.clone(),
         name: if built_in { String::new() } else { p.name.clone() },
@@ -1004,6 +1023,7 @@ pub fn info(
         }),
         keymap: p.keymap.as_ref().map(|k| k.changes() as u32),
         macros: p.macros.as_ref().map(|m| m.iter().flatten().count() as u32),
+        macros_gone,
         screen,
         on_keyboard: p.on_keyboard(current),
         to_write,
@@ -1054,6 +1074,7 @@ impl ProfileStore {
             current: ProfileCurrent {
                 lighting: current.lighting.is_some(),
                 screen: current.screen.as_ref().map(|s| s.name.clone()),
+                keys_run_macros: current.keymap.runs_macros(),
             },
             full: self.profiles.len() >= MAX_PROFILES,
         }
@@ -1071,7 +1092,8 @@ impl ProfileStore {
         Ok(out)
     }
 
-    /// A new profile from the current settings.
+    /// A new profile from the current settings. Keys that run macros take
+    /// them along, chosen or not.
     pub fn create(&mut self, name: &str, parts: ProfileParts, current: &Current, now: f64) -> Result<Profile, String> {
         let name = clean_name(name).ok_or(ERR_NAME_EMPTY)?;
         let profile = Profile {
@@ -1082,7 +1104,7 @@ impl ProfileStore {
             model_id: current.model_id.clone(),
             lighting: if parts.lighting { current.lighting.clone() } else { None },
             keymap: parts.keymap.then(|| current.keymap.clone()),
-            macros: parts.macros.then(|| current.macros.clone()),
+            macros: (parts.macros || (parts.keymap && current.keymap.runs_macros())).then(|| current.macros.clone()),
             screen: if parts.screen { current.screen.clone() } else { None },
         }
         .without_unknown_parts();
@@ -1103,7 +1125,8 @@ impl ProfileStore {
     }
 
     /// The profile's parts from the current settings (the same parts; one
-    /// the computer has no record of, such as unknown lighting, is kept).
+    /// the computer has no record of, such as unknown lighting, is kept), and
+    /// the macros its keys run now.
     pub fn update(&mut self, id: &str, current: &Current, now: f64) -> Result<(), String> {
         self.change(|list| {
             let p = find(list, id)?;
@@ -1114,7 +1137,7 @@ impl ProfileStore {
             if p.keymap.is_some() {
                 p.keymap = Some(current.keymap.clone());
             }
-            if p.macros.is_some() {
+            if p.macros.is_some() || (p.keymap.is_some() && current.keymap.runs_macros()) {
                 p.macros = Some(current.macros.clone());
             }
             if p.screen.is_some() && current.screen.is_some() {
@@ -1525,6 +1548,7 @@ pub fn check_backup(profiles: Vec<Profile>) -> Result<Vec<Profile>, String> {
 mod tests {
     use super::*;
     use kb_core::keymap::LayerMap;
+    use kb_protocol::sonix::keymap::MacroPlay;
     use kb_protocol::sonix::macros::{MacroStep, StepKind};
     use kb_protocol::sonix::screen::{self, rgb565, Frame};
     use std::fs;
@@ -1891,6 +1915,38 @@ mod tests {
     }
 
     #[test]
+    fn keys_that_run_macros_take_them_along() {
+        let run = LayerMap::from([(33, KeyAction::Macro { slot: 0, play: MacroPlay::Once })]);
+        let keymap = ProfileKeymap { base: StoredLayer::new(&run, 1).entries, fn_layer: BTreeMap::new() };
+        let cur = Current { keymap, ..current() };
+        let mut store = ProfileStore::open(None);
+        let keys_only = ProfileParts { keymap: true, ..ProfileParts::default() };
+        let p = store.create("Oyun", keys_only, &cur, 1.0).unwrap();
+        assert_eq!(p.macros, Some(cur.macros.clone()));
+        assert!(store.state(&cur, &|_| None).current.keys_run_macros);
+        // Plain keys take nothing along, until one runs a macro.
+        let plain = store.create("Ofis", keys_only, &current(), 1.0).unwrap();
+        assert_eq!(plain.macros, None);
+        store.update(&plain.id, &cur, 2.0).unwrap();
+        assert_eq!(store.get(&plain.id).unwrap().macros, Some(cur.macros.clone()));
+    }
+
+    #[test]
+    fn info_counts_the_macros_that_loading_deletes() {
+        let other = |code| {
+            let steps = [StepKind::KeyDown, StepKind::KeyUp].map(|k| settings::StoredStep(MacroStep::new(k, code, 20)));
+            StoredMacro { name: format!("{code}"), steps: steps.to_vec() }
+        };
+        let mut store = ProfileStore::open(None);
+        let cur = Current { macros: vec![Some(other(4)), Some(other(5))], ..current() };
+        store.create("Oyun", all_parts(), &cur, 1.0).unwrap();
+        let gone = |macros| store.state(&Current { macros, ..cur.clone() }, &|_| None).profiles[0].macros_gone;
+        assert_eq!(gone(cur.macros.clone()), 0, "the same");
+        assert_eq!(gone(vec![Some(other(6)), Some(other(7)), Some(other(4))]), 2, "one is in it, in another place");
+        assert_eq!(gone(Vec::new()), 0);
+    }
+
+    #[test]
     fn info_lists_the_parts_to_write() {
         let cur = current();
         let mut store = ProfileStore::open(None);
@@ -1907,7 +1963,7 @@ mod tests {
         assert_eq!(info.lighting, Some(ProfileLightingInfo::PerKey { keys: 1, brightness: 5 }));
         let screen = info.screen.as_ref().unwrap();
         assert_eq!((screen.name.as_str(), screen.in_library, screen.pages), ("Kedi 2", true, 16));
-        assert_eq!(st.current, ProfileCurrent { lighting: true, screen: None });
+        assert_eq!(st.current, ProfileCurrent { lighting: true, screen: None, keys_run_macros: false });
         // A picture gone from the library cannot be loaded.
         let st = store.state(&moved, &|_| None);
         assert_eq!(st.profiles[0].to_write, vec![ProfilePart::Macros]);

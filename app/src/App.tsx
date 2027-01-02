@@ -1,6 +1,6 @@
 import { Lock } from "lucide-react";
 import { AnimatePresence, MotionConfig, motion } from "motion/react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { Row } from "./components/controls";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { RestoreToast } from "./components/KeyboardBackups";
@@ -41,6 +41,7 @@ import { isFamily } from "./lib/aaGuideRules";
 import { lacks } from "./lib/features";
 import { LackNote } from "./components/LackNote";
 import { useUnsupported, useUnsupportedFollow } from "./lib/report";
+import { keepRecording, useRecorder } from "./lib/recorder";
 import { useUnsaved } from "./lib/unsaved";
 import { connectionKey, modelNames, tNow, useT, type MessageKey } from "./lib/i18n";
 import { useActions } from "./lib/keyActions";
@@ -399,15 +400,22 @@ function useTray() {
  * only intercepts the close when told something is unsaved.
  */
 function useCloseGuard() {
+  const t = useT();
   const items = useUnsaved();
   const [asking, setAsking] = useState(false);
-  const unsaved = items.length > 0;
+  // Also a recording that is going on: it becomes a macro that isn't saved.
+  const recording = useRecorder((s) => !!s.take && s.take.steps.length > 0);
+  const unsaved = items.length > 0 || recording;
+  const keep = useEffectEvent(() => keepRecording(t("mc.newName")));
   useEffect(() => {
     setUnsavedFlag(unsaved).catch(console.error);
   }, [unsaved]);
   useEffect(() => {
     let off: (() => void) | undefined;
-    onCloseRequested(() => setAsking(true)).then((u) => (off = u));
+    onCloseRequested(() => {
+      keep();
+      setAsking(true);
+    }).then((u) => (off = u));
     return () => off?.();
   }, []);
   // Nothing left to ask about (saved in the meantime): just close.

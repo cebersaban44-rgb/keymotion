@@ -81,11 +81,17 @@ are only on GitHub. A change that concerns only one of them says so.
 
 ### Changed
 
+- **A macro from start to finish in one place:** record it, choose its key on
+  the drawing, save. The macro and its key are now saved together, also when
+  you start from a key: the Key mapping page can record a macro for it. Several
+  keys can run one macro, each in its own way. A recording also ends with the
+  Windows key, and is kept if you leave the page. A profile whose keys run
+  macros takes the macros along.
 - **Your assignments, in one list:** the Key mapping page shows every key you
   changed, on both layers and whatever it does, each with a **Remove** button.
   The selected key has a real button too: **Remove the assignment**.
-- **Undo after a save, on the Lighting page:** it brings back the light from
-  before the last save, which you can then save.
+- **Undo after a save, for lights, keys and macros:** it brings back what was
+  there before the last save, which you can then save.
 - **Profiles say what they do:** **Switch to this profile** and **Save the
   current settings to it** replace “Load to keyboard” and “Update with current
   settings”. Each row says what is in the profile and when it was saved, and

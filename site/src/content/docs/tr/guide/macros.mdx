@@ -8,40 +8,51 @@ description: AJAZZ AK980 PRO, AULA F75 Max gibi klavyelerde tuşlara basarak mak
 import Screenshot from "~/components/Screenshot.astro";
 import { Aside, Steps } from "@astrojs/starlight/components";
 
-Makro, bir dizi tuş basışını ve fare tıklamasını klavyenizin tek bir tuşuyla oynatır. Makroları **Makrolar** sayfasında kaydedip düzenlersiniz, sonra [Tuş atama](/keymotion/tr/guide/key-mapping/) sayfasında bir tuşa atarsınız.
+Makro, sırayla basılan tuşlardır. Bir kez yaparsınız, seçtiğiniz tuş hepsini tekrarlar. Makroyu **Makrolar** sayfasında yapabilir ya da [Tuş atama](/keymotion/tr/guide/key-mapping/) sayfasında bir tuştan başlayabilirsiniz; ikisi de makroyu ve tuşunu birlikte kaydeder.
+
+Yalnız yazı yazdırmak istiyorsanız **Kayıtlı metnimi yaz** daha kolaydır: [Hızlı işlemler](/keymotion/tr/guide/key-actions/) sayfasına bakın.
 
 Adımlar Keymotion'ın çalıştığı her klavyede aynıdır; burada geçen boyutlar ve sınırlar AK980 PRO'nunkilerdir, Keymotion sizin klavyenizinkileri kullanır.
 
-<Screenshot name="macros" alt="Makrolar sayfasında kaydedilmiş bir makro seçili ve adımları listelenmiş" />
+<Screenshot name="macros" alt="Makrolar sayfasında açılmış bir makro: adı, onu çalıştıran tuş ve adımları" />
 
 ## Makro kaydetme
 
 <Steps>
 
-1. Kenar çubuğunda **Makrolar**'ı açın ve **Ekle**'ye tıklayın. "Makro 1" gibi bir adla yeni bir makro açılır.
-2. İsterseniz üstteki kutuya en çok 40 karakterlik bir ad yazın.
-3. **Bekleme süresi** için basışlarınız arasındaki gerçek süreyi korumak üzere **Kaydedildiği gibi**'yi, her adıma aynı beklemeyi vermek için **Sabit**'i seçin. Sabit bekleme milisaniye olarak yazılır.
-4. **Kayda başla**'ya tıklayın ve Keymotion penceresi öndeyken tuşlara basın. Her basış ve her bırakış bir adım olur.
-5. **Kaydı durdur**'a tıklayın.
+1. Kenar çubuğunda **Makrolar**'ı açın ve **Yeni makro**'ya tıklayın. Üstteki satır nerede olduğunuzu gösterir: **Kaydı al**, **Tuşu seç**, **Klavyeye kaydet**.
+2. **Kayda başla**'ya tıklayın ve Keymotion penceresi öndeyken tuşlara sırayla basın.
+3. **Kaydı bitir**'e tıklayın ya da Windows tuşuna basın. Başka bir pencere öne gelince de kayıt biter.
+4. İsterseniz en çok 40 karakterlik bir ad yazın. **Beklemeleri kısalt** makroyu hızlandırır, **Beklemeleri geri getir** bunu geri alır. Sonra **Tuşu seç**'e tıklayın.
+5. Klavye resminde, temel katmanda ya da Fn katmanında tuşa tıklayın. Sayfa o tuşun şu an ne yaptığını söyler. **Nasıl çalışsın?** altında [tuşun makroyu nasıl çalıştıracağını](#makroyu-bir-tuşa-atama) seçin.
+6. Alttaki çubukta **Klavyeye kaydet**'e tıklayın ve tuşa basıp deneyin.
 
 </Steps>
 
-Windows tuşu ve Alt+Tab gibi sistem kısayolları kaydedilemez; Windows tuşuyla birlikte bastığınız tuşlar da kayda girmez. Basılı tuttuğunuz tuş tekrar etmez, tek basış olarak kaydedilir. Kaydı durdurduğunuzda hâlâ basılı olan tuşlara bir bırakma adımı eklenir; böylece makro hiçbir tuşu basılı bırakmaz. Fare tıklamaları kayda girmez, onları aşağıdaki düğmelerle eklersiniz.
+Kayıt sırasında bastığınız her tuş kayda girer; Tab, Enter ve Esc de. Windows tuşu hiç kaydedilmez. Basılı tuttuğunuz tuş tekrar etmez, tek basış olarak kaydedilir. Kayıt biterken hâlâ basılı olan tuşlar bırakılmış sayılır; böylece makro hiçbir tuşu basılı bırakmaz. Fare tıklamaları kayda girmez, onları aşağıdaki düğmelerle eklersiniz.
 
-## Adımları düzenleme
+Başka tuşa yer kalmayınca kayıt kendiliğinden biter ve sayfa bunu söyler. AK820 MAX ve AK108 V2'de bir makro en çok 30 tuş alır.
 
-Her satır bir adımdır: basılan (aşağı ok) ya da bırakılan (yukarı ok) bir tuş ve sonraki adımdan önceki bekleme, milisaniye olarak.
+Makronun hemen bir tuşu olması gerekmez: **Şimdilik tuşsuz bırak**'a tıklayın, sonra listede **Tuşu seç**'i kullanın. Kayıt sırasında sayfadan ayrılırsanız o ana kadar kaydedilenler tuşsuz bir makro olarak kalır.
 
-- Beklemeyi değiştirmek için kutusuna yeni bir değer yazın. 10 ile 65535 ms arasında olabilir.
+## Makroyu düzenleme
+
+Makronun satırında **Düzenle**'ye tıklayın.
+
+- **Bu makroyu çalıştıran tuşlar**, her tuşu kendi çalıştırma biçimiyle listeler. **Başka tuş ekle** bir tuş daha ekler, **Kaldır** tuşu kendi işine döndürür.
+- **Adımlar** adım listesini açar. Her satır, basılan (aşağı ok) ya da bırakılan (yukarı ok) bir tuş ve sonraki adımdan önceki beklemedir, milisaniye olarak. Beklemeyi değiştirmek için kutusuna 10 ile 65535 ms arasında yeni bir değer yazın.
 - Fareyle bir adımın üzerine gelince **Yukarı taşı**, **Aşağı taşı** ve **Adımı sil** düğmeleri görünür.
-- **Sol tıklama**, **Sağ tıklama** ve **Orta tıklama**, listenin sonuna o fare düğmesinin basılma ve bırakılma adımlarını ekler. Sonra onları istediğiniz yere taşıyın.
-- **Adımları temizle** bütün adımları siler.
+- **Sonuna tuş ekle** yeni tuşların kaydını alır. **Sol tıklama**, **Sağ tıklama** ve **Orta tıklama**, makrolarında tıklama olabilen klavyelerde listenin sonuna o fare düğmesinin bir tıklamasını ekler. Sonra onu istediğiniz yere taşıyın.
+- **Bütün beklemeler**, **Uygula**'ya tıkladığınızda her adıma aynı beklemeyi verir.
+- **Yeniden kayda başla** adımların yerine yeni bir kayıt koyar; makroyu çalıştıran tuşlar kalır. Bu sırada o tuşlara basmayın: makronun eski hâlini kayda yazarlar.
 
-Listenin altında adım sayısı ve makronun ne kadar sürdüğü yazar. "Bir tuş bırakılmıyor, makro oynatılınca basılı kalabilir." uyarısını görürseniz bir bırakma adımı eksik demektir.
+**Adımlar**'ın yanında makroda kaç tuş olduğu ve makronun ne kadar sürdüğü yazar. "Bir tuş bırakılmıyor, makro çalışınca basılı kalabilir." uyarısını görürseniz bir bırakma adımı eksik demektir.
 
 ## Makroları kaydetme
 
-Alttaki çubuk değişiklikleri sayar, örneğin **1 makro değişti**; listede de değişen her makronun yanında bir nokta görünür. **Klavyeye kaydet** bütün makrolarınızı tek seferde klavyeye yazar. **Geri al**, henüz kaydedilmemiş bütün değişiklikleri bırakır.
+Makrolar ve onları çalıştıran tuşlar, hangi sayfada değiştirmiş olursanız olun birlikte kaydedilir. Alttaki çubuk ikisini de sayar, örneğin **1 makro ve 1 tuş değişti**; **Klavyeye kaydet** ikisini de kaydeder. **Geri al**, iki sayfada da henüz kaydedilmemiş bütün değişiklikleri bırakır. Kaydettikten sonra **Geri al**, kayıttan önceki hâli, makroları ve tuşları birlikte geri getirir; kalıcı olması için kaydedin.
+
+Yalnız ilk bölüm kaydedilebildiyse çubuk hangisi olduğunu ve bunun ne demek olduğunu söyler, örneğin "Makrolar kaydedildi, tuşlar kaydedilemedi: tuşlar eski işini yapıyor." Kalanı kaydetmek için yeniden **Klavyeye kaydet**'e tıklayın.
 
 1.06 klavye yazılımlı AK980 PRO'da canlı ışıklar (müzik modu, ajan ışıkları, odak zamanlayıcısı gibi) makrolar kaydedilirken birkaç saniye durur, sonra kendiliğinden geri gelir. Canlı ışık yanarken klavye makro kabul etmez.
 
@@ -55,30 +66,31 @@ O klavyeye makro ya da tuş kaydederken Keymotion, Windows'un Ctrl, Shift, Alt y
 
 ## Makroyu bir tuşa atama
 
-<Screenshot name="key-mapping-macro" alt="Tuş atama sayfasında Makro türü açık, oynatma biçimi Belirli sayıda ve bir makro seçili" />
+<Screenshot name="key-mapping-macro" alt="Tuş atama sayfasında Makro türü açık, bir makro seçili ve Nasıl çalışsın altında Belirli sayıda seçilmiş" />
 
 <Steps>
 
-1. Makroyu kaydedin, sonra adımların altındaki **Tuş atamaya git**'e tıklayın.
-2. Klavye resminde bir tuşa tıklayın ve **Atanacak işlev** altında **Makro**'yu seçin.
-3. **Oynatma** için tuşun makroyu nasıl oynatacağını seçin.
-4. Makroya tıklayın. Her makro M1 gibi numarası ve adıyla listelenir.
-5. **Tuş atama** sayfasında da **Klavyeye kaydet**'e tıklayın.
+1. **Tuş atama** sayfasında klavye resminde bir tuşa tıklayın ve **Atanacak işlev** altında **Makro**'yu seçin.
+2. Bir makroya tıklayın. Her makro M1 gibi numarası, adı, kaç tuşa bastığı ve onu çalıştıran öteki tuşlarla listelenir. Ya da bu tuş için yeni bir kayıt almak üzere **Yeni makro**'ya tıklayın; **Kaydı kullan** makroyu tuşa verir.
+3. **Nasıl çalışsın?** altında tuşun makroyu nasıl çalıştıracağını seçin.
+4. **Klavyeye kaydet**'e tıklayın.
 
 </Steps>
 
-Oynatma biçimleri:
+Çalıştırma biçimleri, klavyenizin yapabildiği kadarıyla:
 
-- **Bir kez:** Tuşa her bastığınızda makro bir kez oynar.
-- **Belirli sayıda:** Yanındaki kutuya yazdığınız kadar, 1 ile 255 kez arasında oynar.
-- **Tekrar basana kadar:** Tuşa yeniden basana kadar oynamaya devam eder.
-- **Basılı tuttukça:** Tuşu basılı tuttuğunuz sürece oynar. 1.06 klavye yazılımındaki AK980 PRO'da ve [ayarlarını bildiren bir klavyede](/keymotion/tr/help/keyboards/#ayarlarını-bildiren-klavyeler) kullanılamaz: bu klavyeler bu biçimi sunmaz (aşağıya bakın).
+- **Bir kez:** Tuşa her bastığınızda makro bir kez çalışır.
+- **Belirli sayıda:** Yanındaki kutuya yazdığınız kadar, 1 ile 255 kez arasında çalışır.
+- **Tekrar basana kadar:** Tuşa yeniden basana kadar çalışmaya devam eder.
+- **Basılı tuttukça:** Tuşu basılı tuttuğunuz sürece çalışır.
 
-[Ayarlarını bildiren bir klavyede](/keymotion/tr/help/keyboards/#ayarlarını-bildiren-klavyeler), Keymotion klavyeye canlı ışıklar dışında bir şey gönderdiğinde oynamakta olan makro durur: klavyeye bir şey kaydettiğinde, saatini ayarladığında, bir yedeği geri yüklediğinde, klavyeye bağlandığında ya da pil düzeyine baktığında (bağlanırken bir kez, sonra yalnızca pencerede Genel bakış sayfası ya da Işıklar sayfasının Efektler sekmesi açıkken, en çok 5 dakikada bir). Canlı ışıklar ve tuşları canlı izlemek makroyu durdurmaz. Makroyu yeniden başlatmak için tuşa yeniden basın. Makro bir fare düğmesine basılmasıyla bırakılması arasında durursa o düğme, siz tıklayana kadar basılı kalabilir.
+Her tuşun çalıştırma biçimi kendinindir. AK820 V2 ve AK980 MAX'te ise bir makro, onu çalıştıran her tuşta aynı biçimde çalışır; sayfa hepsini birlikte değiştirir.
 
-1.06 klavye yazılımlı AK980 PRO'da **Basılı tuttukça** sunulmaz: klavye böyle bir makroyu tuşu bıraktığınızda durdurmaz, ancak tuşa yeniden basınca durdurur; bu da **Tekrar basana kadar**ın yaptığıdır. Önceden bu biçime ayarlanmış bir tuşta **Oynatma** altında bir not görünür. Ayarlarını bildiren klavyelerde de bu biçim yoktur.
+[Ayarlarını bildiren bir klavyede](/keymotion/tr/help/keyboards/#ayarlarını-bildiren-klavyeler), Keymotion klavyeye canlı ışıklar dışında bir şey gönderdiğinde çalışan makro durur: klavyeye bir şey kaydettiğinde, saatini ayarladığında, bir yedeği geri yüklediğinde, klavyeye bağlandığında ya da pil düzeyine baktığında (bağlanırken bir kez, sonra yalnızca pencerede Genel bakış sayfası ya da Işıklar sayfasının Efektler sekmesi açıkken, en çok 5 dakikada bir). Canlı ışıklar ve tuşları canlı izlemek makroyu durdurmaz. Makroyu yeniden başlatmak için tuşa yeniden basın. Makro bir fare düğmesine basılmasıyla bırakılması arasında durursa o düğme, siz tıklayana kadar basılı kalabilir.
 
-Henüz kaydetmediğiniz bir makronun yanında bu listede **Kaydedilmedi** yazar. **Makrolar** sayfasındaki **Atandığı tuşlar**, seçili makroyu oynatan tuşları gösterir; Fn katmanındaki tuşlar "Fn + tuş" diye yazılır.
+1.06 klavye yazılımlı AK980 PRO'da **Basılı tuttukça** sunulmaz: klavye böyle bir makroyu tuşu bıraktığınızda durdurmaz, ancak tuşa yeniden basınca durdurur; bu da **Tekrar basana kadar**ın yaptığıdır. Önceden bu biçime ayarlanmış bir tuşta **Nasıl çalışsın?** altında bir not görünür.
+
+Henüz kaydetmediğiniz bir makronun yanında bu listede **Kaydedilmedi** yazar. Makronun adını taşıyan düzenleme düğmesi o makroyu **Makrolar** sayfasında açar.
 
 ## Klavye belleği
 
@@ -86,19 +98,19 @@ Sayfanın sağ üstündeki **Klavye belleği**, makrolarınızın klavyenin makr
 
 [Ayarlarını bildiren bir klavyenin](/keymotion/tr/help/keyboards/#ayarlarını-bildiren-klavyeler) makro belleği daha küçüktür ve çubuk onun kuralıyla ve klavyenin bildirdiği bellekle sayar: orada tek bir makro en çok 155 adım alabilir ve en çok 99 makro olabilir.
 
-Makrolar sığmadığında çubuk kırmızıya döner, **Klavyeye kaydet** çalışmaz ve alttaki çubukta "Makrolar klavye belleğine sığmıyor. Birkaç adım silin." yazar.
+Yeni bir makroya yer kalmayınca **Yeni makro** çalışmaz ve sayfa nedenini söyler. Makrolar sığmıyorsa çubuk kırmızıya döner, **Klavyeye kaydet** çalışmaz ve alttaki çubukta "Makrolar klavye belleğine sığmıyor. Birini kısaltın ya da silin." yazar.
 
 ## Makroyu silme
 
 <Steps>
 
-1. Makroyu seçin ve adının yanındaki çöp kutusu simgesine tıklayın.
-2. Onaylamak için **Makroyu sil**'e, vazgeçmek için **Vazgeç**'e tıklayın.
+1. Makronun satırında **Düzenle**'ye, sonra **Makroyu sil**'e tıklayın.
+2. Soru, makroyu çalıştıran tuşları sayar: bu tuşlar kendi işine döner. Onaylamak için **Makroyu sil**'e, vazgeçmek için **Vazgeç**'e tıklayın.
 3. **Klavyeye kaydet**'e tıklayın.
 
 </Steps>
 
-Diğer makroların numaraları değişmez. Silinen makroyu oynatan tuşlar varsayılana döner ve onay sırasında listelenir. Bu değişiklik **Tuş atama** sayfasında kaydedilmeyi bekler, orada da kaydedin.
+Diğer makroların numaraları değişmez. Yanlış makroyu sildiyseniz kaydettikten sonra **Geri al**'a tıklayıp yeniden kaydedin: makro ve tuşları geri gelir.
 
 <Aside type="note" title="USB kablosu gerekir">
 Klavye 2.4 GHz alıcı ya da Bluetooth ile bağlıyken de makro kaydedip düzenleyebilirsiniz. Klavyeye kaydetmek için USB kablosunu takın (klavyede bağlantı anahtarı varsa USB'ye alın).

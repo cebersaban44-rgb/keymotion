@@ -8,7 +8,7 @@ description: AJAZZ AK980 PRO, AULA F75 Max gibi klavyelerde herhangi bir tuşa b
 import Screenshot from "~/components/Screenshot.astro";
 import { Aside, Steps } from "@astrojs/starlight/components";
 
-**Tuş atama** sayfasında klavyenizin her tuşunun ne yapacağını değiştirirsiniz. Bir tuş başka bir tuş ya da kısayol gönderebilir, medya tuşu ya da fare düğmesi gibi çalışabilir, sayfayı kaydırabilir, makro oynatabilir ya da hiçbir şey yapmayabilir.
+**Tuş atama** sayfasında klavyenizin her tuşunun ne yapacağını değiştirirsiniz. Bir tuş başka bir tuş ya da kısayol gönderebilir, medya tuşu ya da fare düğmesi gibi çalışabilir, sayfayı kaydırabilir, makro çalıştırabilir ya da hiçbir şey yapmayabilir.
 
 Adımlar Keymotion'ın çalıştığı her klavyede aynıdır; burada geçen boyutlar ve sınırlar AK980 PRO'nunkilerdir, Keymotion sizin klavyenizinkileri kullanır.
 
@@ -50,11 +50,11 @@ Değiştirdiğiniz tuşların kenarı turuncu, devre dışı bıraktıklarınız
 | **Tuşlar** | Harfler, Rakamlar, İşlev tuşları, Düzenleme, Gezinme, Simgeler, Sayısal tuş takımı ve Değiştirici tuşlar başlıkları altında her tuş. Ctrl + C gibi bir kısayol için önce **Birlikte basılı** satırında **Ctrl**, **Shift**, **Alt** ya da **Win**'i seçin, sonra tuşa tıklayın. F13–F24 İşlev tuşları altındadır; birçok klavye bunları kabloyla gönderemez, sizinki de böyleyse sayfa bunu söyler. |
 | **Medya** | Oynat / duraklat, Sonraki parça, Önceki parça, Durdur, Sesi aç, Sesi kıs ve Sesi kapat; Medya oynatıcı, E-posta, Hesap makinesi ve Bu bilgisayar; tarayıcının ana sayfa, geri, ileri, durdur, yenile, sık kullanılanlar ve arama tuşları. |
 | **Fare** | Sol tıklama, Sağ tıklama, Orta tıklama, Geri düğmesi, İleri düğmesi ve Çift tıklama; ayrıca Tekerlek yukarı ve Tekerlek aşağı. |
-| **Makro** | Makrolarınızdan biri ve oynatma biçimi. [Makrolar](/keymotion/tr/guide/macros/) sayfasına bakın. |
+| **Makro** | Makrolarınızdan biri ya da bu tuş için kaydını alacağınız yeni bir makro ve tuşun onu nasıl çalıştıracağı. [Makrolar](/keymotion/tr/guide/macros/) sayfasına bakın. |
 | **Hızlı işlemler** | Bir tuş program, dosya, klasör ya da site açabilir, kayıtlı metninizi yazabilir, odak zamanlayıcısını başlatabilir: bkz. [Hızlı işlemler](/keymotion/tr/guide/key-actions/). Ayrıca hazır Windows kısayolları: Masaüstünü göster, Bilgisayarı kilitle, Ekran görüntüsü al, Emoji ekle, Pano geçmişini aç, Dosya Gezgini'ni aç, Açık pencereleri göster, Pencereyi kapat, Kopyala, Yapıştır ve Kes. Bunları klavye kendisi gönderir; Keymotion kapalıyken de çalışırlar. Kısayollar, seçtiğiniz anda Windows'ta açık olan klavye düzenine göre ayarlanır: sonra başka bir düzene geçerseniz yeniden seçin. |
 | **Özel** | **Varsayılan**, tuşun fabrika işlevi ya da Fn katmanındaki hazır kısayoludur. **Devre dışı** seçilirse tuşa basınca hiçbir şey olmaz. |
 
-[Ayarlarını bildiren bir klavyede](/keymotion/tr/help/keyboards/#ayarlarını-bildiren-klavyeler) **Devre dışı** ve **Çift tıklama** henüz sunulmaz. Makroların **Basılı tuttukça** oynatma biçimi orada ve 1.06 klavye yazılımlı AK980 PRO'da sunulmaz; [Makrolar](/keymotion/tr/guide/macros/#makroyu-bir-tuşa-atama) sayfasına bakın.
+[Ayarlarını bildiren bir klavyede](/keymotion/tr/help/keyboards/#ayarlarını-bildiren-klavyeler) **Devre dışı** ve **Çift tıklama** henüz sunulmaz. Bir tuşun makroyu nasıl çalıştırabileceği de klavyeye göre değişir; [Makrolar](/keymotion/tr/guide/macros/#makroyu-bir-tuşa-atama) sayfasına bakın.
 
 <Aside type="tip" title="Kendi araçlarınızla F13–F24">
 F13–F24'e ayarlanan bir tuş hiçbir klavyede olmayan bir tuş gönderir; AutoHotkey ya da PowerToys gibi programlar ona, kullandığınız bir tuşu almadan iş verebilir.
@@ -70,7 +70,8 @@ Tuşların yanındaki **Atamalarınız** kartı, iki katmanda değiştirdiğiniz
 
 - Satırdaki **Kaldır** ya da seçili tuşun altındaki **Atamayı kaldır**, o tuşa verdiğiniz işi alır. Satır, siz kaydedene kadar üstü çizili durur; **Vazgeç** atamayı geri getirir.
 - Tuşların yanındaki kartta bulunan **Katmanı sıfırla**, açık katmandaki bütün tuşları fabrika düzenine döndürür.
-- Alttaki çubukta **Geri al**, henüz kaydedilmemiş bütün değişiklikleri bırakır.
+- Alttaki çubukta **Geri al**, henüz kaydedilmemiş bütün değişiklikleri bırakır, **Makrolar** sayfasındakileri de: tuşlar ve makrolar birlikte kaydedilir.
+- Kaydettikten sonra aynı yerdeki **Geri al**, kayıttan önceki hâli getirir. Kalıcı olması için kaydedin.
 
 Burada bir makroyu ya da hızlı işlemi kaldırmak yalnızca tuşu boşaltır: makro **Makrolar** sayfasında kalır. Başka bir programda ayarlanan tuşlar ve klavyenin kendi işlevleri buradan değiştirilemediği için listede yoktur.
 

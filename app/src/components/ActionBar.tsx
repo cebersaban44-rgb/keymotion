@@ -53,6 +53,7 @@ export function ActionBar({
   toSee = false,
   local = false,
   quiet = false,
+  saved,
 }: {
   /** Optional control on the left, such as "Klavyede önizle". */
   left?: ReactNode;
@@ -89,6 +90,8 @@ export function ActionBar({
   local?: boolean;
   /** Not there at all while there is nothing to save or to say. */
   quiet?: boolean;
+  /** After a save, what to do now ("Press Num * to try it"). */
+  saved?: string | null;
 }) {
   const t = useT();
   const [status, setStatus] = useState<Status>({ kind: "idle" });
@@ -200,7 +203,14 @@ export function ActionBar({
   } else if (status.kind === "ok") {
     tone = "ok";
     title = t(savedLocal ? "bar.savedLocal" : confirmsSaves ? "bar.saved" : "bar.sent");
-    line = savedLocal ? null : !confirmsSaves ? t("bar.sent.look") : step && <WorkedAsk step={step} />;
+    line = savedLocal ? null : !confirmsSaves ? (
+      [t("bar.sent.look"), saved].filter(Boolean).join(" ")
+    ) : (
+      <>
+        {saved && <span className="block">{saved}</span>}
+        {step && <WorkedAsk step={step} />}
+      </>
+    );
   } else if (again) {
     title = offer;
     icon = <Info size={20} strokeWidth={1.6} className="text-ink-3" />;

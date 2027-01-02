@@ -443,24 +443,22 @@ export const SHOTS = [
   {
     name: "macros",
     page: "macros",
-    steps: async (page, km) => {
-      await recordGreeting(page, km);
-    },
+    steps: greetingOnF9,
   },
   {
     name: "key-mapping-macro",
     page: "macros",
     steps: async (page, km) => {
       await recordGreeting(page, km);
+      await page.locator("[data-key-leave]").click();
       await click(page, "bar.save", { wait: 300 });
       await waitText(page, "bar.saved");
       await go(page, "keymap");
       await page.locator('[data-key="kp-slash"]').first().click();
       await click(page, "km.cat.macro", { role: "radio", wait: 400 });
+      await page.locator("[data-macro-pick]").first().click();
       await click(page, "km.play.times", { role: "radio", wait: 300 });
       await page.locator('main input[type="number"]').first().fill("3");
-      await page.waitForTimeout(200);
-      await page.getByRole("button", { name: /^\s*M1\b/ }).first().click();
       await page.waitForTimeout(500);
       await scrollTo(page, keyboardCard(page), 14);
     },
@@ -780,10 +778,9 @@ export async function volumeUpOnSlash(page) {
   await click(page, "km.media.volume-up", { wait: 500 });
 }
 
-/** Macros › Add, renamed, recorded: Shift+H, I, then a left click. */
+/** Macros › New macro: Shift+H, I recorded and named. Its key is asked next. */
 export async function recordGreeting(page, { lang }) {
   await click(page, "mc.new", { wait: 500 });
-  await page.getByLabel(await t(page, "mc.name"), { exact: true }).fill(L(lang, "Greeting", "Selamlama"));
   await click(page, "mc.record", { wait: 400 });
   const key = async (code, hold = 90, after = 120) => {
     await page.keyboard.down(code);
@@ -798,6 +795,18 @@ export async function recordGreeting(page, { lang }) {
   await page.waitForTimeout(150);
   await key("KeyI", 90, 300);
   await click(page, "mc.stop", { wait: 400 });
+  await page.getByLabel(await t(page, "rec.name"), { exact: true }).fill(L(lang, "Greeting", "Selamlama"));
+  await page.locator("[data-recorder-use]").click();
+  await page.waitForTimeout(500);
+}
+
+/** That macro on F9, then open: its key and its steps, with a left click added. */
+export async function greetingOnF9(page, km) {
+  await recordGreeting(page, km);
+  await page.locator('[data-key="f9"]').first().click();
+  await page.locator("[data-key-leave]").click();
+  await page.locator("[data-macro-open]").first().click();
+  await page.locator("[data-macro-steps-open]").click();
   await click(page, "mc.mouse.left", { wait: 500 });
 }
 
@@ -947,18 +956,16 @@ export const CLIPS = [
     name: "macros",
     page: "macros",
     viewport: { height: 1000 },
-    frames: 10,
-    delay: (i) => (i === 0 ? 700 : 330),
+    frames: 12,
+    delay: (i) => (i === 0 || i >= 9 ? 900 : 330),
     hold: 1800,
-    clip: async (page) => boxOf(page.locator("main .card").filter({ has: page.getByRole("button", { name: await t(page, "mc.record") }) }).last(), 10, 640),
-    steps: async (page, { lang }) => {
+    // The card is tallest with the drawing in it, in the last frames.
+    clip: async (page) => boxOf(page.locator("[data-macro-view]"), 10, 640),
+    steps: async (page) => {
       await click(page, "mc.new", { wait: 500 });
-      await page.getByLabel(await t(page, "mc.name"), { exact: true }).fill(L(lang, "Greeting", "Selamlama"));
-      await page.evaluate(() => document.activeElement?.blur());
-      await page.waitForTimeout(300);
     },
-    // Record, then one key event per frame: Shift+H, I, then a left click.
-    frame: async (page, i) => {
+    // Record, one key event per frame: Shift+H, I. Then the key, on the drawing.
+    frame: async (page, i, { lang }) => {
       const k = page.keyboard;
       const steps = [
         async () => {},
@@ -970,7 +977,9 @@ export const CLIPS = [
         async () => k.down("KeyI"),
         async () => k.up("KeyI"),
         async () => press(page, "button", "mc.stop"),
-        async () => press(page, "button", "mc.mouse.left"),
+        async () => page.locator("[data-recorder-name]").fill(L(lang, "Greeting", "Selamlama")),
+        async () => page.locator("[data-recorder-use]").click(),
+        async () => page.locator('[data-key="f9"]').first().click(),
       ];
       await steps[i]();
       await page.waitForTimeout(i === 0 ? 0 : 160);

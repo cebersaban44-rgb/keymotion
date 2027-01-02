@@ -1,3 +1,4 @@
+import { forgetBefore, notBack } from "./beforeSave";
 import { hasRoom } from "./changedKeys";
 import { create } from "zustand";
 import type { SaveOptions } from "./errors";
@@ -73,11 +74,15 @@ export interface KeymapStore {
   revertKey: (led: number, layer?: KeymapLayer) => void;
   /** Every key of `layer` back to the firmware default (in the draft). */
   resetLayer: (layer: KeymapLayer) => void;
-  /** Write every layer that differs from the record (flash writes). */
-  /** `skipKeyCheck`: "Save anyway" after the held-key warning. */
+  /** Write every layer that differs from the record (flash writes). Called
+   *  by lib/keysAndMacros.ts, which saves the macros with them.
+   *  `skipKeyCheck`: "Save anyway" after the held-key warning. */
   save: (opts?: SaveOptions) => Promise<void>;
   /** Drop the draft: back to what the keyboard has. */
   discard: () => void;
+  /** Edits as they were: the keys of an earlier moment, and the quick
+   *  actions chosen for them then. */
+  putBack: (draft: Layers, chosen: NewActions) => void;
   /** Drop one layer's draft: a layer that can't be saved keeps none. */
   dropLayer: (layer: KeymapLayer) => void;
 }
@@ -146,7 +151,8 @@ export const useKeymap = create<KeymapStore>((set, get) => {
   const change = (patch: Partial<KeymapStore>) => {
     const before = [get().saved, get().draft];
     update({ ...patch, full: false });
-    if (saving === 0) tidyAfter(before, get());
+    notBack();
+    if (saving === 0) void tidyAfter(before, get());
   };
   /** Whether `led` of `layer` can be changed; else it is said why not. */
   const room = (layer: KeymapLayer, led: number) => {
@@ -189,6 +195,8 @@ export const useKeymap = create<KeymapStore>((set, get) => {
       const fits = kept.modelId === recordId && draftFits(kept.source, r.source);
       const chosen = (fits && kept.draft && kept.chosen) || {};
       const draft = fits && kept.draft ? sanitize(withChosen(kept.draft, chosen), r.fixed) : clone(r.saved);
+      const { saved, recordId: last } = get();
+      if (last !== recordId || !saved || !LAYERS.every((l) => sameLayer(saved[l], r.saved[l]))) forgetBefore();
       update({ recordId, ...r, draft, chosen: stillChosen(draft, chosen) });
       if (kept.modelId === recordId && !fits && kept.draft) tidyDropped({ ...EMPTY, ...kept.draft }, get());
     },
@@ -253,37 +261,31 @@ export const useKeymap = create<KeymapStore>((set, get) => {
       const all = { ...draft, [layer]: kept };
       change({ draft: all, chosen: stillChosen(all, get().chosen) });
     },
-    save: async (opts) => {
-      saving += 1;
-      const before = [get().saved, get().draft];
-      try {
-        await saveChosen(get, update);
-        const { unsure } = get();
-        for (const layer of LAYERS.filter((l) => unsure[l] || dirtyLayers(get()).includes(l))) {
-          // "AA": refused when the keys changed on the keyboard since `source`.
-          const state = await applyKeymap(layer, toAssignments(get().draft[layer]), get().source, opts?.skipKeyCheck);
-          const r = record(state);
-          // The backend stores keys in canonical form; keep the draft in step.
-          const draft = { ...get().draft, [layer]: clone(r.saved)[layer] };
-          update({ ...r, draft });
+    save: (opts) =>
+      keepingKeys(async () => {
+        const before = [get().saved, get().draft];
+        try {
+          await saveChosen(get, update);
+          const { unsure } = get();
+          for (const layer of LAYERS.filter((l) => unsure[l] || dirtyLayers(get()).includes(l))) {
+            // "AA": refused when the keys changed on the keyboard since `source`.
+            const state = await applyKeymap(layer, toAssignments(get().draft[layer]), get().source, opts?.skipKeyCheck);
+            const r = record(state);
+            // The backend stores keys in canonical form; keep the draft in step.
+            const draft = { ...get().draft, [layer]: clone(r.saved)[layer] };
+            update({ ...r, draft });
+          }
+        } finally {
+          // Waited for: "Undo" goes by the actions that are left.
+          await tidyAfter(before, get());
         }
-      } finally {
-        saving -= 1;
-        tidyAfter(before, get());
-        // The keyboard's records changed meanwhile (a refused save, another
-        // program): read them now that no layer is being written.
-        if (saving === 0 && adoptAfterSave) {
-          const id = adoptAfterSave;
-          adoptAfterSave = null;
-          void adoptKeymapRecord(id).catch(console.error);
-        }
-      }
-    },
+      }),
     discard: () => {
       const { saved } = get();
       if (!saved) return;
       change({ draft: clone(saved), chosen: {} });
     },
+    putBack: (draft, chosen) => change({ draft: clone(draft), chosen: stillChosen(draft, chosen) }),
     dropLayer: (layer) => {
       const { draft, saved } = get();
       if (saved && dirtyLayers(get()).includes(layer)) change({ draft: { ...draft, [layer]: clone(saved)[layer] } });
@@ -334,9 +336,9 @@ async function saveChosen(get: () => KeymapStore, update: (patch: Partial<Keymap
 
 /** Actions whose last key was given something else go from this computer
  *  too (the backend keeps those another keyboard or a profile has). */
-function tidyAfter(before: (Layers | null)[], now: Pick<KeymapStore, "saved" | "draft">) {
+async function tidyAfter(before: (Layers | null)[], now: Pick<KeymapStore, "saved" | "draft">): Promise<void> {
   const gone = slotsGone(before, now);
-  if (gone.length > 0) tidyActions(gone).catch(console.error);
+  if (gone.length > 0) await tidyActions(gone).catch(console.error);
 }
 
 function slotsGone(before: (Layers | null)[], now: Pick<KeymapStore, "saved" | "draft">): number[] {
@@ -372,6 +374,7 @@ export function stageKeymapImport(recordId: string, state: KeymapState) {
   const store = useKeymap.getState();
   const draft = sanitize(layersOf(state), store.recordId === recordId ? store.fixed : { base: [], fn: [] });
   if (store.recordId === recordId) useKeymap.setState({ draft, chosen: {} });
+  notBack();
   persist({ modelId: recordId, draft, chosen: {}, layer: store.layer, source: store.recordId === recordId ? store.source : IMPORTED });
 }
 
@@ -379,6 +382,39 @@ export function stageKeymapImport(recordId: string, state: KeymapState) {
  *  middle (that would replace the draft of a layer still to be written). */
 let saving = 0;
 let adoptAfterSave: string | null = null;
+
+/** Run `save` with the record left alone: what the keyboard reports
+ *  meanwhile (a refused save, another program, the macros saved with the
+ *  keys) is read once nothing is being written. */
+export async function keepingKeys<T>(save: () => Promise<T>): Promise<T> {
+  saving += 1;
+  try {
+    return await save();
+  } finally {
+    saving -= 1;
+    if (saving === 0 && adoptAfterSave) {
+      const id = adoptAfterSave;
+      adoptAfterSave = null;
+      void adoptKeymapRecord(id).catch(console.error);
+    }
+  }
+}
+
+/** Before the keys are written after the macros of the same save: the record
+ *  again, as its mark (`source`) can cover the macros too. The edits stay.
+ *  Fails when the keyboard has other keys by now; they are read after the
+ *  save, and the edits go. */
+export async function readKeysAgain(): Promise<void> {
+  const { recordId, saved, fixed } = useKeymap.getState();
+  if (!recordId) return;
+  const state = await getKeymapState(recordId);
+  const now = { saved: layersOf(state), fixed: fixedOf(state) };
+  if (!saved || !LAYERS.every((l) => sameLayer(saved[l], now.saved[l]) && fixed[l].join(",") === now.fixed[l].join(","))) {
+    adoptAfterSave = recordId;
+    throw new Error("the keyboard's keys changed in another program since Keymotion read them; nothing was written");
+  }
+  useKeymap.setState({ unsure: { base: state.base.unsure, fn: state.fn.unsure }, readMs: state.readMs, source: state.source });
+}
 
 /**
  * The record may have changed outside the editor (a profile was loaded,
@@ -427,6 +463,7 @@ export async function adoptKeymapRecord(recordId: string) {
       draft: clone(saved),
       chosen: {},
     });
+    forgetBefore();
     tidyDropped(store.draft, { saved, draft: saved });
   } else if (state.source !== null && draftFits(loadPersisted().source, state.source)) {
     // Not loaded yet, and a kept draft still fits the keyboard: `load`

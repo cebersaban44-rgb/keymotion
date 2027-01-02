@@ -79,11 +79,17 @@ ilgilendiren bir değişiklik bunu belirtir.
 
 ### Değişti
 
+- **Makro baştan sona tek yerde:** kaydını alın, tuşunu çizimde seçin,
+  kaydedin. Makro ve tuşu artık birlikte kaydediliyor; bir tuştan
+  başladığınızda da öyle: Tuş atama sayfası o tuş için makro kaydı alabiliyor.
+  Bir makroyu birkaç tuş çalıştırabiliyor, her biri kendi biçimiyle. Kayıt
+  Windows tuşuyla da bitiyor ve sayfadan ayrılırsanız kaybolmuyor. Tuşları
+  makro çalıştıran bir profil makroları da yanına alıyor.
 - **Atamalarınız tek listede:** Tuş atama sayfası, iki katmanda değiştirdiğiniz
   bütün tuşları, ne yaparsa yapsın, **Kaldır** düğmesiyle gösteriyor. Seçili
   tuşta da artık gerçek bir düğme var: **Atamayı kaldır**.
-- **Işıklar sayfasında kaydettikten sonra da Geri al:** son kayıttan önceki
-  ışığı getirir; isterseniz onu kaydedersiniz.
+- **Işıklarda, tuşlarda ve makrolarda kaydettikten sonra da Geri al:** son
+  kayıttan önceki hâli getirir; isterseniz onu kaydedersiniz.
 - **Profiller ne yaptığını söylüyor:** “Klavyeye yükle” ve “Şu anki ayarlarla
   güncelle” yerine **Bu profile geç** ve **Şu anki ayarları buna kaydet** var.
   Her satırda profilin içindekiler ve ne zaman kaydedildiği yazıyor; geçmeden
