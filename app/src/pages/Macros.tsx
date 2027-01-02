@@ -76,6 +76,7 @@ export function Macros({ kb }: { kb: KeyboardInfo }) {
   const budget = budgetOf(rule, limits.budget, kb.device?.macroBytes);
   const full = draft.filter(Boolean).length + fixed.length >= slotsOf(rule, limits.maxSlots);
   const changed = useMacros((s) => dirtySlots(s).length);
+  const unsure = useMacros((s) => s.unsure);
   const closed = aaStatusOf(kb)?.macrosClosed ?? false;
   const readOnly = useWriteBlock(kb, "macros") ?? (closed ? t("mc.closed.title") : null);
 
@@ -127,6 +128,7 @@ export function Macros({ kb }: { kb: KeyboardInfo }) {
 
       <ActionBar
         changes={changed > 0 ? t("bar.macrosChanged", { count: changed }) : null}
+        offer={unsure ? t("err.spark.partly") : null}
         blocked={readOnly ?? (used <= budget ? null : rule === "each" ? t("err.st.macroSteps", { n: STEPS_EACH }) : t("mc.overBudget"))}
         canSave={usb && loaded}
         onSave={save}

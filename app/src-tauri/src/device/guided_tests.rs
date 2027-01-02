@@ -1330,18 +1330,52 @@ fn music_with_pauses_opens_one_stream() {
             assert!(has_back(&sim, old), "{name}: {what}");
             assert_eq!(sim.state().sent(cmd::EFFECT), packets, "{name}: {what}");
         }
-        // A color shown from a page is such a light too, and a game.
+        // A game and the focus timer are such lights too, and share it.
         let opened = sim.state().sent(cmd::EFFECT);
         for i in 0..5 {
-            let color = LiveFrame { colors: vec![(15, [9, 9, 9])], level: 1.0 };
-            a.handle(Request::SetLive(Some(color), FeatureId::LightingPreview));
-            turn(&mut a, at(4000 + 20 * i));
-            turn(&mut a, at(4000 + 20 * i));
-            a.handle(Request::SetLive(None, FeatureId::LightingPreview));
-            lights_up(&mut a, LightLayer::Game, at(4010 + 20 * i));
+            lights_up(&mut a, LightLayer::Game, at(4000 + 20 * i));
+            lights_up(&mut a, LightLayer::Timer, at(4010 + 20 * i));
         }
         assert_eq!(sim.state().sent(cmd::EFFECT) - opened, each, "{name}");
+        // The timer was stopped.
+        a.handle(Request::TurnedOff(LightLayer::Timer.feature()));
+        turn(&mut a, at(4091));
+        assert!(has_back(&sim, old), "{name}");
     }
+}
+
+/// What a page shows its owner ends with their own hand: the light is back at
+/// once, and the page doesn't make the stream of a pause last longer.
+#[test]
+fn a_pages_live_picture_ends_with_the_page() {
+    let dir = TempDir::new("guided-page-ends");
+    let (mut a, sim) = guided("shinetek-ak820max", &dir);
+    worked(&mut a, &[UnlockStep::Effect, UnlockStep::Live]);
+    save(&mut a, 203).unwrap();
+    let old = sim.state().light;
+    let start = Instant::now();
+    let at = |secs: u64| start + Duration::from_secs(secs);
+    let page = |a: &mut Actor, shows: bool, now: Instant| {
+        let color = LiveFrame { colors: vec![(15, [9, 9, 9])], level: 1.0 };
+        a.handle(Request::SetLive(shows.then_some(color), FeatureId::LightingPreview));
+        for _ in 0..2 {
+            turn(a, now);
+        }
+    };
+    page(&mut a, true, at(0));
+    assert!(sim.state().live);
+    page(&mut a, false, at(5));
+    assert!(has_back(&sim, old));
+    // In a pause of the music.
+    lights_up(&mut a, LightLayer::Music, at(10));
+    page(&mut a, true, at(20));
+    page(&mut a, false, at(500));
+    assert!(sim.state().live, "the pause goes on");
+    page(&mut a, true, at(600));
+    turn(&mut a, at(620));
+    assert!(sim.state().live);
+    page(&mut a, false, at(621));
+    assert!(has_back(&sim, old));
 }
 
 /// Painted keys would be saved anew after each stream: they show as they are

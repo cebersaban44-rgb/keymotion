@@ -2752,6 +2752,9 @@ pub struct KeymapLayerState {
     /// LEDs of keys in `assignments` whose default never comes back (their
     /// factory function is one of the keyboard's own): no reset offered.
     pub pinned: Vec<u8>,
+    /// A save of this layer was cut off: the keyboard may hold something else
+    /// than this, until the layer is saved again.
+    pub unsure: bool,
 }
 
 impl From<&StoredLayer> for KeymapLayerState {
@@ -2762,6 +2765,7 @@ impl From<&StoredLayer> for KeymapLayerState {
             fixed: l.fixed.clone(),
             builtin: l.builtin.clone(),
             pinned: l.pinned.clone(),
+            unsure: l.unsure,
         }
     }
 }
@@ -3135,6 +3139,8 @@ pub struct MacrosState {
     /// The keyboard's macro memory they were read from: sent back with a
     /// save (`apply_macros`' `base`; see `KeymapState::source`).
     pub source: Option<String>,
+    /// A save of them was cut off (see `KeymapLayerState::unsure`).
+    pub unsure: bool,
 }
 
 /// A macro slot kept as the keyboard has it.
@@ -3154,6 +3160,7 @@ impl From<&StoredMacros> for MacrosState {
             fixed: m.fixed.iter().map(|f| MacroFixed { slot: f.slot, steps: f.entries }).collect(),
             read_ms: m.read_ms.map(|ms| ms as f64),
             source: m.source.clone(),
+            unsure: m.unsure,
             slots: m.slots.iter().map(|s| s.as_ref().map(MacroInfo::from)).collect(),
             written_ms: m.written_ms.map(|ms| ms as f64),
             budget: BUDGET as u32,

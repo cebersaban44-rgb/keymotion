@@ -188,7 +188,7 @@ export function ActionBar({
     icon = <Info size={20} strokeWidth={1.6} className="text-ink-3" />;
   }
 
-  if (quiet && !pending && status.kind === "idle") return null;
+  if (quiet && !pending && !again && status.kind === "idle") return null;
   return (
     <InfoBar
       floating

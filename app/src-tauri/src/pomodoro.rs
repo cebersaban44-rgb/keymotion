@@ -526,6 +526,7 @@ mod sound {
 
 // ----------------------------------------------------------------- worker
 
+#[cfg_attr(test, derive(Default))]
 struct Inner {
     settings: PomodoroSettings,
     timer: Timer,
@@ -548,9 +549,10 @@ struct Inner {
     try_sounded: bool,
     /// Last frame (and brightness) handed to the device, to send only changes.
     sent: Option<(Vec<(u8, Rgb)>, u8)>,
-    /// Its lights were on then: the device hears when their owner turns them
-    /// off.
+    /// Its lights were on then, and the timer was stopped since
+    /// ([`Self::ended_by_hand`]).
     was_on: bool,
+    stopped: bool,
     model: Option<(String, KeyMap)>,
     /// The series running is one focus block of this many minutes an agent
     /// started (`focus start --for`), the user's settings unchanged.
@@ -567,6 +569,15 @@ impl Inner {
             }
             None => self.settings.clone(),
         }
+    }
+
+    /// Whether its owner has just ended its lights: turned them off, or
+    /// stopped the timer, whose last blink comes first. The device hears it
+    /// once, after the frame that takes them away.
+    fn ended_by_hand(&mut self, lights: bool) -> bool {
+        let off = std::mem::replace(&mut self.was_on, lights) && !lights;
+        let stopped = self.sent.is_none() && std::mem::take(&mut self.stopped);
+        off || stopped
     }
 }
 
@@ -617,6 +628,7 @@ impl PomodoroHandle {
             try_sounded: false,
             sent: None,
             was_on: false,
+            stopped: false,
             model: None,
             once: None,
         }));
@@ -690,6 +702,7 @@ impl PomodoroHandle {
                 PomodoroAction::Start => {
                     // Started again soon after a stop: the screen stays ours.
                     self.live.cancel_return(SOURCE);
+                    inner.stopped = false;
                     inner.timer.start(&s, now)
                 }
                 PomodoroAction::Pause => {
@@ -712,6 +725,10 @@ impl PomodoroHandle {
         tracing::debug!(target: crate::logging::PRESSES, ?action, "pomodoro");
         if let Some(step) = step {
             self.stepped(step, now);
+        }
+        if action == PomodoroAction::Stop {
+            // Only now: the last blink is planned.
+            self.inner.lock().map_err(|_| "pomodoro unavailable")?.stopped = true;
         }
         self.wake();
         self.emit();
@@ -893,7 +910,7 @@ impl PomodoroHandle {
             ));
             inner.sent = frame;
         }
-        if std::mem::replace(&mut inner.was_on, s.lights) && !s.lights {
+        if inner.ended_by_hand(s.lights) {
             let _ = device.send(Request::TurnedOff(LightLayer::Timer.feature()));
         }
         if try_ended {
@@ -1044,6 +1061,26 @@ mod tests {
         assert_eq!(t.start(&s, 40.0 * M), None);
         assert_eq!(t.state(s.clone(), 41.0 * M).remaining_ms, 14.0 * M);
         assert_eq!(t.tick(&s, 55.0 * M), Some(Step::Phase));
+    }
+
+    #[test]
+    fn a_timer_ended_by_hand_lets_go_of_the_keys() {
+        let shows = || Some((vec![(1, [0, 255, 0])], 5));
+        let mut i = Inner::default();
+        assert!(!i.ended_by_hand(true));
+        // It runs, and its series ends by itself.
+        for sent in [shows(), None] {
+            i.sent = sent;
+            assert!(!i.ended_by_hand(true));
+        }
+        // Stopped: after the last blink, and once.
+        (i.sent, i.stopped) = (shows(), true);
+        assert!(!i.ended_by_hand(true));
+        i.sent = None;
+        assert!(i.ended_by_hand(true));
+        assert!(!i.ended_by_hand(true));
+        // Its lights are turned off.
+        assert!(i.ended_by_hand(false) && !i.ended_by_hand(false));
     }
 
     #[test]

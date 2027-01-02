@@ -740,8 +740,8 @@ export async function choosePath(folder: boolean): Promise<ChosenPath | null> {
 
 // Browser-only stand-in for the app's keymap record.
 let mockKeymap: KeymapState = {
-  base: { assignments: [], writtenMs: null, fixed: [], builtin: [], pinned: [] },
-  fn: { assignments: [], writtenMs: null, fixed: [], builtin: [], pinned: [] },
+  base: { assignments: [], writtenMs: null, fixed: [], builtin: [], pinned: [], unsure: false },
+  fn: { assignments: [], writtenMs: null, fixed: [], builtin: [], pinned: [], unsure: false },
   readMs: null,
   source: null,
 };
@@ -804,7 +804,7 @@ export function applyKeymap(
       if (base !== null && base !== mockSource) {
         throw new Error("the keyboard's keys changed in another program since Keymotion read them; nothing was written");
       }
-      mockKeymap = { ...mockKeymap, [layer]: { assignments, writtenMs: Date.now(), fixed: [], builtin: [], pinned: [] } };
+      mockKeymap = { ...mockKeymap, [layer]: { assignments, writtenMs: Date.now(), fixed: [], builtin: [], pinned: [], unsure: false } };
       mockGiveKeys(layer, assignments);
       mockSaved("keymap");
       return getKeymapState("");
@@ -939,6 +939,7 @@ let mockMacros: MacrosState = {
   fixed: [],
   readMs: null,
   source: null,
+  unsure: false,
 };
 
 /** The macros of the keyboards with this record id
@@ -2159,8 +2160,8 @@ async function mockLoadProfilePart(modelId: string, id: string, part: ProfilePar
   }
   if (part === "keymap" && p.keymap) {
     mockKeymap = {
-      base: { assignments: p.keymap.base, writtenMs: Date.now(), fixed: [], builtin: [], pinned: [] },
-      fn: { assignments: p.keymap.fn, writtenMs: Date.now(), fixed: [], builtin: [], pinned: [] },
+      base: { assignments: p.keymap.base, writtenMs: Date.now(), fixed: [], builtin: [], pinned: [], unsure: false },
+      fn: { assignments: p.keymap.fn, writtenMs: Date.now(), fixed: [], builtin: [], pinned: [], unsure: false },
       readMs: null,
       source: null,
     };

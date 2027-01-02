@@ -40,6 +40,9 @@ export interface KeymapStore {
   /** Keys with an action whose default never comes back (their factory
    *  function is one of the keyboard's own): no reset. */
   pinned: Record<KeymapLayer, number[]>;
+  /** A save of the layer was cut off: what the keyboard has is not sure
+   *  until the next one. */
+  unsure: Record<KeymapLayer, boolean>;
   /** So many keys of the keyboard can be changed at the same time
    *  (`KeyboardLimits.changedKeys`); the page says. */
   most: number | undefined;
@@ -157,6 +160,7 @@ export const useKeymap = create<KeymapStore>((set, get) => {
     fixed: fixedOf(state),
     builtin: { base: [...state.base.builtin], fn: [...state.fn.builtin] },
     pinned: { base: [...state.base.pinned], fn: [...state.fn.pinned] },
+    unsure: { base: state.base.unsure, fn: state.fn.unsure },
     readMs: state.readMs,
     source: state.source,
   });
@@ -167,6 +171,7 @@ export const useKeymap = create<KeymapStore>((set, get) => {
     fixed: { base: [], fn: [] },
     builtin: { base: [], fn: [] },
     pinned: { base: [], fn: [] },
+    unsure: { base: false, fn: false },
     most: undefined,
     full: false,
     readMs: null,
@@ -252,7 +257,8 @@ export const useKeymap = create<KeymapStore>((set, get) => {
       const before = [get().saved, get().draft];
       try {
         await saveChosen(get, update);
-        for (const layer of dirtyLayers(get())) {
+        const { unsure } = get();
+        for (const layer of LAYERS.filter((l) => unsure[l] || dirtyLayers(get()).includes(l))) {
           // "AA": refused when the keys changed on the keyboard since `source`.
           const state = await applyKeymap(layer, toAssignments(get().draft[layer]), get().source, opts?.skipKeyCheck);
           const r = record(state);
@@ -397,7 +403,7 @@ export async function adoptKeymapRecord(recordId: string) {
   const sameFixed = LAYERS.every((l) => store.fixed[l].join(",") === fixed[l].join(","));
   if (old && sameFixed && LAYERS.every((l) => sameLayer(old[l], saved[l]))) {
     // Read again, the same keys: the draft still fits.
-    useKeymap.setState({ readMs: state.readMs, source: state.source });
+    useKeymap.setState({ unsure: { base: state.base.unsure, fn: state.fn.unsure }, readMs: state.readMs, source: state.source });
     persist({
       modelId: recordId,
       draft: store.draft,
@@ -414,6 +420,7 @@ export async function adoptKeymapRecord(recordId: string) {
       fixed,
       builtin,
       pinned: { base: [...state.base.pinned], fn: [...state.fn.pinned] },
+      unsure: { base: state.base.unsure, fn: state.fn.unsure },
       readMs: state.readMs,
       source: state.source,
       draft: clone(saved),

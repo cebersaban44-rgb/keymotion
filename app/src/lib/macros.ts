@@ -36,6 +36,9 @@ export interface MacroStore {
   /** The keyboard's macro memory `saved` was read from ("AA"): sent with a
    *  save, which the keyboard refuses when it changed since. */
   source: string | null;
+  /** A save of them was cut off: what the keyboard has is not sure until the
+   *  next one. */
+  unsure: boolean;
   limits: MacroLimits;
   /** Edits being made; equals `saved` when nothing is pending. */
   draft: Slots;
@@ -112,6 +115,7 @@ export const useMacros = create<MacroStore>((set, get) => {
     fixed: state.fixed,
     readMs: state.readMs,
     source: state.source,
+    unsure: state.unsure,
     limits: {
       budget: state.budget,
       maxSlots: state.maxSlots,
@@ -133,6 +137,7 @@ export const useMacros = create<MacroStore>((set, get) => {
     fixed: [],
     readMs: null,
     source: null,
+    unsure: false,
     limits: DEFAULT_LIMITS,
     draft: [],
     selected: null,
@@ -232,7 +237,7 @@ export async function adoptMacrosRecord(recordId: string) {
   const sameFixed = JSON.stringify(store.fixed) === JSON.stringify(state.fixed);
   if (loaded && store.saved && sameFixed && dirtySlots({ saved: store.saved, draft: saved }).length === 0) {
     // Read again, the same macros: the draft still fits.
-    useMacros.setState({ readMs: state.readMs, source: state.source });
+    useMacros.setState({ unsure: state.unsure, readMs: state.readMs, source: state.source });
     persist({ modelId: recordId, draft: store.draft, selected: store.selected, source: state.source });
     return;
   }
@@ -243,6 +248,7 @@ export async function adoptMacrosRecord(recordId: string) {
       fixed: state.fixed,
       readMs: state.readMs,
       source: state.source,
+      unsure: state.unsure,
       draft: clone(saved),
       selected: null,
     });

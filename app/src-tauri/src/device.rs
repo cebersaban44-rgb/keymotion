@@ -539,8 +539,8 @@ pub enum Request {
     /// One background light layer (see [`LightLayer`]): streamed while no
     /// UI preview (`SetLive`) is set. `None` takes the layer away.
     SetLayer(LightLayer, Option<LiveFrame>),
-    /// Its owner turned this feature off: no live stream stays open for its
-    /// lights ([`STREAM_STAYS`]). After the `SetLayer` that takes them away.
+    /// Its owner turned this feature off, or stopped it: no live stream stays
+    /// open for its lights ([`STREAM_STAYS`]). After the `SetLayer` that takes them away.
     TurnedOff(FeatureId),
     /// A game wants the keyboard left alone (see `Actor::quiet`).
     SetQuiet(Quiet),
@@ -976,7 +976,8 @@ impl LightLayer {
 /// ([`STREAM_STAYS`]).
 struct StreamStays {
     until: Instant,
-    /// The features whose lights showed last, of those that stay.
+    /// The features whose lights showed last, of those that stay. Not what a
+    /// page shows: that ends by its owner's own hand.
     of: Vec<FeatureId>,
 }
 
@@ -4267,8 +4268,7 @@ impl Actor {
             self.stream_stays = None;
             return;
         }
-        let layers = self.showing().into_iter().filter(|l| !l.brief()).map(LightLayer::feature);
-        let of: Vec<FeatureId> = self.live.is_some().then_some(self.live_by).into_iter().chain(layers).collect();
+        let of: Vec<FeatureId> = self.showing().into_iter().filter(|l| !l.brief()).map(LightLayer::feature).collect();
         if !of.is_empty() {
             self.stream_stays = Some(StreamStays { until: now + STREAM_STAYS, of });
         } else if self.stream_stays.as_ref().is_some_and(|stays| now >= stays.until) {
@@ -7727,6 +7727,9 @@ mod tests {
             let cut = current(&a.keymaps, &a.macros);
             assert_eq!((&cut.keymap, &cut.macros), (&before.keymap, &before.macros), "the record of old");
             assert!(cut.unsure.base && cut.unsure.macros && !cut.unsure.fn_layer);
+            let page = crate::dto::KeymapState::from(&a.keymaps.models[&usb.record_id]);
+            assert!(page.base.unsure && !page.fn_layer.unsure, "the page offers to save them again");
+            assert!(crate::dto::MacrosState::from(&a.macros.models[&usb.record_id]).unsure);
             assert!(!own.on_keyboard(&cut));
             // Also after the app was started again, for the next one.
             assert_eq!(settings::load_keymaps(&dir.0), a.keymaps);

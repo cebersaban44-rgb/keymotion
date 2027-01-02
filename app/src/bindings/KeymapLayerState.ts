@@ -30,4 +30,9 @@ builtin: Array<number>,
  * LEDs of keys in `assignments` whose default never comes back (their
  * factory function is one of the keyboard's own): no reset offered.
  */
-pinned: Array<number>, };
+pinned: Array<number>, 
+/**
+ * A save of this layer was cut off: the keyboard may hold something else
+ * than this, until the layer is saved again.
+ */
+unsure: boolean, };
