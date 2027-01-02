@@ -1,22 +1,22 @@
 ---
 title: Profiller
-description: Işık, tuş atama ve makrolarınızı adlandırılmış setler olarak saklayın; birini tek seferde klavyeye yükleyin ya da öndeki programa göre seçilsin.
+description: Işık, tuş atama ve makrolarınızı adlandırılmış setler olarak saklayın; tek seferde birinden ötekine geçin ya da öndeki programa göre seçilsin.
 ---
 
 import Screenshot from "~/components/Screenshot.astro";
 import { Aside, Steps } from "@astrojs/starlight/components";
 
-Profil, klavye ayarlarından oluşan adlandırılmış bir settir: ışık, tuş atama, makrolar ve isterseniz bir ekran görseli. Bir profili yüklediğinizde klavye bunların hepsini tek seferde alır; örneğin iş için bir set, oyun için başka bir set tutabilirsiniz. [Uygulamaya göre](#uygulamaya-göre) açıkken profil, programlar arasında geçtikçe kendiliğinden değişir.
+Profil, klavye ayarlarından oluşan adlandırılmış bir settir: ışık, tuş atama, makrolar ve isterseniz bir ekran görseli. Bir profile geçtiğinizde klavye bunların hepsini tek seferde alır; örneğin iş için bir set, oyun için başka bir set tutabilirsiniz. [Uygulamaya göre](#uygulamaya-göre) açıkken profil, programlar arasında geçtikçe kendiliğinden değişir.
 
-<Screenshot name="profiles" alt="Biri Klavyede diye işaretli iki kayıtlı profil, Varsayılan profil ve yeni profile neler gireceğinin seçimiyle Profiller sayfası" />
+<Screenshot name="profiles" alt="Biri Şu an klavyede diye işaretli iki kayıtlı profil, Fabrika ayarları ve yeni profile neler gireceğinin seçimiyle Profiller sayfası" />
 
 ## Sayfada neler var
 
-Her satırda profilin adı ve neleri tuttuğunu söyleyen bir cümle durur; örneğin *Nefes efekti, parlaklık 4, tuş atamada 3 değişiklik ve 2 makro.* **Klavyede** işareti, bütün ayarları klavyedekilerle eşleşen profili gösterir.
+Her satırda profilin adı, içindekiler ve en son ne zaman kaydedildiği yazar; örneğin *İçindekiler: Nefes, 3 tuş ataması ve 2 makro. Son kayıt: 2 Oca, 11:31.* **Şu an klavyede** işareti, bütün ayarları klavyedekilerle eşleşen profili gösterir; ötekilerde **Klavyede başka ayarlar var** yazar.
 
-Listenin en altında her zaman **Varsayılan** profil durur. Klavyenin fabrika ışığını ve tuş düzenini tutar, makro içermez. Yeniden adlandırılamaz, değiştirilemez ve silinemez; bu yüzden onu yüklemek fabrika ışığına ve tuşlarına dönmenin bir yoludur. AK820 MAX gibi, fabrika ışığını Keymotion'ın bilmediği bir klavyede tuşları ve makroları geri getirir, ışığa dokunmaz.
+Listenin en altında her zaman **Fabrika ayarları** durur: klavyenin ilk ışığı ve tuş düzeni, makro yok. **Fabrika ayarlarına dön** onları geri getirir; bu satır yeniden adlandırılamaz, değiştirilemez ve silinemez. AK820 MAX gibi, fabrika ışığını Keymotion'ın bilmediği bir klavyede satırın adı **Fabrika tuş düzeni**dir: tuşları geri getirir, makroları siler, ışığa dokunmaz.
 
-Listenin altındaki **Yeni profile neler girsin** bölümü, yeni bir profilin hangi bölümleri alacağını belirler: **Işık**, **Tuş atama**, **Makrolar** ve **Ekran görseli**. İlk üçü başta işaretlidir. **Ekran görseli** işaretliyse profil yüklenirken görsel de klavyenin ekranına yüklenir; bu birkaç dakika sürebilir.
+Listenin altındaki **Yeni profile neler girsin** bölümü, yeni bir profilin hangi bölümleri alacağını belirler: **Işık**, **Tuş atama**, **Makrolar** ve **Ekran görseli**. İlk üçü başta işaretlidir. **Ekran görseli** işaretliyse profile geçerken görsel de klavyenin ekranına yüklenir; bu birkaç dakika sürebilir.
 
 ## Profil oluşturun
 
@@ -34,35 +34,35 @@ Profil, Keymotion'ın klavyeye en son kaydettiği ayarları alır. Henüz kaydet
 
 Her ad bir kez kullanılabilir ve en çok 40 karakter olabilir. En çok 100 profil saklayabilirsiniz.
 
-## Profili klavyeye yükleyin
+## Bir profile geçin
 
-Yükleme, profili diğer sayfalardaki kaydetme düğmeleri gibi klavyenin belleğine kaydeder. Bunun için USB kablosu takılı olmalıdır (klavyede bağlantı anahtarı varsa USB'ye alın).
+Geçiş, profili diğer sayfalardaki kaydetme düğmeleri gibi klavyenin belleğine kaydeder. Bunun için USB kablosu takılı olmalıdır (klavyede bağlantı anahtarı varsa USB'ye alın).
 
 <Steps>
 
-1. Profilin satırında **Klavyeye yükle**'ye tıklayın.
-2. Satırın altındaki onay metnini okuyun. Metin neyin kaydedileceğini, ekran görselinin değişip değişmeyeceğini, bu bölümlerdeki kaydedilmemiş değişikliklerin silinip silinmeyeceğini ve ne kadar süreceğini söyler.
-3. Yeniden **Klavyeye yükle**'ye ya da **Vazgeç**'e tıklayın.
+1. Profilin satırında **Bu profile geç**'e tıklayın.
+2. Satırın altındaki soruyu okuyun. Klavyede nelerin değişeceğini ve ne kadar süreceğini söyler; şu anki ayarlarınız hiçbir profilde kayıtlı değilse ya da kaydedilmemiş değişiklikler silinecekse onu da yazar. Şu anki ayarları saklamak için **Vazgeç**'e tıklayıp önce onlardan bir profil oluşturun.
+3. **Geç**'e ya da **Vazgeç**'e tıklayın.
 
 </Steps>
 
-<Screenshot name="profile-load" alt="Bir profilin satırının altındaki yükleme onayı: klavyeye neyin kaydedileceği, ne kadar süreceği, Vazgeç ve Klavyeye yükle düğmeleri" />
+<Screenshot name="profile-load" alt="Bir profilin satırının altındaki soru: klavyede nelerin değişeceği, ne kadar süreceği, Vazgeç ve Geç düğmeleri" />
 
-Yalnızca klavyedekinden farklı olan bölümler, sırayla kaydedilir. Satır her bölümü ilerledikçe gösterir; **Vazgeç** bir sonraki bölümden önce durdurur, o ana kadar yüklenen bölümler klavyede kalır. Yükleme bitince sayfanın üstündeki bir satır profilin yüklendiğini söyler. Ekran görseli de yüklendiyse GIF sayfasını görmek için klavyede Fn+Home'a basmanızı da söyler.
+Yalnızca klavyedekinden farklı olan bölümler, sırayla kaydedilir. Satır her bölümü ilerledikçe gösterir; **Vazgeç** bir sonraki bölümden önce durdurur, o ana kadar kaydedilen bölümler klavyede kalır. Bitince sayfanın üstündeki bir satır profile geçildiğini söyler. Ekran görseli de yüklendiyse GIF sayfasını görmek için klavyede Fn+Home'a basmanızı da söyler.
 
-Bir profili, saatin yanındaki Keymotion simgesinin menüsünde **Profiller** altından da seçebilirsiniz. Bu, sayfayı o profilin onayıyla açar; siz onaylamadan hiçbir şey kaydedilmez.
+Bir profili, saatin yanındaki Keymotion simgesinin menüsünde **Profiller** altından da seçebilirsiniz. Bu, sayfayı o profilin sorusuyla açar; siz onaylamadan hiçbir şey kaydedilmez.
 
-[Ayarlarını bildiren bir klavyede](/keymotion/tr/help/keyboards/#ayarlarını-bildiren-klavyeler) yükleme, başka bir programın klavyede ayarladıklarını korur; uygulamaya göre profillerde de: "Başka bir programda ayarlanan tuşlar olduğu gibi bırakıldı." Profilin makroları başka bir programda yapılan makroların yerini alacaksa yüklenmez: "Profilin makroları yüklenmedi: başka bir programda yapılan makroların yerini alırlardı."
+[Ayarlarını bildiren bir klavyede](/keymotion/tr/help/keyboards/#ayarlarını-bildiren-klavyeler) geçiş, başka bir programın klavyede ayarladıklarını korur; uygulamaya göre profillerde de: "Başka bir programda ayarlanan tuşlar olduğu gibi bırakıldı." Profilin makroları başka bir programda yapılan makroların yerini alacaksa kaydedilmez: "Profilin makroları klavyeye kaydedilmedi: başka bir programda yapılan makroların yerini alırlardı."
 
-Bir profilde bu klavyede olmayan bir bölüm bulunabilir, örneğin Keymotion'ın önceki bir sürümüyle kaydedilmiş tuş başına renk ya da makrolar. O bölüm yüklenmez, gerisi yüklenir; hangisi olduğu profilin satırında **Bu klavyede olmadığı için yüklenmeyen** diye yazar. Uygulamaya göre profillerde de böyledir.
+Bir profilde bu klavyede olmayan bir bölüm bulunabilir, örneğin Keymotion'ın önceki bir sürümüyle kaydedilmiş tuş başına renk ya da makrolar. O bölüm atlanır, gerisi kaydedilir; hangisi olduğu profilin satırında **Bu klavyede olmadığı için kullanılmayan** diye yazar. Uygulamaya göre profillerde de böyledir.
 
-<Aside type="note" title="Klavyeye yükle kullanılamıyorsa">
-Kablo takılı değilse sayfada **Yüklemek için USB kablosunu takın; klavyede bağlantı anahtarı varsa USB'ye alın.** yazar. Ekrana bir görsel yüklenirken **Ekrana bir yükleme sürüyor. Bittikten sonra yükleyin.** yazar. Başka bir klavye modeli için yapılmış bir profil yüklenemez.
+<Aside type="note" title="Bu profile geç kullanılamıyorsa">
+Kablo takılı değilse sayfada **Yüklemek için USB kablosunu takın; klavyede bağlantı anahtarı varsa USB'ye alın.** yazar. Ekrana bir görsel yüklenirken **Ekrana bir yükleme sürüyor. Bitince profile geçebilirsiniz.** yazar. Başka bir klavye modeli için yapılmış bir profile geçilemez.
 </Aside>
 
 ## Profili değiştirin, çoğaltın, dışa aktarın ya da silin
 
-- **Şu anki ayarlarla güncelle**, profilin tuttuğu bölümleri Keymotion'ın klavyeye en son kaydettiği ayarlarla değiştirir. **Güncelle** ile onaylayın.
+- **Şu anki ayarları buna kaydet**, profilin tuttuğu bölümleri Keymotion'ın klavyeye en son kaydettiği ayarlarla değiştirir. Profilin eski hâli silinir. **Kaydet** ile onaylayın.
 - **⋯** düğmesi diğer seçenekleri açar:
   - **Yeniden adlandır** ile yeni bir ad yazıp **Kaydet**'e tıklarsınız.
   - **Çoğalt**, adının sonunda "kopyası" olan bir kopya ekler.
@@ -98,7 +98,7 @@ Listenin altındaki **Uygulamaya göre** bölümü, programlar arasında geçtik
   - **Bir profile geçsin**: seçtiğiniz profil klavyeye kaydedilir;
   - **Olduğu gibi kalsın**: kaydedilen profil siz değiştirene kadar kalır.
 
-  Bu arada klavyede elle bir şey değiştirdiyseniz, örneğin bir profil yüklediyseniz ya da ışığı kaydettiyseniz, klavye bıraktığınız gibi kalır. Yalnız ışığı değişen kurallarda klavye kendi ışığına kendiliğinden döner.
+  Bu arada klavyede elle bir şey değiştirdiyseniz, örneğin bir profile geçtiyseniz ya da ışığı kaydettiyseniz, klavye bıraktığınız gibi kalır. Yalnız ışığı değişen kurallarda klavye kendi ışığına kendiliğinden döner.
 
 - **Günün son kaydı geri dönüşe ayrılır.** **Olduğu gibi kalsın**'ı seçmediyseniz, gün içinde tek kayıt hakkı kaldığında profil kaydedilmez; böylece klavye oyundan sonra yine geri dönebilir.
 - **Başka bir klavye modeli için yapılmış profil atlanır.** Klavyeye hiçbir şey kaydedilmez ve günlük 20 kayda sayılmaz.
