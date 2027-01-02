@@ -464,7 +464,11 @@ export const SCENARIOS = [
     sim: "aa769",
     short: true,
     async run(h) {
-      const tap = tapper(h);
+      const click = tapper(h);
+      const tap = async (selector) => {
+        await h.until(`!!document.querySelector(${JSON.stringify(`${selector}:not([disabled])`)})`, `${selector} to be there`);
+        await click(selector);
+      };
       const kb = await h.until(`${KEYBOARDS}.find((k) => k.modelId === "ajazz-ak980-pro") ?? null`, "the simulated AK980 PRO", 40000);
       // The question the app asks before the first write to this firmware.
       await h.invoke("confirm_firmware", { firmware: kb.firmware });
@@ -501,7 +505,6 @@ export const SCENARIOS = [
 
       // Macros: record, choose the key on the drawing, save.
       await tap('[data-nav="macros"]');
-      await h.until(`!!document.querySelector("[data-macro-new]:not([disabled])")`, "the Macros page");
       await tap("[data-macro-new]");
       await tap("[data-recorder-start]");
       await settles(h, phase, "on", "it records");

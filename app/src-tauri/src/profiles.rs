@@ -1000,9 +1000,10 @@ pub fn info(
     let (absent, to_write): (Vec<_>, Vec<_>) = differ.into_iter().partition(|&part| p.absent(part, current));
     // By what they type, wherever they are and whatever they are called.
     let kept = |m: &StoredMacro| p.macros.iter().flatten().flatten().any(|own| own.steps == m.steps);
-    let macros_gone = match to_write.contains(&ProfilePart::Macros) {
-        true => current.macros.iter().flatten().filter(|m| !kept(m)).count() as u32,
-        false => 0,
+    let macros_gone = if to_write.contains(&ProfilePart::Macros) {
+        current.macros.iter().flatten().filter(|m| !kept(m)).count() as u32
+    } else {
+        0
     };
     ProfileInfo {
         id: p.id.clone(),
