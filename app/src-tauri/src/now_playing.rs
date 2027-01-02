@@ -166,7 +166,7 @@ fn run(app: AppHandle, live: Arc<LiveHandle>, state: Arc<NowPlaying>) {
                             if let Ok(mut slot) = state.cover.lock() {
                                 *slot = cover;
                             }
-                            tracing::info!(app = %c.info.app, "track settled");
+                            tracing::info!("track settled");
                             let _ = app.emit(EVENT_NOW_PLAYING, c.info.clone());
                             live.set_track(Some(c.info.clone()));
                         }

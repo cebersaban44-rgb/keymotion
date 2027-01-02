@@ -7,8 +7,10 @@
 //!   so), so the folder never holds more than a few tens of megabytes.
 //! * Every line is redacted before it is written ([`redact`]): web addresses
 //!   keep only their host (a calendar address is a secret) and the Windows
-//!   user name in paths is replaced. Code never logs reminder titles or
-//!   meeting names in the first place.
+//!   user name in paths is replaced. Code never logs reminder titles,
+//!   meeting names or the names of Bluetooth devices in the first place.
+//! * What a press of a quick action key did never gets to the file
+//!   ([`PRESSES`]).
 //! * A panic writes a short crash note (`crash-….txt`) next to the logs:
 //!   version, time, thread, message and source location. The next start
 //!   offers the newest one once for reporting ([`unseen_crash`]).
@@ -35,6 +37,10 @@ const CRASH_MESSAGE_MAX: usize = 2_000;
 const CRASH_OFFER_AGE: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 /// Holds the name of the newest crash note offered so far.
 const CRASH_SEEN: &str = "crash.seen";
+/// The target of every line about a press of a quick action key. Such a line
+/// is for the console of a development build and never for the file, at no
+/// level `RUST_LOG` can set: the privacy page says that no press is stored.
+pub const PRESSES: &str = "presses";
 const FULL_NOTE: &str = "-- today's log reached its size limit; later lines are left out --\n";
 
 struct OpenFile {
@@ -136,6 +142,11 @@ fn write_line(bytes: &[u8]) {
     IN_SINK.with(|f| f.set(false));
 }
 
+/// Whether a line may go to the file.
+fn for_the_file(line: &tracing::Metadata<'_>) -> bool {
+    line.target() != PRESSES
+}
+
 /// `MakeWriter` for the file layer: each event is formatted into one
 /// buffer and handed to the sink as a whole line when the writer drops.
 #[derive(Clone, Copy)]
@@ -173,12 +184,13 @@ impl Drop for LineWriter {
 /// Install the global subscriber (console in development builds, the daily
 /// file always) and the panic hook. `RUST_LOG` overrides the `info` level.
 pub fn init() {
+    use tracing_subscriber::fmt::writer::MakeWriterExt;
     use tracing_subscriber::layer::SubscriberExt;
     use tracing_subscriber::util::SubscriberInitExt;
     let filter = tracing_subscriber::EnvFilter::try_from_default_env()
         .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info"));
     let console = cfg!(debug_assertions).then(tracing_subscriber::fmt::layer);
-    let file = tracing_subscriber::fmt::layer().with_ansi(false).with_writer(FileWriter);
+    let file = tracing_subscriber::fmt::layer().with_ansi(false).with_writer(FileWriter.with_filter(for_the_file));
     tracing_subscriber::registry().with(filter).with(console).with(file).init();
     install_panic_hook();
 }
@@ -401,7 +413,22 @@ fn redact_user_paths(text: &str) -> String {
 pub fn redact(text: &str) -> String {
     static USER: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
     let user = USER.get_or_init(|| std::env::var("USERNAME").ok());
-    redact_folder(&redact_user_paths(&redact_urls(text)), user.as_deref().unwrap_or_default())
+    redact_folder(&redact_user_paths(&redact_urls(&redact_devices(text))), user.as_deref().unwrap_or_default())
+}
+
+/// The name in a line about a Bluetooth device. 1.4.2 and earlier wrote one
+/// whenever a paired device came or went, somebody's phone or hearing aid as
+/// much as a keyboard, and their files stay for days. Nothing writes such a
+/// line any more; one that did would lose the name here too.
+fn redact_devices(text: &str) -> String {
+    const NAME: &str = " name=";
+    text.split_inclusive('\n')
+        .map(|line| {
+            let named = line.find("Bluetooth").and_then(|at| Some(at + line[at..].find(NAME)? + NAME.len()));
+            let end = if line.ends_with('\n') { "\n" } else { "" };
+            named.map_or_else(|| line.to_string(), |at| format!("{}[redacted]{end}", &line[..at]))
+        })
+        .collect()
 }
 
 /// The Windows user's own name as a folder anywhere else in a path
@@ -422,6 +449,36 @@ fn redact_folder(text: &str, name: &str) -> String {
             }
         })
         .collect()
+}
+
+/// What `f` hands to the file on this thread, at the finest level there is,
+/// before [`redact`].
+#[cfg(test)]
+pub fn file_lines(f: impl FnOnce()) -> String {
+    use tracing_subscriber::fmt::writer::MakeWriterExt;
+    #[derive(Clone, Default)]
+    struct Kept(std::sync::Arc<Mutex<Vec<u8>>>);
+    impl Write for Kept {
+        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(buf);
+            Ok(buf.len())
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+    let kept = Kept::default();
+    let writer = kept.clone();
+    let writer = move || writer.clone();
+    let file = tracing_subscriber::fmt()
+        .with_max_level(tracing::Level::TRACE)
+        .with_ansi(false)
+        .with_writer(writer.with_filter(for_the_file))
+        .finish();
+    tracing::subscriber::with_default(file, f);
+    let bytes = kept.0.lock().unwrap().clone();
+    String::from_utf8(bytes).unwrap()
 }
 
 #[cfg(test)]
@@ -460,6 +517,41 @@ mod tests {
         assert!(mark_crash_seen(&dir, "../crash-x.txt").is_err());
         assert!(mark_crash_seen(&dir, "notes.txt").is_err());
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_press_never_gets_to_the_file() {
+        let lines = file_lines(|| {
+            tracing::error!(target: PRESSES, "a press");
+            tracing::trace!("anything else");
+        });
+        assert!(lines.contains("anything else") && !lines.contains("a press"), "{lines}");
+    }
+
+    #[test]
+    fn bluetooth_devices_lose_their_names() {
+        for (line, kept) in [
+            // As 1.4.2 wrote them.
+            (
+                "2026-12-30T08:00:00Z  INFO keymotion_lib::device: Bluetooth keyboard connected name=Ayşe's iPhone\n",
+                "2026-12-30T08:00:00Z  INFO keymotion_lib::device: Bluetooth keyboard connected name=[redacted]\n",
+            ),
+            (
+                "Bluetooth keyboard not connected any more name=a b=c",
+                "Bluetooth keyboard not connected any more name=[redacted]",
+            ),
+            // As this version did before it came out.
+            (
+                "a mouse on Bluetooth, left out of the keyboards name=x",
+                "a mouse on Bluetooth, left out of the keyboards name=[redacted]",
+            ),
+        ] {
+            assert_eq!(redact(line), kept);
+        }
+        assert_eq!(redact("Bluetooth name=x\nname=y\n"), "Bluetooth name=[redacted]\nname=y\n", "its own line only");
+        for line in ["BLE scan failed: Bluetooth is off", "old keyboard backup removed file=a.json", "pattern name=x"] {
+            assert_eq!(redact(line), line);
+        }
     }
 
     #[test]

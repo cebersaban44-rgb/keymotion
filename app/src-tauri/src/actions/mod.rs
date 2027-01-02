@@ -11,8 +11,9 @@
 //! * The listener exists only while some action is on. With none, nothing
 //!   of the kind runs.
 //! * What the user types is never read (`action_keys` says how that is
-//!   kept). The log has the kind of an action and what came of it, never a
-//!   name, a path or an address; usage data has none of it either.
+//!   kept). A press leaves nothing in the log file, whatever came of it: its
+//!   lines are [`PRESSES`]. Usage data has only that quick actions were used
+//!   on a day.
 //! * Nobody but the user makes, changes or starts one: no command of
 //!   keymotion-cli or its pipe touches this module.
 //! * With the keyboard simulator the real keyboard is not listened to and
@@ -28,6 +29,7 @@ pub mod rules;
 use crate::device::DeviceHandle;
 use crate::dto::{KeyActionInfo, PomodoroStatus, TrayTexts};
 use crate::games::GamesHandle;
+use crate::logging::PRESSES;
 use crate::pomodoro::{PomodoroAction, PomodoroHandle};
 use crate::profiles::ProfileStore;
 use crate::settings::Keymaps;
@@ -342,15 +344,9 @@ impl ActionsHandle {
     /// it stands for something there, not here.
     pub fn pressed(&self, slot: u8, at: Instant, from: Option<Ids>) -> Option<ActionOutcome> {
         (slot < SLOTS).then_some(())?;
-        let waited = at.elapsed();
         let action = self.inner.lock().ok()?.book.get(slot).cloned();
         let action = action.filter(|a| self.with_keymaps(|k| on_its_key(k, a, from)).unwrap_or_default());
         let outcome = rules::press(&self.rules, slot, at, action.as_ref(), self);
-        // How long the press waited for others, and what it then took: a
-        // slow program holds up every key after it.
-        let (waited_ms, took_ms) = (waited.as_millis() as u64, at.elapsed().saturating_sub(waited).as_millis() as u64);
-        let kind = action.as_ref().map_or("none", |a| a.job.kind());
-        tracing::info!(kind, ?outcome, waited_ms, took_ms, "action key");
         let _ = self.app.emit(EVENT_PRESSED, ActionPressed { slot, outcome });
         if outcome == ActionOutcome::Ran {
             // That it was used, never what it opened.
@@ -361,7 +357,7 @@ impl ActionsHandle {
                 b.set_tried(slot);
                 Ok(())
             }) {
-                tracing::warn!("{e}");
+                tracing::warn!(target: PRESSES, "{e}");
             }
         }
         Some(outcome)
@@ -669,8 +665,8 @@ impl Hands for ActionsHandle {
         let (title, body) = words(&texts, action, key.as_deref(), what);
         let app_id = crate::notify::app_id(&self.app.config().identifier);
         match crate::notify::show(&app_id, &title, &body) {
-            Ok(()) => tracing::info!(?what, "action notification given to Windows"),
-            Err(e) => tracing::warn!(?what, "action notification not shown: {e}"),
+            Ok(()) => tracing::debug!(target: PRESSES, ?what, "action notification given to Windows"),
+            Err(e) => tracing::warn!(target: PRESSES, ?what, "action notification not shown: {e}"),
         }
     }
 }
