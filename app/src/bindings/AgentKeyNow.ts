@@ -11,6 +11,6 @@ export type AgentKeyNow = { key: string, layer: KeymapLayer, action: KeyActionIn
  */
 name: string | null, 
 /**
- * How many keys a macro presses.
+ * How many keys a macro presses, those held with others among them.
  */
 presses: number | null, };

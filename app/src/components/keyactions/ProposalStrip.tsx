@@ -21,6 +21,7 @@ import { useMacros } from "../../lib/macros";
 import { secondsOf } from "../../lib/macroSpeed";
 import { declineProposal, hindranceOf, keysLost, openProposal, pressesEnter, stepsOf, useProposals, verdictsOn, type Hindrance } from "../../lib/proposals";
 import { useRecorder } from "../../lib/recorder";
+import { pressesOf } from "../../lib/recording";
 import { useApp } from "../../lib/store";
 import type { ReadyShortcut } from "../../lib/windowsShortcuts";
 import { InfoBar } from "../controls";
@@ -181,6 +182,7 @@ function Change({ change, kb, capOf, catalog, ready, macroNames }: Words & { cha
   const { layer, job } = change;
   const has = k && saved?.[layer][k.led];
   const view = has ? viewOf(has, actions, {}, { keyboard: recordId, layer, led: k.led, saved: has }) : null;
+  const steps = job.kind === "macro" ? stepsOf(job.presses) : [];
   const now = has && (view ? actionSays(view, t) : actionText(has, catalog, t, macroNames, layout, ready));
   return (
     <li className="flex items-start gap-3 rounded-lg px-2 py-1.5" data-proposal-key={`${layer}:${change.key}`}>
@@ -195,7 +197,7 @@ function Change({ change, kb, capOf, catalog, ready, macroNames }: Words & { cha
               {job.presses.map((p) => comboText(p, catalog, layout)).join("  ›  ")}
             </span>
             <span className="block text-[12px] text-ink-2">
-              {t("mc.keys", { count: job.presses.length })} · {t("mc.speed.fast", { s: decimal(secondsOf(stepsOf(job.presses), minDelay), 1) })}
+              {t("mc.keys", { count: pressesOf(steps).length })} · {t("mc.speed.fast", { s: decimal(secondsOf(steps, minDelay), 1) })}
             </span>
           </>
         )}

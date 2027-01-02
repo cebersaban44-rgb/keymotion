@@ -1152,7 +1152,7 @@ export const SCENARIOS = [
       const now = await onKeyboard();
       h.check(JSON.stringify(now) === JSON.stringify({ f9: "macro", f10: 0xe2, macros: [[0xe0, 0x0e, 0xe0, 0x06]] }), `the keyboard has it: ${JSON.stringify(now)}`);
       const named = (await h.cli("keymap", "list")).data.keys;
-      h.check(named.some((k) => k.key === "f9" && k.does === "macro" && k.name === "Yorum satırı" && k.presses === 2), "the agent sees the macro's name, not what it presses");
+      h.check(named.some((k) => k.key === "f9" && k.does === "macro" && k.name === "Yorum satırı" && k.presses === 4), `the agent sees the macro's name and how many keys it presses: ${JSON.stringify(named)}`);
 
       const more = await h.cli("keymap", "propose", "--key", "f11", "--does", "stop");
       await h.until(`!!document.querySelector("[data-proposal-decline]")`, "another one");

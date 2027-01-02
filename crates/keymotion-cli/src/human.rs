@@ -438,7 +438,7 @@ pub fn keymap(data: &Value) -> String {
                 line.push_str(&format!("  \"{}\"", text(k, "name")));
             }
             if let Some(n) = k["presses"].as_u64() {
-                line.push_str(&format!("  ({})", plural(n, "press", "presses")));
+                line.push_str(&format!("  ({})", plural(n, "key", "keys")));
             }
             line
         };
@@ -809,7 +809,7 @@ mod tests {
             {"key": "f9", "layer": "main", "does": "ctrl+c"},
             {"key": "f10", "layer": "fn", "does": "macro", "name": "Giriş", "presses": 12},
         ]});
-        assert_eq!(keymap(&keys), "f9  ctrl+c\nf10 (with Fn)  macro  \"Giriş\"  (12 presses)");
+        assert_eq!(keymap(&keys), "f9  ctrl+c\nf10 (with Fn)  macro  \"Giriş\"  (12 keys)");
         assert_eq!(keymap(&json!({"keys": []})), "Every key does what is printed on it.");
     }
 

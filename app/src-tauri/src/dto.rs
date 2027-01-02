@@ -5525,7 +5525,7 @@ pub struct AgentKeyNow {
     pub action: KeyActionInfo,
     /// A macro's or a quick action's name. Never what is in it.
     pub name: Option<String>,
-    /// How many keys a macro presses.
+    /// How many keys a macro presses, those held with others among them.
     pub presses: Option<u32>,
 }
 
