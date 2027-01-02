@@ -51,6 +51,11 @@ ilgilendiren bir değişiklik bunu belirtir.
   ışıkları, riski okuyup açarsanız kendiliğinden yanabilir. Günlük sınırı
   vardır; dolunca uyarılar bildirim olarak gelir. Deneme rehberindeki isteğe
   bağlı iki deneme bu sınırı yükseltebilir ya da kaldırabilir.
+- AK820 MAX ve AK108 V2'de müzik, göstergeler, oyun ya da odak zamanlayıcısı
+  kendiliğinden susunca tuşlar önce kendi ışığınızın duran bir resmini
+  gösterir; en çok on dakika, AK108 V2'de bir dakika. Canlı ışığın her
+  başlayışı ve bitişi bu klavyelere bir ayar gönderir, böylece bu sayı az
+  kalır. Özelliği kapatırsanız ışığınız hemen geri gelir.
 - **AJAZZ'ın SparkLink platformundaki AK820 V2 ve AK980 MAX klavyeleri** için
   de deneme rehberi var. Önce klavyeyi yedekler, sonra ışığı, tuşları ve bir
   makroyu küçük adımlarla dener ve klavyenizde çalışanı açar. Klavyenin kendi
@@ -160,6 +165,12 @@ ilgilendiren bir değişiklik bunu belirtir.
   bir sürüm çıktığını söyleyince Keymotion hemen bakıyor.
 - Sekme (Tab) tuşu ve ekran okuyucular, açık bir sorudan arkasındaki sayfaya
   artık geçmiyor.
+- Telefon ya da işitme cihazı gibi diğer Bluetooth aygıtlarınızın adları
+  günlükte ve sorun raporlarında yer alabiliyordu. Keymotion bu adları artık
+  yazmıyor; rapor hazırlarken eski günlük dosyalarındakileri de çıkarıyor.
+- Bir programın tuşları ya da makroları yazılırken yarıda kesilirse (örneğin
+  kablo çıkarsa) Keymotion, o programdan çıktığınızda sizinkileri yeniden
+  yazıyor.
 - Bluetooth fare artık klavye olarak listelenmiyor.
 - Kendiliğinden kurulamayan bir sürüm her saat değil, bir gün sonra yeniden
   deneniyor.

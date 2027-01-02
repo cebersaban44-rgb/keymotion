@@ -52,6 +52,11 @@ are only on GitHub. A change that concerns only one of them says so.
   lights can come on by themselves, if you turn that on after reading the
   risk. There is a daily limit, after which alerts come as notifications. Two
   optional trials in the test guide can raise the limit or remove it.
+- On the AK820 MAX and AK108 V2, when music, the gauges, a game or the focus
+  timer stop by themselves, the keys first show a still picture of your own
+  light, for ten minutes at most (one minute on the AK108 V2). Each start and
+  end of live lights sends a setting to these keyboards, and this keeps them
+  few. Turning the feature off brings your light back at once.
 - **AJAZZ's AK820 V2 and AK980 MAX, on the SparkLink platform,** have a test
   guide too. It backs the keyboard up first, then tries light, keys and a
   macro in small steps, and opens what worked on your keyboard. The keyboard's
@@ -164,6 +169,12 @@ are only on GitHub. A change that concerns only one of them says so.
   for it right away.
 - The Tab key and screen readers no longer leave an open question for the page
   behind it.
+- Names of your other Bluetooth devices, such as a phone or a hearing aid,
+  could stand in the log and in a problem report. Keymotion no longer writes
+  them down and takes them out of older log files when it makes a report.
+- When a program's keys or macros are cut off while they are being written (the
+  cable came out, for example), Keymotion now writes your own ones again when
+  you leave that program.
 - A Bluetooth mouse is no longer listed as a keyboard.
 - A version that couldn't be installed by itself is tried again a day later,
   not every hour.
