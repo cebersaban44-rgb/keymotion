@@ -14,6 +14,7 @@ import type { ReminderWhen } from "../bindings/ReminderWhen";
 import { clockTime, type MessageKey, type Translate } from "./i18n";
 import { inTauri, invoke, listen } from "./ipc";
 import { mockLiveHold, mockReturnAfter, submitLive, useLive } from "./live";
+import { passed } from "./reminderRules";
 import type { Prepared } from "./screenImport";
 
 export const REMINDER_SOURCE = "reminder";
@@ -226,7 +227,7 @@ function mockTick() {
   const liveOn = !!useLive.getState().state?.enabled;
   if (mock.settings.enabled) {
     for (const r of mock.reminders.filter((r) => r.enabled)) {
-      const t = mockNext(r.when, now - 1_000, mock.anchor.get(r.id) ?? now);
+      const t = r.when.kind === "once" ? r.when.at : mockNext(r.when, now - 1_000, mock.anchor.get(r.id) ?? now);
       if (t == null || t > now) continue;
       mock.anchor.set(r.id, t);
       if (r.when.kind === "once") r.enabled = false;
@@ -269,7 +270,7 @@ export function saveReminder(reminder: Reminder): Promise<ReminderState> {
   if (import.meta.env.DEV && !inTauri) {
     const r = { ...reminder, title: reminder.title.trim(), note: reminder.note.trim() };
     if (!r.title) return Promise.reject(new Error("title empty"));
-    if (r.enabled && r.when.kind === "once" && r.when.at <= Date.now()) return Promise.reject(new Error("time passed"));
+    if (r.enabled && passed(r.when, Date.now())) return Promise.reject(new Error("time passed"));
     if (r.when.kind === "every" && r.when.from >= r.when.to) return Promise.reject(new Error("bad time"));
     if (!r.id) r.id = `r${Date.now().toString(16)}${mock.reminders.length}`;
     const i = mock.reminders.findIndex((x) => x.id === r.id);

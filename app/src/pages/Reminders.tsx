@@ -64,6 +64,7 @@ import {
   whenText,
   type TemplateId,
 } from "../lib/reminders";
+import { offeredTime, onWhenSaved, passed } from "../lib/reminderRules";
 import type { Prepared } from "../lib/screenImport";
 import { useActiveKeyboard, useApp } from "../lib/store";
 import { CardSample, FramePlayer, Hint } from "./screen/common";
@@ -93,7 +94,9 @@ export function Reminders({ kb }: { kb: KeyboardInfo }) {
   const liveOn = useLive((x) => !!x.state?.enabled);
   // The budget is empty: cards cannot go until it refills.
   const budgetWait = useLive((x) => (x.state?.enabled ? x.state.nextTokenMs : null));
-  const [editing, setEditing] = useState<{ draft: Reminder | null; step: Step } | null>(null);
+  // `before`: the reminder as it is; `renew`: turned on after its time, with
+  // another one offered.
+  const [editing, setEditing] = useState<{ draft: Reminder | null; before: Reminder | null; step: Step; renew: boolean } | null>(null);
   const [done, setDone] = useState<string | null>(null);
   // The steps take the place of "Add reminder": it gets the focus back.
   const add = useRef<HTMLButtonElement>(null);
@@ -178,9 +181,10 @@ export function Reminders({ kb }: { kb: KeyboardInfo }) {
                   usb={usb}
                   noCards={noCards}
                   skip={!noCards && s.cardSkip?.id === i.reminder.id ? s.cardSkip : null}
-                  onEdit={() => {
+                  onEdit={(at) => {
                     setDone(null);
-                    setEditing({ draft: { ...i.reminder }, step: 1 });
+                    const draft: Reminder = { ...i.reminder, ...(at != null && { when: { kind: "once", at } }) };
+                    setEditing({ draft, before: i.reminder, step: 1, renew: at != null });
                   }}
                 />
               ))}
@@ -194,7 +198,11 @@ export function Reminders({ kb }: { kb: KeyboardInfo }) {
           {editing ? (
             <Editor
               noCards={noCards}
+              // Another reminder's pencil while one is open: start anew.
+              key={`${editing.draft?.id}:${editing.renew}`}
               initial={editing.draft}
+              before={editing.before}
+              renew={editing.renew}
               startStep={editing.step}
               onCancel={close}
               onDone={(msg) => {
@@ -209,7 +217,7 @@ export function Reminders({ kb }: { kb: KeyboardInfo }) {
                 type="button"
                 onClick={() => {
                   setDone(null);
-                  setEditing({ draft: null, step: 0 });
+                  setEditing({ draft: null, before: null, step: 0, renew: false });
                 }}
                 className="btn-secondary is-accent"
                 data-reminder-add
@@ -372,7 +380,8 @@ function Row({
   noCards: boolean;
   /** This reminder's card did not go on the screen last time. */
   skip: CardSkip | null;
-  onEdit: () => void;
+  /** `at`: with this time, for one turned on after its own had passed. */
+  onEdit: (at?: number) => void;
 }) {
   const t = useT();
   const locale = useApp((s) => s.locale);
@@ -425,7 +434,7 @@ function Row({
           </button>
           <button
             type="button"
-            onClick={onEdit}
+            onClick={() => onEdit()}
             aria-label={t("reminder.edit")}
             title={t("reminder.edit")}
             className="flex h-8 w-8 items-center justify-center rounded-lg text-ink-3 hover:bg-surface-2 hover:text-ink"
@@ -448,6 +457,8 @@ function Row({
           checked={r.enabled}
           onChange={(enabled) => {
             setError(null);
+            // Its time is over: it needs another one first.
+            if (enabled && r.when.kind === "once" && past) return onEdit(offeredTime(r.when.at, Date.now()));
             save({ ...r, enabled }).catch((e) => setError(reminderError(e, t)));
           }}
           label={r.title}
@@ -503,6 +514,8 @@ type Step = 0 | 1 | 2;
 function Editor({
   noCards,
   initial,
+  before,
+  renew,
   startStep,
   onCancel,
   onDone,
@@ -510,23 +523,36 @@ function Editor({
   /** The keyboard has no screen for a card: none is offered. */
   noCards: boolean;
   initial: Reminder | null;
+  /** The reminder as it is now, when one is changed. */
+  before: Reminder | null;
+  /** It was turned on after its time, and `initial` has another one. */
+  renew: boolean;
   startStep: Step;
   onCancel: () => void;
   onDone: (msg: string) => void;
 }) {
   const t = useT();
+  const locale = useApp((s) => s.locale);
   const save = useReminders((x) => x.save);
   const [step, setStep] = useState<Step>(startStep);
   const [r, setR] = useState<Reminder | null>(initial);
+  /** The switch beside "Save", once the user touched it. */
+  const [chosen, setChosen] = useState<boolean | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /** Another time, when the chosen one is over. */
+  const [offer, setOffer] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const isNew = !initial?.id;
   const steps: MessageKey[] = ["reminder.step.pick", "reminder.step.when", "reminder.step.how"];
   // Each step takes the place of the last, and of the button that led to it.
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => box.current?.focus({ preventScroll: true }), [step]);
-  const patch = (p: Partial<Reminder>) => {
+  const fine = () => {
     setError(null);
+    setOffer(null);
+  };
+  const patch = (p: Partial<Reminder>) => {
+    fine();
     setR((x) => (x ? { ...x, ...p } : x));
   };
 
@@ -534,7 +560,10 @@ function Editor({
     if (!r) return null;
     if (!r.title.trim()) return t("reminder.err.title");
     const w = r.when;
-    if (w.kind === "once" && w.at <= Date.now()) return t("reminder.err.passed");
+    if (w.kind === "once" && passed(w, Date.now())) {
+      setOffer(offeredTime(w.at, Date.now()));
+      return t("reminder.err.passed");
+    }
     if (w.kind !== "once" && (w.days & 0x7f) === 0) return t("reminder.err.days");
     if (w.kind === "every" && w.from >= w.to) return t("reminder.err.range");
     return null;
@@ -550,10 +579,11 @@ function Editor({
     }
     setBusy(true);
     try {
-      await save(r);
+      await save({ ...r, enabled: onWhenSaved(before, r, chosen, Date.now()) });
       onDone(t(isNew ? "reminder.added" : "reminder.saved", { title: r.title.trim() }));
     } catch (e) {
       setError(reminderError(e, t));
+      if (r.when.kind === "once" && r.when.at <= Date.now()) setOffer(offeredTime(r.when.at, Date.now()));
     } finally {
       setBusy(false);
     }
@@ -602,7 +632,7 @@ function Editor({
               onClick={() => {
                 const made = fromTemplate(tpl.id as TemplateId, t);
                 setR(noCards ? { ...made, card: false } : made);
-                setError(null);
+                fine();
                 setStep(1);
               }}
               className="flex items-center gap-2.5 rounded-lg border border-line bg-bg-raise/60 px-3 py-3 text-left hover:border-signal/60 hover:bg-surface-2"
@@ -618,12 +648,26 @@ function Editor({
         </div>
       )}
 
+      {step === 1 && renew && <p className="text-[13px] text-ink-2" data-reminder-renew>{t("reminder.renew")}</p>}
       {step === 1 && r && <WhenForm r={r} patch={patch} />}
       {step === 2 && r && <HowForm r={r} patch={patch} noCards={noCards} />}
+      {/* One that is off says so where it is saved. */}
+      {step === 2 && r && (chosen !== null || !onWhenSaved(before, r, null, Date.now())) && (
+        <div data-reminder-off>
+          <SettingRow title={t("reminder.active")} body={t(chosen ? "reminder.active.on" : "reminder.active.off")}>
+            <Toggle checked={!!chosen} onChange={setChosen} label={t("reminder.active")} />
+          </SettingRow>
+        </div>
+      )}
 
       {error && (
-        <p className="text-[12px] text-danger" data-reminder-error>
+        <p className="flex flex-wrap items-center gap-2 text-[12px] text-danger" data-reminder-error>
           {error}
+          {offer != null && (
+            <button type="button" onClick={() => patch({ when: { kind: "once", at: offer } })} className="btn-secondary btn-sm" data-reminder-offer>
+              {t("reminder.err.passed.use", { when: when(offer, t, locale) })}
+            </button>
+          )}
         </p>
       )}
 
@@ -633,7 +677,7 @@ function Editor({
             <button
               type="button"
               onClick={() => {
-                setError(null);
+                fine();
                 setStep((step - 1) as Step);
               }}
               className="btn-secondary"

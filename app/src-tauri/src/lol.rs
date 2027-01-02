@@ -484,6 +484,17 @@ pub fn scene_ms(s: &GamesSettings, scene: LolScene) -> f64 {
     }
 }
 
+/// Until when an event's light plays now, as [`frame`] shows it.
+pub fn event_until(live: &Live, s: &GamesSettings, now: f64) -> Option<f64> {
+    let l = s.lol;
+    let ends = live.effects.iter().filter_map(|(e, at)| {
+        let light = l.lights.get(e.event());
+        let shows = l.events && light.on && !(l.team_only && e.theirs());
+        shows.then(|| at + e.length_ms(light.anim)).filter(|end| now < *end)
+    });
+    ends.reduce(f64::max)
+}
+
 /// The effect a preview of `event` plays (a dragon of fire, a single kill).
 fn scene_effect(event: LolEvent) -> Effect {
     match event {

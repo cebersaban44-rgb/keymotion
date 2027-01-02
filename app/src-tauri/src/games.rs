@@ -914,6 +914,19 @@ impl GamesHandle {
         frame
     }
 
+    /// A try begins once the keyboard isn't written to, and a card waits
+    /// until it was seen (light_first.rs).
+    fn tries(inner: &mut Inner, device: &DeviceHandle, now: f64) {
+        if device.covers_lights() {
+            inner.trying_until = inner.trying_until.filter(|t| now < *t).map(|_| now + TRY_MS);
+            inner.trying_lol = inner.trying_lol.map(|(scene, _)| (scene, now));
+        }
+        let scene = inner.trying_lol.map(|(scene, start)| start + crate::lol::scene_ms(&inner.settings, scene));
+        if let Some(until) = scene.or(inner.trying_until) {
+            device.lights.says(LightLayer::Game, until);
+        }
+    }
+
     /// Read the launchers' lists again now.
     pub fn rescan(&self) {
         if let Ok(mut inner) = self.inner.lock() {
@@ -1216,6 +1229,7 @@ impl GamesHandle {
         self.set_quiet(inner, device, quiet);
 
         // Lights.
+        Self::tries(inner, device, now);
         let trying = inner.trying_until.is_some_and(|t| now < t);
         if !trying {
             inner.trying_until = None;
@@ -1239,6 +1253,12 @@ impl GamesHandle {
         let trying_lol = tried.is_some();
         // The match's lights, when they can show.
         let lol_shows = !trying_lol && !trying && here && keys.is_some() && lol.is_some();
+        // An event of the match plays whole before a card takes the cable. Not
+        // again after one: by then the match has gone on.
+        let event = lol.as_ref().filter(|_| lol_shows).and_then(|l| crate::lol::event_until(l, &s, now));
+        if let Some(until) = event {
+            device.lights.says(LightLayer::Game, until);
+        }
         let frame: Frame = match (&keys, &lol, show, &design) {
             _ if trying_lol => tried.map(|f| (f, s.brightness)),
             (Some(k), Some(l), _, _) if lol_shows => Some((crate::lol::frame(l, k, &s, now), s.brightness)),
@@ -1345,6 +1365,7 @@ impl GamesHandle {
         }
         inner.suggest = None;
         inner.front = None;
+        Self::tries(inner, device, now);
         let trying = inner.trying_until.is_some_and(|t| now < t);
         let keys = self.usb_keys(inner, device);
         let tried = Self::trying_lol(inner, keys.as_deref(), now);

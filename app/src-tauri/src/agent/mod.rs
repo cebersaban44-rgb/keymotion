@@ -332,6 +332,10 @@ pub trait Host: Send + Sync {
     /// Local time, in minutes after midnight.
     fn minute_of_day(&self) -> u16;
     fn send(&self, request: Request);
+    /// No frame of a light reaches the keys now (`DeviceHandle::covers_lights`).
+    fn covers_lights(&self) -> bool;
+    /// The agents' lights say something new for so many ms: a card waits.
+    fn light_says(&self, ms: u64);
     fn save(&self, settings: &AgentSettings) -> Result<(), String>;
     fn publish(&self, state: &AgentsState);
     /// Tell the coding agents' hooks whether they may start Keymotion
@@ -1733,9 +1737,11 @@ impl Core {
             AgentLights::NightOff => (false, 0.0),
             _ => (false, 1.0),
         };
-        let (frame, lit, waiting, dirty) = {
+        let covered = self.host.covers_lights();
+        let (frame, lit, waiting, dirty, says) = {
             let mut e = lock(&self.engine);
-            e.set_visible(index.is_some() && !hidden && night > 0.0, now);
+            e.set_visible(index.is_some() && !hidden && night > 0.0 && !covered, now);
+            e.cover(covered, now);
             e.observe_idle(idle, now);
             if music {
                 e.pass_over_music();
@@ -1749,8 +1755,12 @@ impl Core {
                 }
                 _ => Vec::new(),
             };
-            (frame, e.lit(), e.waiting(), e.take_dirty())
+            let says = e.says_until(now).filter(|_| !frame.is_empty());
+            (frame, e.lit(), e.waiting(), e.take_dirty(), says)
         };
+        if let Some(until) = says {
+            self.host.light_says(until - now);
+        }
         let in_quiet = !settings.hide_in_game;
         if w.in_quiet != Some(in_quiet) {
             self.host.send(Request::SetAgentInQuiet(in_quiet));
@@ -1790,7 +1800,7 @@ impl Core {
         }
         if lit || w.sent.is_some() || w.emit_pending {
             TICK
-        } else if waiting {
+        } else if waiting || covered {
             WATCH
         } else {
             IDLE
@@ -1932,6 +1942,14 @@ impl Host for AppHost {
 
     fn send(&self, request: Request) {
         let _ = self.device.send(request);
+    }
+
+    fn covers_lights(&self) -> bool {
+        self.device.covers_lights()
+    }
+
+    fn light_says(&self, ms: u64) {
+        self.device.lights.says(LightLayer::Agent, crate::live::now_ms() + ms as f64);
     }
 
     fn save(&self, settings: &AgentSettings) -> Result<(), String> {
@@ -2391,6 +2409,10 @@ mod tests {
         unsaved: AtomicBool,
         /// A meeting's or a reminder's card holds the screen.
         held: AtomicBool,
+        /// A picture goes up: no frame reaches the keys.
+        covered: AtomicBool,
+        /// For how long the lights said something (`light_says`).
+        says: Mutex<Vec<u64>>,
     }
 
     /// A per-key profile for the keyboard on the cable: Esc red, F1 blue.
@@ -2432,6 +2454,8 @@ mod tests {
                 minute: Mutex::new(12 * 60),
                 frames: Mutex::new(Vec::new()),
                 in_quiet: Mutex::new(Vec::new()),
+                covered: AtomicBool::new(false),
+                says: Mutex::new(Vec::new()),
                 saved: Mutex::new(Vec::new()),
                 stopped: Mutex::new(Vec::new()),
                 published: AtomicU64::new(0),
@@ -2513,6 +2537,12 @@ mod tests {
                 Request::LightAbout(LightLayer::Agent, _) => {}
                 _ => panic!("the agents sent something else to the device"),
             }
+        }
+        fn covers_lights(&self) -> bool {
+            self.covered.load(Ordering::SeqCst)
+        }
+        fn light_says(&self, ms: u64) {
+            lock(&self.says).push(ms);
         }
         fn save(&self, settings: &AgentSettings) -> Result<(), String> {
             if self.save_fails.load(Ordering::SeqCst) {
@@ -3695,6 +3725,33 @@ mod tests {
         fake.advance(50);
         core.tick_safely(&mut w);
         assert_eq!(fake.last_frame().unwrap().colors, [(1, [255, 0, 0])], "the next pass draws again");
+    }
+
+    /// An agent's light and its card come at the same moment: the live screen
+    /// hears of the light before the card can be drawn.
+    #[test]
+    fn a_light_that_says_something_is_told_and_waits_for_the_cable() {
+        let (fake, core, _server, name) = setup(AgentSettings { enabled: true, ..AgentSettings::default() });
+        let mut cli = client(&name, "tests");
+        let mut w = Worker::default();
+        cli.call(&signal("done")).unwrap();
+        core.tick(&mut w);
+        let opening = *lock(&fake.says).last().expect("told");
+        assert!(opening > 1_000);
+        fake.advance(opening);
+        lock(&fake.says).clear();
+        core.tick(&mut w);
+        assert!(lock(&fake.says).is_empty(), "steady now: a card needn't wait");
+        // A question while a picture goes up begins when that is over.
+        fake.covered.store(true, Ordering::SeqCst);
+        cli.call(&signal("attention")).unwrap();
+        core.tick(&mut w);
+        fake.advance(60_000);
+        core.tick(&mut w);
+        fake.covered.store(false, Ordering::SeqCst);
+        lock(&fake.says).clear();
+        core.tick(&mut w);
+        assert!(lock(&fake.says).last().is_some_and(|ms| *ms > 1_000), "from its beginning");
     }
 
     #[test]

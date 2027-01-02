@@ -17,7 +17,7 @@ import { NOW_PLAYING_SOURCE, fmtWait, useLive } from "../../lib/live";
 import { POMODORO_SOURCE, usePomodoro } from "../../lib/pomodoro";
 import { REMINDER_SOURCE, useReminders } from "../../lib/reminders";
 import { useApp } from "../../lib/store";
-import { useScreenLimits } from "../../lib/screen";
+import { STILL_ID, useScreen, useScreenLimits } from "../../lib/screen";
 import { pictureBox, uploadSeconds } from "../../lib/screenImport";
 import { useWriteBlock } from "../../lib/aa";
 import { calendarStatus } from "./CalendarPanel";
@@ -187,6 +187,7 @@ function ScreenOrder({ s, set }: { s: LiveState; set: (patch: Patch) => void }) 
   const configureRem = useReminders((x) => x.configure);
   const setPage = useApp((x) => x.setPage);
   const on = onScreen(s);
+  const stillShows = useScreen((x) => x.state?.shown === STILL_ID);
   const calKey = calendarStatus(s, cal, on === "calendar");
   const calStatus = calKey === "calendar.st.next" && cal?.nextCardMs != null ? t(calKey, { time: hhmm(cal.nextCardMs) }) : t(calKey);
   const units = { s: t("sc.live.s"), h: t("sc.live.h"), m: t("sc.live.m") };
@@ -220,6 +221,10 @@ function ScreenOrder({ s, set }: { s: LiveState; set: (patch: Patch) => void }) 
             : playing
               ? "sc.live.st.playing"
               : "sc.live.st.silent";
+  // What comes after a card: the user's own, or Keymotion's where the app
+  // doesn't know what was there.
+  const after = s.own ?? s.restore;
+  const ownShows = on === "own" && (!!s.own || stillShows);
   const goingBack = s.enabled && s.goingBack ? Math.max(0, s.goingBack.atMs - Date.now()) : null;
   const nextCard = rem?.reminders
     .filter((i) => i.reminder.card && i.nextMs != null)
@@ -326,19 +331,19 @@ function ScreenOrder({ s, set }: { s: LiveState; set: (patch: Patch) => void }) 
         <Layer
           n={5}
           icon={<ImageIcon size={16} />}
-          title={t("sc.live.own")}
+          title={t(s.own ? "sc.live.own" : "sc.still.name")}
           body={s.own ? t("sc.live.own.body") : t("sc.live.own.unknown")}
-          status={on === "own" ? t("sc.live.st.showing") : t("sc.live.st.turn")}
-          active={on === "own"}
+          status={ownShows ? t("sc.live.st.showing") : t("sc.live.st.turn")}
+          active={ownShows}
           data="own"
         >
-          {s.own && (
+          {after && (
             <div className="flex flex-wrap items-center gap-4">
-              <OwnThumb own={s.own} />
+              <OwnThumb own={after} />
               <div className="flex min-w-0 flex-col gap-0.5">
-                <span className="truncate text-[13px] font-semibold">{name(s.own)}</span>
+                <span className="truncate text-[13px] font-semibold">{name(after)}</span>
                 <span className="num text-[12px] text-ink-3">
-                  {t("sc.frames", { count: s.own.frames })} · {t("sc.uploadTime")} ~{fmtSeconds(uploadSeconds(s.own.frames, screen.pageMs))}
+                  {t("sc.frames", { count: after.frames })} · {t("sc.uploadTime")} ~{fmtSeconds(uploadSeconds(after.frames, screen.pageMs))}
                 </span>
                 {goingBack != null && (
                   <span className="flex items-center gap-1.5 text-[12px] text-signal" data-going-back>

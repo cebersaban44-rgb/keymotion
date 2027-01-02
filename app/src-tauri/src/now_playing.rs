@@ -100,11 +100,17 @@ fn run(app: AppHandle, live: Arc<LiveHandle>, state: Arc<NowPlaying>) {
     let mut current: Option<Current> = None;
     let mut last = Instant::now();
     let mut was_held = false;
-    let mut was_playing = false;
+    // A song's card left from before the app started goes like one whose
+    // song stopped, unless a song plays.
+    let mut was_playing = true;
     loop {
         if !live.now_playing_wanted() {
             if current.take().is_some() {
                 live.set_track(None);
+            }
+            // "Çalan şarkı" was turned off: no song's card comes or stays.
+            if was_playing && live.song_stop() == SongStop::Back {
+                live.leave(SOURCE);
             }
             was_playing = false;
             source = win::Source::default();

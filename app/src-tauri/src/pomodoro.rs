@@ -31,6 +31,7 @@ use crate::dto::{
     PomodoroBlock, PomodoroCard, PomodoroCardKind, PomodoroEndScreen, PomodoroMotion, PomodoroPhase, PomodoroSettings,
     PomodoroState, PomodoroStatus, PomodoroSummary, PomodoroTransition,
 };
+use crate::light_first::Moment;
 use crate::live::{now_ms, LiveHandle};
 use crate::settings;
 use kb_devices::Model;
@@ -83,6 +84,7 @@ const STEPS: f32 = 32.0;
 /// "Klavyede dene": a focus phase and a break, much shorter.
 const TRY_FOCUS_MS: f64 = 8_000.0;
 const TRY_BREAK_MS: f64 = 3_000.0;
+const TRY_MS: f64 = TRY_FOCUS_MS + TRY_BREAK_MS + FLASH_MS;
 
 /// What the UI asks the timer to do.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, TS)]
@@ -540,10 +542,12 @@ struct Inner {
     /// cards go over the timer's; when they let go, the timer's card comes
     /// back).
     cal_held: bool,
-    /// The series ended at this time: the green blink shows until then + FLASH_MS.
-    done_at: Option<f64>,
-    /// "Klavyede dene" started at this time.
-    trying: Option<f64>,
+    /// The running phase's start, and its first second of light.
+    opening: Option<(f64, Moment)>,
+    /// The series ended: the green blink.
+    done_at: Option<Moment>,
+    /// "Klavyede dene" started.
+    trying: Option<Moment>,
     /// The sound of the try's phase change was played.
     try_sounded: bool,
     /// Last frame (and brightness) handed to the device, to send only changes.
@@ -612,6 +616,7 @@ impl PomodoroHandle {
             cards_wanted: false,
             startup_checked: false,
             cal_held: false,
+            opening: None,
             done_at: None,
             trying: None,
             try_sounded: false,
@@ -705,7 +710,7 @@ impl PomodoroHandle {
                 }
                 PomodoroAction::Try => {
                     if inner.timer.status == PomodoroStatus::Idle {
-                        inner.trying = Some(now);
+                        inner.trying = Some(Moment::new(now, TRY_MS));
                         inner.try_sounded = false;
                         inner.done_at = None;
                     }
@@ -748,10 +753,11 @@ impl PomodoroHandle {
             Step::Phase => {
                 inner.done_at = None;
                 inner.card_at = Some(now + FLASH_MS);
+                self.live.set_timer_done(false);
             }
             Step::Done(summary) => {
                 inner.card_at = None;
-                inner.done_at = Some(now);
+                inner.done_at = Some(Moment::new(now, FLASH_MS));
                 inner.once = None;
                 let cards = inner.settings.screen && self.live.enabled();
                 let end = inner.settings.end_screen;
@@ -783,6 +789,7 @@ impl PomodoroHandle {
                         ended_ms: summary.ended_ms,
                         ends_ms: 0.0,
                     };
+                    self.live.set_timer_done(true);
                     let _ = self.app.emit(EVENT_POMODORO_CARD, card);
                 }
             }
@@ -819,7 +826,7 @@ impl PomodoroHandle {
         if !std::mem::replace(&mut inner.startup_checked, true)
             && !running
             && live_on
-            && s.end_screen == PomodoroEndScreen::Back
+            && (s.end_screen == PomodoroEndScreen::Back || !self.live.timer_done())
             && self.live.has_card_from(SOURCE)
         {
             tracing::info!("a timer card from before the start is on the screen");
@@ -858,26 +865,42 @@ impl PomodoroHandle {
             }
         }
 
-        // Lights.
+        // Lights. What they say for a moment (a phase begins, the series is
+        // done, a try) begins once the keyboard isn't written to.
         let map = self.key_map(&mut inner, device);
+        let covered = device.covers_lights();
+        let started = inner.timer.started;
+        if !running {
+            inner.opening = None;
+        } else if inner.opening.is_none_or(|(of, _)| of != started) {
+            inner.opening = Some((started, Moment::new(started, FLASH_MS)));
+        }
+        let opening = inner.opening.as_mut().and_then(|(_, m)| m.since(now, covered));
+        let done = inner.done_at.as_mut().and_then(|m| m.since(now, covered));
+        let trying = inner.trying.as_mut().map(|m| m.since(now, covered));
         let mut try_ended = false;
         let frame = match (&map, s.lights) {
             (Some(map), true) => {
-                if let Some(at) = inner.trying {
-                    if s.sound && !inner.try_sounded && now - at >= TRY_FOCUS_MS {
+                let phase = opening.and(inner.opening).map(|(_, m)| m);
+                let says = inner.trying.or(phase).or(done.and(inner.done_at));
+                device.lights.says(LightLayer::Timer, says.map_or(0.0, |m| m.until()));
+                if let Some(since) = trying {
+                    if s.sound && !inner.try_sounded && since.is_some_and(|ms| ms >= TRY_FOCUS_MS) {
                         inner.try_sounded = true;
                         play_sound();
                     }
-                    let f = try_frame(map, &s, at, now);
+                    let f = since.and_then(|ms| try_frame(map, &s, now - ms, now));
                     if f.is_none() {
                         inner.trying = None;
                         try_ended = true;
                     }
                     f
+                } else if let (true, Some(since)) = (running, opening) {
+                    Some(transition_frame(map, &s, s.color(inner.timer.phase), since))
                 } else if running {
                     Some(light_frame(map, &inner.timer, &s, now))
                 } else {
-                    inner.done_at.and_then(|at| done_frame(map, &s, at, now))
+                    done.and_then(|since| done_frame(map, &s, now - since, now))
                 }
             }
             _ => {
@@ -888,7 +911,7 @@ impl PomodoroHandle {
         }
         .filter(|f| !f.is_empty())
         .map(|f| (f, s.brightness));
-        if frame.is_none() && inner.done_at.is_some_and(|at| now - at >= FLASH_MS) {
+        if done.is_none() {
             inner.done_at = None;
         }
         if frame != inner.sent {
