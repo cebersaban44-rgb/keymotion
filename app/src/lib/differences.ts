@@ -19,6 +19,10 @@ export function briefLights(kb: Pick<Known, "facts" | "alertLights"> | null): "a
   return kb.facts.liveLights ? "over" : "none";
 }
 
+/** The same for the light of a program's rule, which its owner can't let come
+ *  by itself (device.rs `comes_alone`). */
+export const ruleLights = (kb: Pick<Known, "facts"> | null) => briefLights(kb && { facts: kb.facts });
+
 /** A reminder's wave lights the keys if it comes now: the keyboard has live
  *  lights, nothing holds them back, and they come by themselves or a light
  *  they can show over is on. */

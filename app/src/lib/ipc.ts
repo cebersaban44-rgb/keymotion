@@ -1531,11 +1531,14 @@ async function mockInspect(bytes: ArrayBuffer): Promise<BackupSummary> {
   if (b.calendar) sections.push({ section: "calendar", count: list(b.calendar, "sources") });
   if (list(b.profiles, "profiles")) sections.push({ section: "profiles", count: list(b.profiles, "profiles") });
   mockPending = b;
+  const here = new Set(mockProfiles().map((p) => p.id));
+  const theirs = (b.profiles as { profiles?: { id?: string }[] } | undefined)?.profiles ?? [];
   return {
     createdMs: typeof b.createdMs === "number" ? b.createdMs : 0,
     appVersion: typeof b.appVersion === "string" ? b.appVersion : "",
     sections,
     screenNew: list(b.screen, "items"),
+    profilesNew: theirs.filter((p) => !here.has(p.id ?? "")).length,
   };
 }
 
@@ -2460,7 +2463,8 @@ function mockKindKeyboard(): KeyboardInfo {
     // `&nowriter`: before the family's way of writing is in.
     facts: { ...familyFacts[k.protocol], writable: !new URLSearchParams(location.search).has("nowriter") },
     recordId: k.id,
-    limits: k === kinds.old ? LIST_LIMITS : FF13_LIMITS,
+    // Shinetek's macros go out with their keys, each with room of its own.
+    limits: k === kinds.old ? LIST_LIMITS : k === kinds.v2 ? FF13_LIMITS : { ...FF13_LIMITS, macroBudget: "each" },
     batteryOverUsb: false,
     byChoice: false,
     magnetic: k === kinds.v2,

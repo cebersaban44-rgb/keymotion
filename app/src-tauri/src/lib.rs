@@ -2379,7 +2379,9 @@ async fn backup_inspect(app: AppHandle, request: tauri::ipc::Request<'_>) -> Res
         let library = app.state::<Arc<Mutex<ScreenLibrary>>>();
         let ids: std::collections::HashSet<String> =
             lock_library(&library)?.state("").items.into_iter().map(|i| i.id).collect();
-        let (pending, summary) = backup::check(parsed, &|id| ids.contains(id))?;
+        let (pending, mut summary) = backup::check(parsed, &|id| ids.contains(id))?;
+        let profiles = app.state::<Arc<Mutex<ProfileStore>>>();
+        summary.profiles_new = pending.new_profiles(lock_profiles(&profiles)?.profiles());
         *app.state::<PendingImport>().0.lock().map_err(|_| "import unavailable")? = Some(pending);
         tracing::info!(sections = summary.sections.len(), "backup read");
         Ok(summary)

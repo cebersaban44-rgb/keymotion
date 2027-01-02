@@ -85,7 +85,10 @@ test("the AA driver's failures say what to do, not 'something went wrong'", () =
     ["channel not usable: the device was removed", "err.noKeyboard"],
     // The restore's own failure stays first: only part of it is back.
     ["the restore stopped while writing the macros (already written: base layer): no answer to command 0x15", "err.aa.restoreStopped"],
-    ["the keyboard does not look as expected, so nothing is written: no answer to command 0x10", "err.aa.notSane"],
+    // It said nothing, so nothing about it looked wrong.
+    ["the keyboard does not look as expected, so nothing is written: no answer to command 0x10", "aa.ro.notSane.unread"],
+    ["the keyboard does not look as expected, so nothing is written: a write did not read back as written; the keyboard is read again before the next one", "aa.ro.notSane.unread"],
+    ["the keyboard does not look as expected, so nothing is written: unknown effect mode 99", "err.aa.notSane"],
   ]) {
     assert.equal(errorRule(raw).key, key, raw);
   }

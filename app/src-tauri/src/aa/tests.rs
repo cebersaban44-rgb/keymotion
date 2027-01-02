@@ -412,6 +412,19 @@ fn a_keyboard_that_answers_again_is_read_again_before_a_write() {
     assert_eq!(sim.state().effect[0], 2);
 }
 
+/// One that looked right when it was read and answers no more: the next read
+/// may clear it, and nobody is asked for a report.
+#[test]
+fn a_keyboard_that_stops_answering_is_not_called_strange() {
+    let dir = TempDir::new("stops-answering");
+    let sim = Sim::ak980();
+    let mut d = driver(&sim, Some(&dir.0));
+    assert_eq!(d.read_only(), None);
+    sim.state().faults.silent_info = true;
+    assert!(d.device_info().is_err());
+    assert!(matches!(d.status().read_only, Some(ReadOnlyReason::NotSane { read_failed: true, .. })));
+}
+
 /// A wheel turn and a 2 ms pause, as AJAZZ's tool writes them: no app
 /// step holds either.
 fn wheel() -> Vec<AaMacroEntry> {

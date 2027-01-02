@@ -42,7 +42,7 @@ export interface KindBoard {
   firmware: string | null;
   oneColor: boolean;
   features: readonly string[];
-  facts: { backups: boolean; reportsItself: boolean; liveLights: boolean };
+  facts: { backups: boolean; reportsItself: boolean; liveLights: boolean; tellsFirmware: boolean };
 }
 
 /** How the three kinds differ on the page:
@@ -227,7 +227,9 @@ export const STOPS_MAX = 5;
 export function freshKind(kb: KindBoard): KindProgress {
   return {
     model: kb.modelName,
-    firmware: kb.firmware,
+    // The number its USB descriptor gives isn't it where it tells its own:
+    // that comes with its first answer (kindGuide.ts `heard`).
+    firmware: kb.facts.tellsFirmware ? null : kb.firmware,
     steps: kindSteps(kb),
     manner: mannerOf(kb),
     questions: {},
@@ -425,11 +427,12 @@ export function staysText(steps: readonly string[] | undefined): ("kg.stays.ligh
   return [...new Set((steps ?? []).flatMap((s) => (s in names ? [names[s as keyof typeof names]] : [])))];
 }
 
-/** The card shows: the guide was not begun, and the card not put away. */
-export const kindInvites = (p: KindProgress) => !p.later && !p.accepted;
+/** The card shows: the guide was not begun or is not finished, and the card
+ *  not put away. */
+export const kindInvites = (p: KindProgress) => !p.later && kindState(p) !== "done";
 
 /** The mark in the pane on the left: the card was put away. */
-export const kindMarked = (p: KindProgress) => p.later && !p.accepted;
+export const kindMarked = (p: KindProgress) => p.later && kindState(p) !== "done";
 
 export type KindState = "new" | "partial" | "done";
 

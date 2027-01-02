@@ -126,6 +126,10 @@ pub enum HiddenBy {
     Preview,
     /// A game wants the keyboard left alone.
     Game,
+    /// It doesn't come on by itself on this keyboard
+    /// (`kb_devices::Facts::brief_lights`), and no light it could show over
+    /// is on.
+    Alone,
 }
 
 /// A feature that lights keys now, or would.
@@ -181,12 +185,15 @@ pub struct Now<'a> {
     pub quiet: Quiet,
     pub game_tried: bool,
     pub agent_in_quiet: bool,
+    /// The keyboard shows live lights, or one that is on may have it show
+    /// them. Else nothing of them reaches its keys.
+    pub stream: bool,
     pub ms: f64,
 }
 
 /// What decides who shows: while it stays the same, nothing is told. Asked
 /// for every frame, so it is small.
-type Key = (u16, u16, Option<FeatureId>, Quiet, bool, bool);
+type Key = (u16, u16, Option<FeatureId>, Quiet, bool, bool, bool);
 
 /// The order, and what was told last.
 #[derive(Debug, Default)]
@@ -256,7 +263,7 @@ impl Board {
         } else if self.agent_filled.is_some_and(|at| now.ms - at < FILLED_FOR_MS) {
             full |= agent;
         }
-        let key = (on, full, now.preview, now.quiet, now.game_tried, now.agent_in_quiet);
+        let key = (on, full, now.preview, now.quiet, now.game_tried, now.agent_in_quiet, now.stream);
         if self.key == Some(key) {
             return None;
         }
@@ -360,6 +367,8 @@ fn lights(order: &LightOrder, now: Now<'_>) -> Vec<LightNow> {
                 Some(HiddenBy::Preview)
             } else if !heard.contains(&light) {
                 Some(HiddenBy::Game)
+            } else if !now.stream {
+                Some(HiddenBy::Alone)
             } else {
                 let by = cover.map(|light| HiddenBy::Light { light });
                 if cover.is_none() && light.whole() {
@@ -387,7 +396,7 @@ mod tests {
     }
 
     fn now(l: &Layers, ms: f64) -> Now<'_> {
-        Now { layers: l, preview: None, quiet: Quiet::Off, game_tried: false, agent_in_quiet: false, ms }
+        Now { layers: l, preview: None, quiet: Quiet::Off, game_tried: false, agent_in_quiet: false, stream: true, ms }
     }
 
     #[test]
@@ -440,6 +449,27 @@ mod tests {
         let s = b.update(quiet).unwrap();
         let hidden: Vec<_> = s.lights.iter().map(|x| (x.light, x.hidden)).collect();
         assert_eq!(hidden, [(Music, Some(HiddenBy::Game)), (Agent, None), (Gauges, Some(HiddenBy::Game))]);
+    }
+
+    /// On a keyboard where a short light opens no live stream: one that is on
+    /// with nothing below it isn't said to light the keys, nor to have lit them.
+    #[test]
+    fn a_light_that_reaches_no_key_is_not_on_them() {
+        let mut b = Board::new(LightOrder::default());
+        let alone = layers(&[Profile, Nudges]);
+        let s = b.update(Now { stream: false, ..now(&alone, 0.0) }).unwrap();
+        assert!(s.lights.iter().all(|l| l.hidden == Some(HiddenBy::Alone)), "{s:?}");
+        assert!(s.recent.is_empty());
+        // With the gauges on, the reminder shows over them and the profile,
+        // which is below, doesn't.
+        let with = layers(&[Profile, Nudges, Gauges]);
+        let s = b.update(now(&with, 1_000.0)).unwrap();
+        let hidden: Vec<_> = s.lights.iter().map(|x| (x.light, x.hidden)).collect();
+        assert_eq!(hidden, [(Nudges, None), (Gauges, None), (Profile, Some(HiddenBy::Light { light: Gauges }))]);
+        // They go off: the same lights as at first, and it is told.
+        let s = b.update(Now { stream: false, ..now(&alone, 2_000.0) }).unwrap();
+        assert!(s.lights.iter().all(|l| l.hidden == Some(HiddenBy::Alone)));
+        assert!(s.recent.iter().all(|r| r.light != Profile && r.until_ms == Some(2_000.0)));
     }
 
     /// The complaint this view answers: an agent's green over every key,

@@ -39,6 +39,9 @@ export const REMINDER_COLORS: Rgb[] = [
   [236, 72, 153],
 ];
 
+/** What they are called, in the same order. */
+export const REMINDER_COLOR_NAMES: MessageKey[] = ["color.sky", "color.green", "color.violet", "color.orange", "color.yellow", "color.pink"];
+
 export const ICONS: ReminderIcon[] = ["bell", "drop", "stand", "eye", "pill"];
 
 export type TemplateId = "water" | "stand" | "eyes" | "pill" | "own";

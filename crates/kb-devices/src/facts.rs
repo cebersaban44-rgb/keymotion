@@ -135,6 +135,9 @@ pub struct Facts {
     /// The keyboard answers a save, or what it holds is read back after it.
     /// Else the app can only say that it was sent.
     pub confirms_saves: bool,
+    /// The firmware version is what it tells when it is opened. The one its USB
+    /// descriptor gives is another number, which an update need not change.
+    pub tells_firmware: bool,
     /// The page says that the saved lighting comes back only some seconds
     /// after a preview ("AA": about 5). "04 xx" takes as long
     /// ([`Self::rest_after_live`]); its page doesn't say so.
@@ -190,6 +193,7 @@ const SONIX_FF13: Facts = Facts {
     corrects_colors: false,
     own_effects: false,
     confirms_saves: true,
+    tells_firmware: false,
     says_light_lingers: false,
     red_read_back_is_open: true,
     clock_turns_the_screen: true,
@@ -226,6 +230,7 @@ const AJAZZ_AA: Facts = Facts {
     corrects_colors: false,
     own_effects: false,
     confirms_saves: true,
+    tells_firmware: false,
     says_light_lingers: true,
     red_read_back_is_open: false,
     clock_turns_the_screen: false,
@@ -267,6 +272,7 @@ const SHINETEK_FF02: Facts = Facts {
     corrects_colors: false,
     own_effects: true,
     confirms_saves: false,
+    tells_firmware: false,
     says_light_lingers: false,
     red_read_back_is_open: false,
     clock_turns_the_screen: false,
@@ -312,6 +318,7 @@ const SPARK_LINK: Facts = Facts {
     corrects_colors: true,
     own_effects: true,
     confirms_saves: true,
+    tells_firmware: true,
     keys_read_back: true,
     // 16 places of their own, and keys that play one.
     macros_on_keys: false,

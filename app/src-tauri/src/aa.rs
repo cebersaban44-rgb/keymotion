@@ -27,6 +27,7 @@
 
 use crate::driver::Error;
 use crate::dto::{AaReadBack, AaStatus, ChargeState, DeviceReport, LiveLightsOff, ReadOnlyReason, ReportedScreen};
+use crate::logging::Repeats;
 use kb_core::aa::{
     AaEffect, AaError, AaKeyboard, AaLayout, AaMacroEntry, AaSnapshot, Binding, DeviceInfo, EffectColor, EffectRead,
     MagneticState, Options, OptionsChange, OptionsPick, OutputPort, RestoreReport, Section, Sixth, UsbIdentity,
@@ -303,6 +304,8 @@ pub struct AaDriver {
     /// The last full read that failed the sanity check, as saved for the
     /// developer ([`report::reads`]): its file, or why it was not saved.
     kept_read: Option<Result<String, String>>,
+    /// Why it wasn't read, for the log.
+    failures: Repeats,
     /// When a save of each kind last read back as written (the driver reads
     /// back every one, and fails it otherwise).
     read_back: AaReadBack,
@@ -346,6 +349,7 @@ impl AaDriver {
             conflict,
             errors: VecDeque::new(),
             kept_read: None,
+            failures: Repeats::default(),
             read_back: AaReadBack::default(),
             seen: None,
             sixth,
@@ -451,7 +455,9 @@ impl AaDriver {
                 self.quiet_until = Some(Instant::now() + Duration::from_millis(wait_ms));
             }
             Err(e) => {
-                tracing::warn!("\"AA\" keyboard not read: {e}");
+                if let Some(more) = self.failures.say(&e.to_string(), Instant::now()) {
+                    tracing::warn!(more, "\"AA\" keyboard not read: {e}");
+                }
                 self.note_error(&e.to_string());
                 self.read = Read::Failed(e.to_string());
                 if e.needs_reopen() {
@@ -497,7 +503,12 @@ impl AaDriver {
         }
         let due = !background || self.read_at.is_none_or(|t| t.elapsed() >= REREAD_EVERY);
         if due && !self.quiet(Instant::now()) {
-            tracing::info!("\"AA\" keyboard read again");
+            // One that doesn't answer is tried every half minute.
+            if matches!(self.read, Read::Failed(_)) {
+                tracing::debug!("\"AA\" keyboard read again");
+            } else {
+                tracing::info!("\"AA\" keyboard read again");
+            }
             self.connect(app_effect());
         }
     }
@@ -1479,11 +1490,12 @@ impl AaDriver {
         AaStatus {
             read_only: self.read_only().as_ref().map(|r| {
                 let mut shown = ReadOnlyReason::from(r);
-                // A read that did not finish (another program holding the
-                // keyboard?) is tried again; data that failed the check is
-                // worth a report.
+                // What a new read may clear is tried again: one that did not
+                // finish (another program holding the keyboard?), or a
+                // keyboard that looked right and left something unanswered
+                // since. Data that failed the check is worth a report.
                 if let ReadOnlyReason::NotSane { read_failed, .. } = &mut shown {
-                    *read_failed = matches!(self.read, Read::Failed(_));
+                    *read_failed = self.stale();
                 }
                 shown
             }),

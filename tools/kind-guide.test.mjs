@@ -218,15 +218,22 @@ test("the two looks at a live light come behind it, where it worked", () => {
   assert.match(kindText(p, [], ""), /comes back by itself after a live light: yes/);
 });
 
+test("the firmware is the one the keyboard tells, where it does", () => {
+  assert.equal(freshKind(KINDS.colors).firmware, "1.00");
+  assert.equal(freshKind(KINDS.reads).firmware, null, "its USB descriptor gives another number");
+});
+
 test("the card and its mark", () => {
   const p = freshKind(KINDS.colors);
   assert.deepEqual([kindInvites(p), kindMarked(p), kindState(p)], [true, false, "new"]);
   const away = { ...p, later: true };
   assert.deepEqual([kindInvites(away), kindMarked(away)], [false, true]);
-  const begun = { ...away, accepted: true };
-  assert.deepEqual([kindInvites(begun), kindMarked(begun), kindState(begun)], [false, false, "partial"]);
+  // Left in the middle, the card says that it goes on, until it is put away.
+  const begun = { ...p, accepted: true };
+  assert.deepEqual([kindInvites(begun), kindMarked(begun), kindState(begun)], [true, false, "partial"]);
+  assert.deepEqual([kindInvites({ ...begun, later: true }), kindMarked({ ...begun, later: true })], [false, true]);
   const all = { ...begun, results: Object.fromEntries(p.steps.filter(isWay).map((s) => [s, "skipped"])) };
-  assert.equal(kindState(all), "done");
+  assert.deepEqual([kindInvites(all), kindMarked({ ...all, later: true }), kindState(all)], [false, false, "done"]);
   // A locked page opens the guide at its own step once the first ones, which
   // the others build on, are behind.
   assert.equal(opensAt({ ...begun, at: "effect" }, "keymap"), "effect");
@@ -322,10 +329,10 @@ test("the progress is read back as it was kept, and what is damaged is left out"
 });
 
 test("the text its owner may send", () => {
-  let p = { ...freshKind(KINDS.reads), accepted: true, questions: { painted: "no", keys: "no", broken: "no" }, results: { effect: "worked", keymap: "failed" }, cable: "other", drawing: "yes" };
+  let p = { ...freshKind(KINDS.reads), firmware: "1.2.0.1", accepted: true, questions: { painted: "no", keys: "no", broken: "no" }, results: { effect: "worked", keymap: "failed" }, cable: "other", drawing: "yes" };
   p = withKindStop({ ...p, at: "macros" }, { state: "stopped", why: "wrong-answer", locked: "untilReplug", reports: ["0701AB"] });
   const text = kindText(p, ["effect"], "App version: 1.4.3\n");
-  for (const line of ["AK820, firmware 1.00", "Open on this computer: effect.", "Lighting effects: worked.", "Key mapping: failed.", "Macros: not answered.", "Cable: another light", "Stopped at macros: wrong-answer.", "  0701AB", "App version: 1.4.3"])
+  for (const line of ["AK820, firmware 1.2.0.1", "Open on this computer: effect.", "Lighting effects: worked.", "Key mapping: failed.", "Macros: not answered.", "Cable: another light", "Stopped at macros: wrong-answer.", "  0701AB", "App version: 1.4.3"])
     assert.ok(text.includes(line), line);
   // What was done comes before the diagnostics, and both ends survive a cut.
   const did = kindText({ ...freshKind(KINDS.colors), pressed: { ask: 1, effect: 3, perKey: 1 }, unread: ["colors", "keys"], light: { mode: 209, brightness: 4, exact: true, how: "heard" } }, [], "report");

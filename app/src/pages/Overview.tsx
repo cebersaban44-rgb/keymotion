@@ -124,9 +124,10 @@ function useFnLightCharge(kb: KeyboardInfo, mirror: Record<number, string> | nul
   return state;
 }
 
-/** The keyboard firmware version ("1.06"), when the keyboard reports it. */
+/** The keyboard firmware version ("1.06"), when the keyboard reports it; not
+ *  the number of its USB descriptor where that isn't the firmware's. */
 function firmwareOf(kb: KeyboardInfo): string | null {
-  return kb.firmware?.trim() || null;
+  return kb.facts.tellsFirmware ? null : kb.firmware?.trim() || null;
 }
 
 /** "%98 düzen ve 97 tuş" in the UI language; a number pad's size has no

@@ -406,6 +406,36 @@ fn what_worked_is_used_and_brief_lights_open_no_stream() {
     }
 }
 
+/// What is told of who lights the keys: a program's profile opens no stream,
+/// so it isn't on them by itself, and below the gauges neither.
+#[test]
+fn a_programs_light_is_told_only_where_it_shows() {
+    use crate::on_keys::HiddenBy;
+    let dir = TempDir::new("guided-on-keys");
+    let (mut a, sim) = guided("shinetek-ak820max", &dir);
+    worked(&mut a, &[UnlockStep::Effect, UnlockStep::Live]);
+    look(&mut a);
+    save(&mut a, 203).unwrap();
+    let told = |a: &mut Actor| {
+        a.tell_on_keys();
+        let s = a.shared.lock().unwrap().on_keys.clone();
+        let hidden = s.lights.iter().find(|l| l.light == LightLayer::Profile).unwrap().hidden;
+        (hidden, s.recent.iter().any(|r| r.light == LightLayer::Profile))
+    };
+    a.handle(lit(LightLayer::Profile));
+    assert_eq!(told(&mut a), (Some(HiddenBy::Alone), false));
+    a.send_live();
+    assert!(!a.streaming() && !sim.state().live, "and nothing goes out");
+    a.handle(lit(LightLayer::Gauges));
+    assert_eq!(told(&mut a), (Some(HiddenBy::Light { light: LightLayer::Gauges }), false));
+    // Brought forward, it does show.
+    let mut order = LightLayer::DEFAULT_ORDER;
+    order.rotate_right(1);
+    a.board.set_order(LightOrder::of(&order));
+    assert_eq!(told(&mut a), (None, true));
+    assert!(a.streaming());
+}
+
 /// The Lighting page has the keyboard's list before the channel is open, and
 /// follows a light chosen on the keyboard.
 #[test]

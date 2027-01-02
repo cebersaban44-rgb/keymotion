@@ -55,6 +55,11 @@ ownEffects: boolean,
  */
 confirmsSaves: boolean, 
 /**
+ * The version its USB descriptor gives (`KeyboardInfo.firmware`) isn't
+ * its firmware's, which it tells otherwise: the pages leave it out.
+ */
+tellsFirmware: boolean, 
+/**
  * The saved lighting comes back some seconds after a preview, and the
  * page says so.
  */

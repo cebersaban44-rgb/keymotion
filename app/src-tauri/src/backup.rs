@@ -285,6 +285,9 @@ pub struct BackupSummary {
     pub sections: Vec<BackupSectionInfo>,
     /// Library items not in this computer's library yet.
     pub screen_new: u32,
+    /// Profiles that are added; the others replace the ones here with the
+    /// same id.
+    pub profiles_new: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
@@ -348,6 +351,15 @@ struct ReadyItem {
 pub struct Pending {
     backup: Backup,
     items: Vec<ReadyItem>,
+}
+
+impl Pending {
+    /// How many of its profiles aren't among those `here` and come in
+    /// beside them ([`ProfileStore::merge`]).
+    pub fn new_profiles(&self, here: &[Profile]) -> u32 {
+        let all = self.backup.profiles.as_ref().map(|p| p.profiles.as_slice()).unwrap_or_default();
+        all.iter().filter(|p| !crate::profiles::replaces_one(here, p)).count() as u32
+    }
 }
 
 /// The backup waiting for `backup_import` (managed state).
@@ -461,13 +473,16 @@ pub fn check(mut backup: Backup, in_library: &dyn Fn(&str) -> bool) -> Result<(P
     if let Some(known) = backup.actions.as_ref().map(ActionsBackup::known).filter(|n| *n > 0) {
         add(BackupSection::Actions, known);
     }
+    let pending = Pending { backup, items };
     let summary = BackupSummary {
-        created_ms: backup.created_ms,
-        app_version: backup.app_version.chars().take(32).collect(),
+        created_ms: pending.backup.created_ms,
+        app_version: pending.backup.app_version.chars().take(32).collect(),
         sections,
         screen_new,
+        // Who knows this computer's says it ([`Pending::new_profiles`]).
+        profiles_new: pending.new_profiles(&[]),
     };
-    Ok((Pending { backup, items }, summary))
+    Ok((pending, summary))
 }
 
 // ------------------------------------------------------------------ export
@@ -890,6 +905,11 @@ mod tests {
         assert_eq!(count(BackupSection::Calendar), Some(0), "settings only: no addresses in the file");
         assert_eq!(count(BackupSection::Lighting), Some(0));
         assert_eq!(count(BackupSection::Profiles), Some(1), "a profile for an unknown model is left out");
+        assert_eq!(summary.profiles_new, 1);
+        let p1 = pending.backup.profiles.as_ref().unwrap().profiles[0].clone();
+        let other = Profile { id: "p3".into(), ..p1.clone() };
+        assert_eq!(pending.new_profiles(std::slice::from_ref(&other)), 1, "added beside the one here");
+        assert_eq!(pending.new_profiles(&[other, p1]), 0, "it replaces the one with its id");
         assert_eq!(count(BackupSection::Music), Some(0));
         assert_eq!(
             count(BackupSection::KeyboardSettings),

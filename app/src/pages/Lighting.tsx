@@ -615,20 +615,27 @@ function PerKeyTab({ kb, usb, perKey }: { kb: KeyboardInfo; usb: boolean; perKey
   }, [tool]);
 
   // Stream the design to the keyboard's RAM while previewing; stop on leave.
+  // It begins with the first painted key: with none, every key would go dark
+  // as the page opens. Once begun, a design that is cleared is shown.
   const timer = useRef<number | undefined>(undefined);
+  const begun = useRef(false);
+  const painted = Object.keys(perKey).length > 0;
   useEffect(() => {
     if (!live) {
       window.clearTimeout(timer.current);
+      begun.current = false;
       setLiveFrame("lighting.preview", null).catch(console.error);
       return;
     }
+    if (!painted && !begun.current) return;
+    begun.current = true;
     window.clearTimeout(timer.current);
     // Brightness is applied by the backend after calibration, with the
     // firmware's own scale, so the preview matches the stored design.
     timer.current = window.setTimeout(() => {
       setLiveFrame("lighting.preview", toLedColors(perKey), perKeyBrightness).catch(console.error);
     }, 40);
-  }, [live, perKey, perKeyBrightness]);
+  }, [live, painted, perKey, perKeyBrightness]);
   // A frame still waiting on the timer would restart the stream after the
   // stop and keep it running on another tab (seen when switching tabs
   // within 40 ms of opening this one).

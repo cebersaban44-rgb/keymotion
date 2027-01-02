@@ -8,4 +8,9 @@ export type BackupSummary = { createdMs: number, appVersion: string, sections: A
 /**
  * Library items not in this computer's library yet.
  */
-screenNew: number, };
+screenNew: number, 
+/**
+ * Profiles that are added; the others replace the ones here with the
+ * same id.
+ */
+profilesNew: number, };

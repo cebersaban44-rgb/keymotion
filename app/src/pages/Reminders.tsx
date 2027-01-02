@@ -43,6 +43,7 @@ import {
   EVERY_CHOICES,
   ICONS,
   REMINDER_COLORS,
+  REMINDER_COLOR_NAMES,
   REMINDER_SOURCE,
   STAY_CHOICES,
   TEMPLATES,
@@ -893,7 +894,7 @@ function HowForm({ r, patch, noCards }: { r: Reminder; patch: (p: Partial<Remind
                   type="button"
                   role="radio"
                   aria-checked={on}
-                  aria-label={icon}
+                  aria-label={t(`reminder.icon.${icon}`)}
                   onClick={() => patch({ icon })}
                   className={`flex h-9 w-9 items-center justify-center rounded-lg border ${
                     on ? "border-signal/60 bg-signal/15 text-ink" : "border-line text-ink-3 hover:bg-surface-2"
@@ -909,7 +910,7 @@ function HowForm({ r, patch, noCards }: { r: Reminder; patch: (p: Partial<Remind
         <div className="flex flex-col gap-1.5">
           <span className="text-[12px] font-medium">{t("reminder.color")}</span>
           <div className="flex gap-1.5" role="radiogroup" aria-label={t("reminder.color")}>
-            {REMINDER_COLORS.map((c) => {
+            {REMINDER_COLORS.map((c, n) => {
               const on = c.every((v, i) => v === r.color[i]);
               return (
                 <button
@@ -917,7 +918,7 @@ function HowForm({ r, patch, noCards }: { r: Reminder; patch: (p: Partial<Remind
                   type="button"
                   role="radio"
                   aria-checked={on}
-                  aria-label={rgbCss(c)}
+                  aria-label={t(REMINDER_COLOR_NAMES[n]!)}
                   onClick={() => patch({ color: [...c] })}
                   className="h-9 w-9 rounded-lg border border-black/20"
                   style={{ background: rgbCss(c), boxShadow: on ? `0 0 0 2px var(--surface), 0 0 0 4px ${rgbCss(c)}` : undefined }}

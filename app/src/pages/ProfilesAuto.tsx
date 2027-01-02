@@ -10,15 +10,19 @@ import type { AutoBack } from "../bindings/AutoBack";
 import type { AutoRule } from "../bindings/AutoRule";
 import type { ProfileInfo } from "../bindings/ProfileInfo";
 import type { ProfilesState } from "../bindings/ProfilesState";
+import { BriefLightsNote } from "../components/BriefLightsNote";
 import { Toggle } from "../components/controls";
 import { ProgramIcon } from "../components/ProgramIcon";
 import { useFacts, useWriteBlock } from "../lib/aa";
 import { RULE_GAMES, followAuto, useAuto } from "../lib/autoprofile";
+import { ruleLights } from "../lib/differences";
 import { errorRule } from "../lib/errorRules";
 import { errorMessage } from "../lib/errors";
 import { useGames } from "../lib/games";
 import { useT } from "../lib/i18n";
+import { useOnKeys } from "../lib/onKeys";
 import { profileName } from "../lib/profiles";
+import { useActiveKeyboard } from "../lib/store";
 
 export function AutoProfiles({ profiles, usb }: { profiles: ProfilesState | null; usb: boolean }) {
   const t = useT();
@@ -32,9 +36,13 @@ export function AutoProfiles({ profiles, usb }: { profiles: ProfilesState | null
   // An "AA" keyboard that takes no writes: its own reason, not "check the
   // cable".
   const readOnly = useWriteBlock(undefined, "profiles.by-app");
+  // Where a rule's light doesn't come on by itself: whether it shows now.
+  const few = ruleLights(useActiveKeyboard()) !== "always";
+  const shows = useOnKeys((x) => !x.state || x.state.lights.some((l) => l.light === "profile" && !l.hidden));
+  const unseen = few && !shows && !s?.active?.writes;
   if (!s || !profiles) return null;
   const lastError = (raw: string) => {
-    if (raw === "daily limit reached") return t("auto.limit");
+    if (raw === "daily limit reached") return t(few ? "auto.limit.few" : "auto.limit");
     if (readOnly) return readOnly;
     return errorRule(raw).key.startsWith("err.aa.") ? errorMessage(raw, t) : t("auto.error");
   };
@@ -66,7 +74,7 @@ export function AutoProfiles({ profiles, usb }: { profiles: ProfilesState | null
     : s.settings.paused
       ? t("auto.status.paused")
       : s.active
-        ? t("auto.status.on", { profile: nameOf(s.active.profile), program: s.because ?? "" })
+        ? t(unseen ? "auto.status.unseen" : "auto.status.on", { profile: nameOf(s.active.profile), program: s.because ?? "" })
         : t("auto.status.none");
   const effectNote = (r: AutoRule) => {
     const p = all.find((x) => x.id === r.profile);
@@ -79,13 +87,14 @@ export function AutoProfiles({ profiles, usb }: { profiles: ProfilesState | null
         <div className="flex items-start justify-between gap-4">
           <span className="flex flex-col gap-1">
             <span className="text-[14px] font-semibold">{t("auto.title")}</span>
-            <span className="max-w-[80ch] text-[12px] text-ink-3">{t("auto.body")}</span>
+            <span className="max-w-[80ch] text-[12px] text-ink-3">{t(few ? "auto.body.few" : "auto.body")}</span>
+            <BriefLightsNote rule />
           </span>
           <Toggle checked={s.settings.enabled} onChange={(enabled) => set({ enabled, paused: false })} label={t("auto.title")} />
         </div>
         <div className="flex items-center gap-2 text-[12px]" data-auto-status>
           <span
-            className={`h-2 w-2 shrink-0 rounded-full ${s.settings.enabled && !s.settings.paused ? (s.active ? "bg-ok" : "bg-signal") : "bg-ink-3"}`}
+            className={`h-2 w-2 shrink-0 rounded-full ${s.settings.enabled && !s.settings.paused ? (s.active && !unseen ? "bg-ok" : "bg-signal") : "bg-ink-3"}`}
             aria-hidden
           />
           <span className="text-ink-2">{status}</span>

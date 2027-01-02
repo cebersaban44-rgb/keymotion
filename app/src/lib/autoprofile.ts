@@ -31,7 +31,14 @@ const mock = {
 };
 
 export function getAuto(): Promise<AutoProfileState> {
-  if (import.meta.env.DEV && !inTauri) return Promise.resolve(structuredClone(mock.state));
+  if (import.meta.env.DEV && !inTauri) {
+    // `?keys=alone` (lib/onKeys.ts): a rule's program is in front.
+    if (new URLSearchParams(location.search).get("keys") === "alone" && !mock.state.settings.rules.length) {
+      const rule = { path: "C:\\Windows\\System32\\charmap.exe", name: "charmap", profile: "default", writes: false };
+      Object.assign(mock.state, { settings: { ...DEFAULT_AUTO, enabled: true, rules: [rule] }, active: rule, because: "charmap" });
+    }
+    return Promise.resolve(structuredClone(mock.state));
+  }
   return invoke<AutoProfileState>("autoprofile_state");
 }
 

@@ -8,6 +8,7 @@ import { Reorder, useDragControls } from "motion/react";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import type { LightLayer } from "../../bindings/LightLayer";
 import { hhmm } from "../../lib/calendar";
+import { ruleLights } from "../../lib/differences";
 import { listOf, useT, type MessageKey } from "../../lib/i18n";
 import { hiddenDuring, isWhole, moved } from "../../lib/onKeysRules";
 import { useNowPanel } from "../../lib/nowPanel";
@@ -45,6 +46,7 @@ export function useStatus(now: Now | null, switches: LightSwitches, order: reado
     const times = s.state?.reminders.map((r) => r.nextMs).filter((n): n is number => n !== null) ?? [];
     return times.length ? Math.min(...times) : null;
   });
+  const few = ruleLights(useActiveKeyboard()) !== "always";
   return (l) => {
     if (!now) return { state: "wait", text: "" };
     const { main, over } = shownIn(now, order);
@@ -58,6 +60,7 @@ export function useStatus(now: Now | null, switches: LightSwitches, order: reado
     if (active) {
       if (now.away) return { state: "wait", text: t(now.away === "lacks" ? "lack.live.off" : "now.st.cable") };
       if (now.stop) return { state: "wait", text: t(now.stop === "preview" ? "now.st.preview" : "now.st.quiet") };
+      if (now.alone.includes(l)) return { state: "wait", warn: true, text: t("now.st.alone") };
       return { state: "wait", text: main ? t("now.behind", { names: nameOf(main, t) }) : "" };
     }
     const by = hiddenDuring(order, l, on);
@@ -65,6 +68,7 @@ export function useStatus(now: Now | null, switches: LightSwitches, order: reado
       const text = t("now.st.hidden", { during: listOf(by.map((x) => duringOf(x, t, keepsKeys))) });
       return { state: "wait", warn: true, text: text.charAt(0).toLocaleUpperCase(locale) + text.slice(1) };
     }
+    if (l === "profile" && few) return { state: "wait", text: t("now.st.alone") };
     if (l === "nudges" && next) return { state: "wait", text: t("now.idle.next", { time: hhmm(next) }) };
     return { state: "wait", text: t(`now.idle.${l}` as MessageKey) };
   };

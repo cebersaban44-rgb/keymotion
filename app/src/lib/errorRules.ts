@@ -86,6 +86,12 @@ const RULES: Rule[] = [
   [/could not be backed up first, so nothing was restored/i, "err.aa.restoreNoBackup"],
   [/backup is not of the keyboard on the usb cable|backup is from another keyboard|backup is another keyboard's/i, "err.aa.otherKeyboard"],
   [/not a keyboard backup|backup not read|backup format \d+ is not known|backup damaged:/i, "err.aa.badBackup"],
+  // It didn't answer, or has to be read again first (kb_core::aa): nothing
+  // about it looked wrong.
+  [
+    /does not look as expected, so nothing is written:.*(?:no answer to command|read it again before writing|is read again before the next one|nothing has been read)/i,
+    "aa.ro.notSane.unread",
+  ],
   [/does not look as expected, so nothing is written/i, "err.aa.notSane"],
   [/no backup of the keyboard could be saved/i, "err.aa.noBackup"],
   // A keyboard that shows only its active profile (spark.rs, kb_core::spark).
@@ -235,6 +241,7 @@ export const EXPECTED: ReadonlySet<MessageKey> = new Set<MessageKey>([
   "err.aa.reopenLater",
   "err.aa.otherKeyboard",
   "err.aa.notSane",
+  "aa.ro.notSane.unread",
   "err.aa.settling",
   "err.aa.noBackup",
   "err.spark.profile",

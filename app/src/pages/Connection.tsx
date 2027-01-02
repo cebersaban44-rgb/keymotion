@@ -163,7 +163,8 @@ export function Connection({ kb }: { kb: KeyboardInfo }) {
 
   // The model name, not the USB product string (which names the chip maker).
   const details: [MessageKey, string, string?][] = [["overview.mode.device", modelTitle(t, kb.modelId, kb.modelName)]];
-  if (kb.firmware) details.push(["conn.firmware", kb.firmware, "num"]);
+  // Not the number of its USB descriptor where the keyboard tells another.
+  if (kb.firmware && !kb.facts.tellsFirmware) details.push(["conn.firmware", kb.firmware, "num"]);
   // A keyboard that reports its battery on the cable ("AA"): its own reading.
   if (kb.connection === "usb" && kb.batteryOverUsb && kb.battery) details.push(["conn.battery", percent(kb.battery.percent), "num"]);
   // Behind the 2.4 GHz receiver: what the keyboard said, while it answers.
