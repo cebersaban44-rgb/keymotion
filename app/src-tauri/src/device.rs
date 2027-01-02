@@ -10256,7 +10256,7 @@ mod tests {
             fn emit(&self, event: &str, payload: serde_json::Value) -> Result<(), String> {
                 let first = event == EVENT_SCREEN_PROGRESS && payload["done"] == 1;
                 let one_less = |n: usize| n.checked_sub(1);
-                if first && self.1.fetch_update(Ordering::SeqCst, Ordering::SeqCst, one_less).is_ok() {
+                if first && self.1.try_update(Ordering::SeqCst, Ordering::SeqCst, one_less).is_ok() {
                     self.0.cancel(payload["id"].as_str().unwrap_or_default());
                 }
                 Ok(())
