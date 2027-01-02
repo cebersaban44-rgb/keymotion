@@ -165,6 +165,12 @@ ilgilendiren bir değişiklik bunu belirtir.
   bir sürüm çıktığını söyleyince Keymotion hemen bakıyor.
 - Sekme (Tab) tuşu ve ekran okuyucular, açık bir sorudan arkasındaki sayfaya
   artık geçmiyor.
+- Tuş başına renk açılınca tuşlar artık kararmıyor: klavyedeki önizleme,
+  boyadığınız ilk tuşla başlıyor.
+- Profiller › Uygulamaya göre: öne getirdiğiniz program listede hemen
+  görünüyor.
+- Yedekten geri yüklerken gerçekten kaç profil ekleneceği ve burada zaten
+  olanların yerine dosyadakilerin geçeceği yazıyor.
 - Telefon ya da işitme cihazı gibi diğer Bluetooth aygıtlarınızın adları
   günlükte ve sorun raporlarında yer alabiliyordu. Keymotion bu adları artık
   yazmıyor; rapor hazırlarken eski günlük dosyalarındakileri de çıkarıyor.
