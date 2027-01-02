@@ -500,6 +500,14 @@ fn write_error(e: WriteError) -> AgentError {
     }
 }
 
+/// The simulated app's pipe: the one the end-to-end checks name, so that
+/// their keymotion-cli finds it (the same variable, and the same prefix, as
+/// it takes), or else one nobody asks at.
+fn simulated_pipe(name: &str) -> String {
+    let named = std::env::var("KEYMOTION_CLI_TEST_PIPE").ok();
+    named.filter(|p| p.starts_with(r"\\.\pipe\keymotion-cli-test-")).unwrap_or_else(|| format!("{name}-sim"))
+}
+
 /// `ms` as the user's clock shows it: `2027-01-02T15:42+01:00`.
 fn clock_text(tz: &TimeZone, ms: f64) -> String {
     Timestamp::from_millisecond(ms as i64)
@@ -1786,7 +1794,7 @@ impl Core {
             // With the keyboard simulator the pipe has a name of its own:
             // the agents keep talking to the installed copy.
             let started = kb_agent::transport::current_pipe_name()
-                .map(|name| if crate::simulated() { format!("{name}-sim") } else { name })
+                .map(|name| if crate::simulated() { simulated_pipe(&name) } else { name })
                 .and_then(|name| self.serve(&name));
             let mut slot = lock(&self.server);
             match started {
