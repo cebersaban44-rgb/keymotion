@@ -8,7 +8,7 @@ import type { LiveState } from "../bindings/LiveState";
 import type { SongStop } from "../bindings/SongStop";
 import type { TrackInfo } from "../bindings/TrackInfo";
 import { inTauri, invoke, listen } from "./ipc";
-import { mockClockAtRisk, mockFactoryAtRisk, mockLiveUploaded, mockRestored, mockShown, useScreen } from "./screen";
+import { mockClockAtRisk, mockFactoryAtRisk, mockLiveUploaded, mockRestored, mockShown, STILL_ID, STILL_NAME, useScreen } from "./screen";
 import { toBlob, type Prepared } from "./screenImport";
 import { useApp } from "./store";
 
@@ -69,10 +69,13 @@ function mockLiveShowing() {
   return mockShown() === "live";
 }
 
+/** Like `live_restore_target`: what was there, or Keymotion's still. */
+const mockAfter = () => mock.before ?? { id: STILL_ID, name: STILL_NAME, frames: 1, pages: 16 };
+
 function mockEmit() {
   const shown = mockShown();
   mock.state.own = shown === "live" ? mock.before : shown;
-  mock.state.restore = shown === "live" && !mock.state.uploading ? mock.before : null;
+  mock.state.restore = shown === "live" && !mock.state.uploading ? mockAfter() : null;
   mock.state.showing = shown === "live" ? (mock.state.last?.source ?? null) : null;
   mock.state.factoryAckNeeded = !mock.factoryAck && mockFactoryAtRisk();
   mock.state.clockAckNeeded = mockClockAtRisk();
@@ -81,8 +84,8 @@ function mockEmit() {
 
 /** Put the user's own picture back (browser preview). */
 function mockPutBack() {
-  const back = mock.before;
-  if (!back || !mockLiveShowing()) return;
+  const back = mockAfter();
+  if (!mockLiveShowing()) return;
   mock.state.goingBack = null;
   mock.state.uploading = { source: "restore", name: back.name };
   mockEmit();

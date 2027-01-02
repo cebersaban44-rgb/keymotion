@@ -592,7 +592,7 @@ function CardStrip({ settings, own }: { settings: PomodoroSettings; own: LiveRes
     endScreen === "summary"
       ? cards?.[labels.length]
       : ownFrame;
-  const endLabel = `${t("pomo.screen.atEnd")}: ${endScreen === "summary" ? t("pomo.end.summary.short") : (own ? name(own) : t("pomo.end.own"))}`;
+  const endLabel = `${t("pomo.screen.atEnd")}: ${endScreen === "summary" ? t("pomo.end.summary.short") : own ? name(own) : t("sc.still.name")}`;
   return (
     <div className="flex flex-col gap-1.5" data-pomo-strip>
       <span className="text-[12px] text-ink-3">{t("pomo.screen.example")}</span>
@@ -601,7 +601,7 @@ function CardStrip({ settings, own }: { settings: PomodoroSettings; own: LiveRes
         {endScreen === "back" && !own ? (
           <figure className="flex flex-col gap-1">
             <div className={`${box} flex items-center justify-center border border-dashed border-line bg-transparent text-[11px] text-ink-3`}>
-              {t("pomo.end.own")}
+              {t("sc.still.name")}
             </div>
             <figcaption className="truncate text-[11px] text-ink-3">{t("pomo.screen.atEnd")}</figcaption>
           </figure>
@@ -653,8 +653,8 @@ function EndChoice({
               {on && <span className="h-1.5 w-1.5 rounded-full bg-signal" />}
             </span>
             <span className="flex min-w-0 flex-col gap-0.5">
-              <span className="text-[13px] font-semibold">{t(c.label)}</span>
-              <span className="text-[12px] text-ink-3">{t(c.body)}</span>
+              <span className="text-[13px] font-semibold">{t(c.id === "back" && !own ? "sc.still.name" : c.label)}</span>
+              <span className="text-[12px] text-ink-3">{t(c.id === "back" && !own ? "pomo.end.still.body" : c.body)}</span>
               {c.id === "back" && own && (
                 <span className="text-[12px] text-ink-2">
                   {t("pomo.end.own")}: <span className="font-medium text-ink">{name(own)}</span> ({t("sc.uploadTime")}{" "}

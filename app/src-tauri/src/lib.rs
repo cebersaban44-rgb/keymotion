@@ -32,6 +32,7 @@ mod i18n;
 mod ics;
 mod keyboard_backups;
 mod kinds;
+mod light_first;
 mod lighting;
 mod live;
 mod logging;

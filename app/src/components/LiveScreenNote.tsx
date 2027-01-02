@@ -51,7 +51,8 @@ export function LiveScreenNote() {
         </button>
       }
     >
-      {t(live.factoryAckNeeded ? "live.note.factory" : "live.note.picture")} {live.nowPlaying && t("live.note.song")}
+      {t(live.factoryAckNeeded ? "live.note.factory" : "live.note.picture")} {!live.own && `${t("live.note.still")} `}
+      {live.nowPlaying && t("live.note.song")}
     </InfoBar>
   );
 }

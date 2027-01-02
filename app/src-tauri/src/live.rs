@@ -12,10 +12,18 @@
 //! reminder or a meeting, which rank above them and never wait (K5: after a
 //! busy focus session a waiting timer card took every new upload, so no
 //! reminder card could go).
+//!
+//! Whatever is due, a card or the picture that comes back, waits for a light
+//! that says something (light_first.rs), and for a write to the keyboard that
+//! runs: the light that met it comes first then.
+//!
+//! No card stays for ever: after it comes what was there before, or
+//! Keymotion's still where nobody knows that (`ScreenLibrary::still`).
 
 use crate::device::{DeviceHandle, Quiet};
 use crate::dto::{LiveBack, LiveItem, LivePlan, LiveShown, LiveState, SongStop, TrackInfo};
-use crate::screen_lib::ScreenLibrary;
+use crate::light_first::CARD_WAITS;
+use crate::screen_lib::{ScreenLibrary, STILL_ID};
 use kb_features::FeatureId;
 use kb_protocol::sonix::screen::ScreenAnimation;
 use serde::{Deserialize, Serialize};
@@ -25,6 +33,8 @@ use std::time::Duration;
 use tauri::{AppHandle, Emitter, Listener};
 
 pub const EVENT_LIVE: &str = "live-screen";
+/// What `LiveState::uploading` names as the source while a picture is put back.
+const RESTORING: &str = "restore";
 /// Retry a waiting card this often while the keyboard is not reachable.
 const RETRY_EVERY: Duration = Duration::from_secs(10);
 /// Going back to the user's own picture is tried so often when it fails after
@@ -32,6 +42,14 @@ const RETRY_EVERY: Duration = Duration::from_secs(10);
 const BACK_TRIES: u8 = 3;
 /// Longest idle wait of the worker.
 const IDLE: Duration = Duration::from_secs(60);
+/// While something else is written to the keyboard, what is due looks again
+/// this often (ms).
+const WRITE_LOOK: f64 = 250.0;
+/// Going back after a source's card, when nobody else has something to show.
+const BACK_SOON: Duration = Duration::from_secs(5);
+/// The same when the focus timer or the song may bring its card: that one comes
+/// instead, unless it has to wait for the budget.
+const BACK_UNLESS_ANOTHER: Duration = Duration::from_secs(15);
 const HOUR_MS: f64 = 3_600_000.0;
 
 pub fn now_ms() -> f64 {
@@ -144,6 +162,9 @@ pub struct LiveStored {
     /// The user accepted, once, that live cards erase the factory animation
     /// for good when there is no backup of it.
     pub factory_ack: bool,
+    /// The focus timer's last card is the summary the user wants to keep, not
+    /// one of a phase, which tells nothing true once the app was closed.
+    pub timer_done: bool,
 }
 
 impl Default for LiveStored {
@@ -159,6 +180,7 @@ impl Default for LiveStored {
             before: None,
             song_stop: SongStop::default(),
             factory_ack: false,
+            timer_done: false,
         }
     }
 }
@@ -272,6 +294,27 @@ struct Runtime {
     /// Sources whose waiting card another source's card took the place of,
     /// not asked about yet ([`LiveHandle::take_dropped`]).
     dropped: Vec<String>,
+    /// What is due has waited since then for lights that say something.
+    light_since: Option<f64>,
+    /// The live mode was turned off while a card was on its way: the card goes
+    /// again as soon as it is there.
+    off_meanwhile: bool,
+}
+
+/// For how long (ms) what is due for the screen still waits for a light that
+/// says something (`left`: for so long it does), [`CARD_WAITS`] in all at most.
+/// `None`: it may go.
+fn light_wait(rt: &Runtime, left: Option<f64>, now: f64) -> Option<f64> {
+    let waited = rt.light_since.map_or(0.0, |since| now - since);
+    left.map(|ms| ms.min(CARD_WAITS - waited)).filter(|ms| *ms > 0.0)
+}
+
+/// How soon the screen goes back after a source's card. `game`: a game session
+/// has the screen, which is left as it is until the game ends
+/// ([`LiveHandle::back_when_free`]). `others`: the focus timer has it, or a
+/// song plays.
+fn back_after(game: bool, others: bool) -> Option<Duration> {
+    (!game).then_some(if others { BACK_UNLESS_ANOTHER } else { BACK_SOON })
 }
 
 /// What to do about a scheduled return to the user's own picture.
@@ -330,6 +373,13 @@ fn back_wait(lib: &mut ScreenLibrary, rt: &Runtime, back: &LiveBack, now: f64) -
     Some((back.at_ms - now).max(budget.map_or(0.0, |ms| ms + 50.0)))
 }
 
+/// Picture `id` goes on the GIF page next. `auto`: [`Runtime::restore_auto`].
+fn put_back(rt: &mut Runtime, id: Option<String>, auto: Option<String>) {
+    rt.restore = id;
+    rt.restore_auto = auto;
+    rt.light_since = None;
+}
+
 /// Putting picture `id` back failed, on the `flash` or before it. `auto`: it
 /// was the live mode going back by itself, for this source.
 fn put_back_failed(rt: &mut Runtime, id: String, auto: Option<String>, flash: bool, now: f64) {
@@ -354,7 +404,8 @@ pub struct LiveHandle {
     tx: Sender<Msg>,
     rt: Arc<Mutex<Runtime>>,
     library: Arc<Mutex<ScreenLibrary>>,
-    app: AppHandle,
+    /// Tells the pages.
+    told: Box<dyn Fn(LiveState) + Send + Sync>,
     device: Arc<DeviceHandle>,
 }
 
@@ -372,16 +423,20 @@ fn clock_ack_needed(lib: &ScreenLibrary, record: Option<&str>) -> bool {
 /// (`takes_cards`) nothing can: whatever is due waits, and the worker with
 /// it, until the keyboards change.
 fn next_wait(lib: &mut ScreenLibrary, rt: &Runtime, record: Option<&str>, takes_cards: bool, now: f64) -> Duration {
+    // The card is on a keyboard that isn't the one on the cable: what comes
+    // after it waits until the keyboards change.
+    let elsewhere = record.is_some_and(|r| lib.live_card_elsewhere(r));
     if !takes_cards || quieted(rt) || clock_ack_needed(lib, record) {
         // Another keyboard, `set_quiet`, the clock page's answer and a new
         // card wake the worker.
         return IDLE;
     }
-    if rt.restore.is_some() {
+    if rt.restore.is_some() && !elsewhere {
         return Duration::from_millis(rt.retry_at.map_or(0.0, |t| (t - now).max(0.0)) as u64);
     }
+    let back = rt.back.as_ref().filter(|_| !elsewhere);
     if rt.pending.is_none() && lib.live().enabled {
-        if let Some(b) = &rt.back {
+        if let Some(b) = back {
             let wait = back_wait(lib, rt, b, now).unwrap_or(f64::INFINITY);
             return Duration::from_millis(wait.min(IDLE.as_millis() as f64) as u64);
         }
@@ -393,7 +448,7 @@ fn next_wait(lib: &mut ScreenLibrary, rt: &Runtime, record: Option<&str>, takes_
     if let Some(t) = rt.retry_at {
         wait = wait.min((t - now).max(0.0));
     }
-    if let Some(ms) = rt.back.as_ref().and_then(|b| back_wait(lib, rt, b, now)) {
+    if let Some(ms) = back.and_then(|b| back_wait(lib, rt, b, now)) {
         wait = wait.min(ms);
     }
     if let Some(ms) = rt.pending.as_ref().and_then(|p| pending_wait(lib, p, now)) {
@@ -404,10 +459,27 @@ fn next_wait(lib: &mut ScreenLibrary, rt: &Runtime, record: Option<&str>, takes_
 
 impl LiveHandle {
     pub fn spawn(app: AppHandle, library: Arc<Mutex<ScreenLibrary>>, device: Arc<DeviceHandle>) -> Arc<Self> {
+        let page = app.clone();
+        let told = move |state| {
+            let _ = page.emit(EVENT_LIVE, state);
+        };
+        let handle = Self::start(Box::new(told), library, device);
+        // What waits for another keyboard, or for this one's screen to be
+        // tried, goes as soon as it can.
+        let waiting = handle.clone();
+        app.listen_any(crate::device::EVENT_KEYBOARDS_CHANGED, move |_| waiting.wake());
+        handle
+    }
+
+    /// [`Self::spawn`] without the app: `told` hears every change.
+    pub(crate) fn start(
+        told: Box<dyn Fn(LiveState) + Send + Sync>,
+        library: Arc<Mutex<ScreenLibrary>>,
+        device: Arc<DeviceHandle>,
+    ) -> Arc<Self> {
         let (tx, rx) = mpsc::channel();
         let rt = Arc::new(Mutex::new(Runtime::default()));
-        let handle =
-            Arc::new(Self { tx, rt: rt.clone(), library: library.clone(), app: app.clone(), device: device.clone() });
+        let handle = Arc::new(Self { tx, rt, library, told, device: device.clone() });
         let worker = handle.clone();
         std::thread::Builder::new()
             .name("live-screen".into())
@@ -420,10 +492,6 @@ impl LiveHandle {
                 worker.try_upload(&device);
             })
             .expect("spawn live-screen thread");
-        // What waits for another keyboard, or for this one's screen to be
-        // tried, goes as soon as it can.
-        let waiting = handle.clone();
-        app.listen_any(crate::device::EVENT_KEYBOARDS_CHANGED, move |_| waiting.wake());
         handle
     }
 
@@ -449,7 +517,7 @@ impl LiveHandle {
 
     fn emit(&self) {
         if let Ok(s) = self.state() {
-            let _ = self.app.emit(EVENT_LIVE, s);
+            (self.told)(s);
         }
     }
 
@@ -493,6 +561,9 @@ impl LiveHandle {
             if enabled == Some(false) {
                 rt.pending = None;
                 rt.back = None;
+                // Nobody was asked about a card that isn't there yet.
+                let coming = rt.uploading.as_ref().is_some_and(|u| u.source != RESTORING);
+                rt.off_meanwhile = coming && restore.is_none();
             }
             let song_back = rt.back.as_ref().is_some_and(|b| b.source == crate::now_playing::SOURCE);
             if song_stop == Some(SongStop::Keep) && song_back {
@@ -500,8 +571,7 @@ impl LiveHandle {
             }
             if put_back.is_some() {
                 tracing::info!(live_off = enabled == Some(false), "putting the previous picture back");
-                rt.restore = put_back;
-                rt.restore_auto = None;
+                self::put_back(&mut rt, put_back, None);
                 rt.back = None;
                 rt.back_failed = 0;
                 rt.retry_at = None;
@@ -567,6 +637,9 @@ impl LiveHandle {
                     item: LiveItem { source: source.to_string(), name: crate::screen_lib::clean_name(name) },
                 })
                 .map(|p| p.item);
+            if replaced.is_none() {
+                rt.light_since = None;
+            }
             if let Some(old) = replaced.as_ref().filter(|old| old.source != source) {
                 if !rt.dropped.contains(&old.source) {
                     rt.dropped.push(old.source.clone());
@@ -752,6 +825,32 @@ impl LiveHandle {
         self.emit();
     }
 
+    /// `source`'s card is over: it lets go of the screen, forgets a card still
+    /// waiting, and what was there before the card comes back soon
+    /// ([`back_after`]).
+    pub fn leave(&self, source: &str) {
+        self.set_hold(source, false);
+        self.drop_pending(source);
+        let song = self.track_playing() && self.now_playing_wanted();
+        if let Some(delay) = back_after(self.held_by(crate::games::SOURCE), song || self.held()) {
+            self.return_after(source, delay);
+        }
+    }
+
+    /// Whether the focus timer's card on the screen may stay there after the
+    /// app was closed ([`LiveStored::timer_done`]).
+    pub fn timer_done(&self) -> bool {
+        self.library.lock().is_ok_and(|l| l.live().timer_done)
+    }
+
+    pub fn set_timer_done(&self, done: bool) {
+        if let Ok(mut lib) = self.library.lock() {
+            if std::mem::replace(&mut lib.live_mut().timer_done, done) != done {
+                let _ = lib.save();
+            }
+        }
+    }
+
     /// The user does not want the waiting card on the keyboard: forget it.
     /// The keyboard keeps what it shows now.
     pub fn drop_waiting(&self) -> Result<LiveState, String> {
@@ -816,10 +915,36 @@ impl LiveHandle {
         let takes_cards = self.device.takes_cards();
         let Ok(mut lib) = self.library.lock() else { return IDLE };
         let Ok(rt) = self.rt.lock() else { return IDLE };
-        next_wait(&mut lib, &rt, record.as_deref(), takes_cards, now_ms())
+        let now = now_ms();
+        let wait = next_wait(&mut lib, &rt, record.as_deref(), takes_cards, now);
+        let held = self.held_up(&rt, now).map_or(Duration::ZERO, |ms| Duration::from_millis(ms.ceil() as u64));
+        wait.max(held)
     }
 
-    /// Put a library item back on the GIF page: asked for by the user, or
+    /// For how long (ms) nothing may be uploaded now, whatever is due: another
+    /// write runs, or a light says something.
+    fn held_up(&self, rt: &Runtime, now: f64) -> Option<f64> {
+        if self.device.flash.current().is_some() {
+            return Some(WRITE_LOOK);
+        }
+        light_wait(rt, self.device.lights.left(now), now)
+    }
+
+    /// [`Self::held_up`] for what would go now: how long it has waited for
+    /// lights is noted.
+    fn waits(&self, rt: &mut Runtime, now: f64) -> bool {
+        if self.held_up(rt, now).is_none() {
+            rt.light_since = None;
+            return false;
+        }
+        if self.device.flash.current().is_none() && rt.light_since.is_none() {
+            tracing::debug!("the screen waits for a light");
+            rt.light_since = Some(now);
+        }
+        true
+    }
+
+    /// Put a picture back on the GIF page: asked for by the user, or
     /// the screen going back to the own picture. Counted like a manual
     /// upload; it does not wait for the budget.
     fn restore(&self, device: &DeviceHandle) -> bool {
@@ -829,10 +954,16 @@ impl LiveHandle {
             let Ok(mut lib) = self.library.lock() else { return false };
             let Ok(mut rt) = self.rt.lock() else { return false };
             if rt.uploading.is_some() || rt.retry_at.is_some_and(|t| now < t) {
-                return rt.restore.is_some();
+                return false;
             }
             if rt.restore.is_some() && clock_ack_needed(&lib, record.as_deref()) {
                 // Waits for the user's answer (the state says so).
+                return false;
+            }
+            if record.as_deref().is_some_and(|r| lib.live_card_elsewhere(r)) {
+                return false;
+            }
+            if rt.restore.is_some() && self.waits(&mut rt, now) {
                 return false;
             }
             let Some(id) = rt.restore.take() else { return false };
@@ -843,18 +974,16 @@ impl LiveHandle {
                 tracing::debug!("going back skipped; a new card goes instead");
                 return false;
             }
-            let name = lib.state("").items.into_iter().find(|i| i.id == id).map(|i| i.name);
-            match (lib.animation(&id), name) {
-                (Ok(anim), Some(name)) => {
-                    rt.uploading = Some(LiveItem { source: "restore".into(), name });
-                    (id, anim)
+            let (id, anim, name) = match lib.picture(&id) {
+                Ok((anim, name)) => (id, anim, name),
+                Err(e) => {
+                    tracing::warn!(%id, "previous picture is gone from the library, Keymotion's goes instead: {e}");
+                    let (anim, name) = lib.picture(STILL_ID).expect("always there");
+                    (STILL_ID.to_string(), anim, name)
                 }
-                _ => {
-                    tracing::warn!(%id, "previous picture is gone from the library; nothing to put back");
-                    rt.restore_auto = None;
-                    return false;
-                }
-            }
+            };
+            rt.uploading = Some(LiveItem { source: RESTORING.into(), name });
+            (id, anim)
         };
         let auto = self.rt.lock().map(|rt| rt.restore_auto.clone()).unwrap_or(None);
         self.emit();
@@ -920,7 +1049,9 @@ impl LiveHandle {
                 // yes to losing the clock page.
                 return;
             }
-            if go_back(&mut lib, &mut rt, now) {
+            // A card on another keyboard waits for that one.
+            let elsewhere = record.as_deref().is_some_and(|r| lib.live_card_elsewhere(r));
+            if !elsewhere && go_back(&mut lib, &mut rt, now) {
                 drop(rt);
                 drop(lib);
                 self.emit();
@@ -931,6 +1062,9 @@ impl LiveHandle {
                 return;
             }
             if rt.retry_at.is_some_and(|t| now < t) {
+                return;
+            }
+            if card_ready(&mut lib, &rt, now) && self.waits(&mut rt, now) {
                 return;
             }
             let keep = rt.pending.as_ref().map_or(0.0, |p| keep_for(&p.item.source));
@@ -973,17 +1107,23 @@ impl LiveHandle {
                     rt.last_error = Some(e.clone());
                     if result.flash_written {
                         // The flash was touched: it counts, and the page may
-                        // be half written, so the card should go again.
-                        lib.count_upload(false);
+                        // be half written, so the card should go again. If it
+                        // isn't wanted any more by then, the part of it that
+                        // is there goes like a card.
+                        let _ = lib.live_cut(result.record_id.as_deref().unwrap_or_default(), &job.item);
                     } else {
                         lib.live_mut().budget.refund(now);
+                        let _ = lib.save();
                     }
-                    let _ = lib.save();
-                    if rt.pending.is_none() {
+                    if rt.pending.is_none() && lib.live().enabled {
                         rt.pending = Some(job);
                     }
                     rt.retry_at = Some(now + RETRY_EVERY.as_millis() as f64);
                 }
+            }
+            if std::mem::take(&mut rt.off_meanwhile) && !lib.live().enabled {
+                tracing::info!("the live mode was turned off meanwhile; the card goes again");
+                put_back(&mut rt, lib.live_restore_target().map(|r| r.id), None);
             }
         }
         self.emit();
@@ -1013,6 +1153,7 @@ fn go_back(lib: &mut ScreenLibrary, rt: &mut Runtime, now: f64) -> bool {
         }
         BackStep::Go => {
             let Some(target) = lib.live_restore_target() else {
+                // No card is there.
                 rt.back = None;
                 return true;
             };
@@ -1027,8 +1168,7 @@ fn go_back(lib: &mut ScreenLibrary, rt: &mut Runtime, now: f64) -> bool {
             // failed on the flash does ([`back_wait`]).
             tracing::info!(source = %back.source, id = %target.id, "going back to the own picture");
             rt.back = None;
-            rt.restore = Some(target.id);
-            rt.restore_auto = Some(back.source);
+            put_back(rt, Some(target.id), Some(back.source));
             true
         }
     }
@@ -1062,7 +1202,7 @@ fn snapshot(lib: &mut ScreenLibrary, rt: &Runtime, clock_ack_needed: bool) -> Li
         now_playing: live.now_playing,
         track: rt.track.clone(),
         // Not offered while it is being put back already.
-        restore: if rt.restore.is_some() || rt.uploading.as_ref().is_some_and(|u| u.source == "restore") {
+        restore: if rt.restore.is_some() || rt.uploading.as_ref().is_some_and(|u| u.source == RESTORING) {
             None
         } else {
             lib.live_restore_target()
@@ -1413,6 +1553,121 @@ mod tests {
             assert_eq!(rt.restore.take().is_some(), left);
         }
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A light is seen before the card, but one that never ends holds it up
+    /// for no longer than [`CARD_WAITS`]; the next card waits anew.
+    #[test]
+    fn a_card_waits_for_a_light_but_not_for_ever() {
+        let mut rt = Runtime::default();
+        assert_eq!(light_wait(&rt, None, 0.0), None);
+        assert_eq!(light_wait(&rt, Some(300.0), 0.0), Some(300.0));
+        rt.light_since = Some(0.0);
+        let mut now = 0.0;
+        while let Some(ms) = light_wait(&rt, Some(60_000.0), now) {
+            now += ms;
+            assert!(now <= CARD_WAITS, "{now}");
+        }
+        assert_eq!(now, CARD_WAITS);
+        put_back(&mut rt, Some("own".into()), None);
+        assert_eq!(light_wait(&rt, Some(300.0), now + 1.0), Some(300.0));
+    }
+
+    /// The owner's keyboard: nothing was ever uploaded from the app, and
+    /// AJAZZ's program is not installed. The card stayed for ever.
+    #[test]
+    fn with_nothing_known_keymotions_still_comes_after_a_card() {
+        use crate::dto::ScreenItemKind;
+        use kb_protocol::sonix::screen::{rgb565, Frame};
+        let dir = std::env::temp_dir().join(format!("klavye-live-still-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut lib = ScreenLibrary::open(Some(&dir));
+        lib.live_mut().enabled = true;
+        let item = LiveItem { source: "reminder".into(), name: "Su molası".into() };
+        let now = now_ms();
+        let goes_back = |lib: &mut ScreenLibrary| {
+            lib.live_uploaded("m", &ScreenAnimation::still(Frame::filled(7)), "c1", &item).unwrap();
+            let back = Some(LiveBack { source: "reminder".into(), at_ms: now - 1.0 });
+            let mut rt = Runtime { back, ..Runtime::default() };
+            assert!(go_back(lib, &mut rt, now));
+            rt.restore.expect("something comes")
+        };
+        assert_eq!(goes_back(&mut lib), STILL_ID);
+        assert_eq!(lib.live_own(), None, "the pages don't call it the user's");
+        let (still, _) = lib.picture(STILL_ID).unwrap();
+        assert_eq!((still.frames().len(), still.pages() as u32), (1, lib.live_restore_target().unwrap().pages));
+        assert!(still.frames()[0].0.pixels().contains(&rgb565(255, 138, 61)), "the logo's orange");
+        // It is there, counted like a manual upload; the next card's place is
+        // taken by it again.
+        let tokens = lib.live_mut().budget.tokens(now);
+        lib.uploaded("m", STILL_ID).unwrap();
+        assert!(tokens - lib.live_mut().budget.tokens(now) > 0.99);
+        assert_eq!((lib.live_restore_target(), lib.state("m").shown.as_deref()), (None, Some(STILL_ID)));
+        assert!(lib.data(STILL_ID).is_ok(), "the pages can draw it");
+        assert_eq!(goes_back(&mut lib), STILL_ID);
+
+        // With Keymotion's animation in the library: the frame that shows
+        // longest, the whole logo.
+        let (dark, logo, faded) = (Frame::filled(1), Frame::filled(2), Frame::filled(3));
+        let anim = ScreenAnimation::new(vec![(dark, 20), (logo.clone(), 250), (faded, 30)]).unwrap();
+        lib.add("Keymotion", ScreenItemKind::Keymotion, &anim).unwrap();
+        assert_eq!(lib.still().frames()[0].0.pixels(), logo.pixels());
+
+        // The user uploaded a picture since: that one, also after it was
+        // replaced by a card. Deleted from the library: the still.
+        let mine = lib.add("cat", ScreenItemKind::Image, &ScreenAnimation::still(Frame::filled(9))).unwrap();
+        lib.uploaded("m", &mine.id).unwrap();
+        assert_eq!(goes_back(&mut lib), mine.id);
+        lib.remove(&mine.id).unwrap();
+        assert_eq!(goes_back(&mut lib), STILL_ID);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_card_whose_upload_was_cut_goes_like_one() {
+        use kb_protocol::sonix::screen::Frame;
+        let mut lib = ScreenLibrary::open(None);
+        lib.live_mut().enabled = true;
+        let item = LiveItem { source: "calendar".into(), name: "x".into() };
+        let _ = lib.live_cut("m", &item);
+        assert!(lib.live_source_showing("calendar") && !lib.live_is_showing("c1"), "the same card may come again");
+        let now = now_ms();
+        let back = Some(LiveBack { source: "calendar".into(), at_ms: now });
+        let mut rt = Runtime { back, ..Runtime::default() };
+        assert!(go_back(&mut lib, &mut rt, now));
+        assert_eq!(rt.restore.as_deref(), Some(STILL_ID));
+        // The next card doesn't take the cut one for the user's picture.
+        let _ = lib.live_uploaded("m", &ScreenAnimation::still(Frame::filled(7)), "c1", &item);
+        assert_eq!(lib.live_restore_target().unwrap().id, STILL_ID);
+    }
+
+    #[test]
+    fn what_comes_after_a_card_waits_for_the_cards_keyboard() {
+        use kb_protocol::sonix::screen::Frame;
+        let mut lib = ScreenLibrary::open(None);
+        lib.live_mut().enabled = true;
+        let item = LiveItem { source: "calendar".into(), name: "x".into() };
+        let _ = lib.live_uploaded("m", &ScreenAnimation::still(Frame::filled(7)), "c1", &item);
+        let now = now_ms();
+        for rt in [
+            Runtime { back: Some(LiveBack { source: "calendar".into(), at_ms: now - 1.0 }), ..Runtime::default() },
+            Runtime { restore: Some(STILL_ID.into()), ..Runtime::default() },
+        ] {
+            assert_eq!(next_wait(&mut lib, &rt, Some("m"), true, now), Duration::ZERO);
+            assert_eq!(next_wait(&mut lib, &rt, Some("another"), true, now), IDLE, "not on that one");
+        }
+    }
+
+    #[test]
+    fn a_card_makes_room_for_another_source_but_does_not_wait_for_it() {
+        assert_eq!(back_after(false, false), Some(Duration::from_secs(5)));
+        assert_eq!(back_after(false, true), Some(Duration::from_secs(15)));
+        assert_eq!(back_after(true, true), None, "not during a game: when it ends");
+        // The song's card waits for the budget: the reminder's goes all the
+        // same when its time is up.
+        let b = LiveBack { source: "reminder".into(), at_ms: 15_000.0 };
+        let (busy, ready) = back_inputs("reminder", Some("now-playing"), false, false);
+        assert_eq!(back_step(&b, 15_000.0, true, true, busy, ready), BackStep::Go);
     }
 
     #[test]

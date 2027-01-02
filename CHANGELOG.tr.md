@@ -139,6 +139,17 @@ ilgilendiren bir değişiklik bunu belirtir.
 
 ### Düzeltildi
 
+- **Işık artık kartın arkasında kaybolmuyor:** hatırlatmanın dalgası, kartı
+  klavyenin ekranına giderken başlıyordu ve yalnız dalganın sonu görünüyordu.
+  Artık önce ışık, ardından kart geliyor; takvim, odak zamanlayıcısı ve yapay
+  zekâ ajanlarında da öyle. Bir görsel yüklenirken gelen ışık, yükleme bitince
+  görünüyor.
+- **Her kart ekrandan kalkıyor:** Keymotion'dan hiç görsel yüklenmemişse kart,
+  yenisi gelene kadar ekranda kalıyordu. Artık yerine bir Keymotion görseli,
+  kendi görselinizi yüklediyseniz o geliyor.
+- **Zamanı geçmiş tek seferlik hatırlatma yeniden geliyor:** ona yeni bir zaman
+  verdiğinizde açılıyor; eskiden kapalı kalıyordu. Zamanı geçmiş bir
+  hatırlatmayı açarken yeni bir saat öneriliyor.
 - **Keymotion'ın tanıyıp yalnızca okuduğu klavyeler:** klavye hazır Fn
   kısayollarının hangi tuşlarda olduğunu bildirmezse Keymotion o klavyede
   hiçbir şeyi değiştirmiyordu. Artık yalnız Fn katmanı kapalı kalıyor, gerisi

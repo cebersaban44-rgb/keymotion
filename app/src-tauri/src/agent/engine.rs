@@ -188,6 +188,13 @@ impl Lamp {
         self.until = self.until.min(end);
         sooner
     }
+
+    /// How long it has to be seen to have said what it says: its opening, or
+    /// its animation once.
+    fn says_ms(&self) -> u64 {
+        let ms = self.script.as_ref().map_or(self.look.brief_ms(), |s| s.length);
+        ms.min(self.until.saturating_sub(self.since))
+    }
 }
 
 /// A scene's step, worked out for the keyboard in use.
@@ -347,6 +354,8 @@ pub struct Engine {
     /// Since when the lights show (not hidden by a game, the night, a
     /// missing cable); `None` while they do not.
     visible_since: Option<u64>,
+    /// Since when no frame reaches the keys (a picture goes up, a save runs).
+    covered_since: Option<u64>,
     /// Something the page shows changed.
     dirty: bool,
 }
@@ -1605,9 +1614,47 @@ impl Engine {
         }
     }
 
+    /// No frame reaches the keys now (`covered`), or again. A light that
+    /// could not say what it says meanwhile begins anew then, all at once and
+    /// each on its keys; one whose time ran out shows once more for so long.
+    pub fn cover(&mut self, covered: bool, now: u64) {
+        if covered {
+            self.covered_since.get_or_insert(now);
+            return;
+        }
+        let Some(from) = self.covered_since.take() else { return };
+        for lamp in self.sources.values_mut().flat_map(|s| s.lamps.iter_mut()) {
+            let says = lamp.says_ms();
+            if now.saturating_sub(lamp.since) > crate::light_first::STILL_TRUE as u64 {
+                continue;
+            }
+            if lamp.since.saturating_add(says) > from {
+                lamp.since = now;
+                lamp.until = lamp.until.max(now.saturating_add(says));
+                self.dirty = true;
+            } else if lamp.burst.is_some_and(|b| b.saturating_add(BURST_MS) > from) {
+                lamp.burst = Some(now);
+            }
+        }
+    }
+
+    /// Until when a light that shows says something new: its opening, its
+    /// animation once, or its flashes again.
+    pub fn says_until(&self, now: u64) -> Option<u64> {
+        let ends = self.ranked(now).into_iter().map(|l| {
+            let flashes = self.flashes_from(l, now).map_or(0, |from| from + BURST_MS);
+            l.since.saturating_add(l.says_ms()).max(flashes)
+        });
+        ends.max().filter(|end| *end > now)
+    }
+
     /// Lights whose time is up go. One that came while the user was away
     /// is kept for their return, for up to [`MISSED_KEEP_MS`].
     pub fn prune(&mut self, now: u64) {
+        if self.covered_since.is_some() {
+            // One may still have to be shown ([`Self::cover`]).
+            return;
+        }
         let keep_missed = self.away && self.settings.away.on;
         let mut missed = Vec::new();
         for s in self.sources.values_mut() {
@@ -1772,21 +1819,24 @@ impl Engine {
 
     /// The brightness of `lamp` on the key at `place` at `now`.
     fn level(&self, lamp: &Lamp, now: u64, place: Place) -> f32 {
-        if let Some(level) = lamp.burst.filter(|&b| now >= b).and_then(|b| burst_level(now - b)) {
-            return level;
+        let flash = self.flashes_from(lamp, now).and_then(|from| burst_level(now - from));
+        flash.unwrap_or_else(|| lamp.look.level(now.saturating_sub(lamp.since), place))
+    }
+
+    /// When the flashes that go over `lamp` now began: the user came back, or
+    /// a question has waited long.
+    fn flashes_from(&self, lamp: &Lamp, now: u64) -> Option<u64> {
+        let runs = |from: &u64| now >= *from && burst_level(now - from).is_some();
+        if let Some(from) = lamp.burst.filter(runs) {
+            return Some(from);
         }
-        let t = now.saturating_sub(lamp.since);
         let d = &self.settings.unanswered;
-        if d.on && lamp.kind == Kind::Signal(SignalName::Attention) {
-            let every = u64::from(d.every_s).max(1) * 1000;
-            let k = t / every;
-            if k >= 1 && k * every <= u64::from(d.up_to_s) * 1000 {
-                if let Some(level) = burst_level(t - k * every) {
-                    return level;
-                }
-            }
+        if !d.on || lamp.kind != Kind::Signal(SignalName::Attention) {
+            return None;
         }
-        lamp.look.level(t, place)
+        let every = u64::from(d.every_s).max(1) * 1000;
+        let k = now.saturating_sub(lamp.since) / every;
+        (k >= 1 && k * every <= u64::from(d.up_to_s) * 1000).then(|| lamp.since + k * every).filter(runs)
     }
 
     /// The lights in the order they claim keys: highest rank, then newest.
@@ -2655,6 +2705,52 @@ mod tests {
         s.unanswered.on = false;
         e.set_settings(s);
         assert_ne!(key_at(&e, "esc", 5 * 60_000 + dark_half), Some([0, 0, 0]));
+    }
+
+    /// A picture of the user's own takes the cable for two minutes: no frame
+    /// of a light goes out meanwhile (owner's test, 2027-01-02).
+    #[test]
+    fn what_an_upload_hid_begins_anew_once_after_it() {
+        let mut e = on();
+        run(&mut e, "a", signal("done"), 0).unwrap();
+        let wave = e.says_until(0).expect("its opening says something");
+        assert!((1_000..10_000).contains(&wave), "{wave}");
+        assert_eq!(e.says_until(wave), None, "a steady light holds no card up");
+
+        // Seen whole before the upload: it only goes on.
+        let since = |e: &Engine, source: &str| e.sources[source].lamps[0].since;
+        e.cover(true, wave);
+        e.cover(false, wave + 3_000);
+        assert_eq!((since(&e, "a"), e.says_until(wave + 3_000)), (0, None));
+
+        // One that came while a picture went up, and was over before the end.
+        let esc = || {
+            let args =
+                LightArgs { color: "red".into(), keys: Some("esc".into()), for_ms: Some(5_000), ..Default::default() };
+            Command::Light(args)
+        };
+        let mut e = on();
+        let from = 20_000;
+        e.cover(true, from);
+        run(&mut e, "b", esc(), from + 1_000).unwrap();
+        for now in [from + 5_000, from + 60_000, from + 120_000] {
+            e.cover(true, now);
+            e.prune(now);
+        }
+        let end = from + 120_000;
+        e.cover(false, end);
+        let b = e.says_until(end).expect("it is said now");
+        assert!(key_at(&e, "esc", end + 1).is_some());
+        assert!(b - end <= 5_000, "no longer than it was meant to take");
+        e.prune(b);
+        assert_eq!(key_at(&e, "esc", b), None, "once");
+
+        // Nor does a message from a quarter of an hour ago come.
+        let mut e = on();
+        e.cover(true, 0);
+        run(&mut e, "b", esc(), 0).unwrap();
+        e.cover(false, 15 * 60_000);
+        assert_eq!(e.says_until(15 * 60_000), None);
     }
 
     #[test]

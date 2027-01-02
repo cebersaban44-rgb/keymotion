@@ -28,6 +28,7 @@ use crate::dto::{
     CalendarCard, CalendarEvent, CalendarProvider, CalendarSettings, CalendarSourceInfo, CalendarState, CalendarUntil,
 };
 use crate::ics::{self, Occurrence};
+use crate::light_first::Moment;
 use crate::live::{now_ms, LiveHandle};
 use crate::settings;
 use kb_protocol::sonix::{level_factor, Rgb};
@@ -77,6 +78,10 @@ const BLINK_MS: f64 = 500.0;
 const REMIND_COLOR: Rgb = [255, 159, 26];
 /// "Dene": the reminder blinks this long.
 const TRY_MS: f64 = 4_000.0;
+/// The key has to be seen blinking for so long before a picture may take the
+/// cable, and after one that took it all the minute. It ends on a lit key,
+/// which is how the key stays then.
+const SEEN_MS: f64 = 4_000.0;
 /// "Klavyede 1 dk göster": the tried card stays this long, then the own
 /// picture comes back (owner's request, 2026-11-11).
 const TRY_CARD_BACK: Duration = Duration::from_secs(60);
@@ -312,6 +317,32 @@ fn reminder_due(events: &[CalendarEvent], now: f64) -> Option<&CalendarEvent> {
     events.iter().find(|e| !e.all_day && e.start_ms - REMIND_MS <= now && now < e.start_ms)
 }
 
+/// A meeting's reminder light.
+#[derive(Debug, Clone, PartialEq)]
+struct Blink {
+    key: String,
+    title: String,
+    start_ms: f64,
+    /// The moments of it that have to be seen.
+    seen: Moment,
+}
+
+/// The reminder light at `now`, after `before`: `due`'s ([`reminder_due`]), or
+/// the one before if an upload took its time on the keys (`covered`) and the
+/// meeting began only just now.
+fn next_blink(before: Option<Blink>, due: Option<&CalendarEvent>, now: f64, covered: bool) -> Option<Blink> {
+    let mut blink = match (before, due) {
+        (Some(b), Some(e)) if b.key == key_of(e) => b,
+        (Some(b), None) => b,
+        (_, Some(e)) => {
+            Blink { key: key_of(e), title: e.title.clone(), start_ms: e.start_ms, seen: Moment::new(now, SEEN_MS) }
+        }
+        (None, None) => return None,
+    };
+    let unseen = blink.seen.since(now, covered).is_some() && now < blink.start_ms + SHORTLY_MS;
+    (due.is_some() || unseen).then_some(blink)
+}
+
 /// The card of `events[i]`, with the meeting after it (within 12 hours).
 fn card_of(events: &[CalendarEvent], i: usize) -> CalendarCard {
     let e = &events[i];
@@ -348,7 +379,9 @@ struct Inner {
     card: Option<CalendarCard>,
     startup_checked: bool,
     reminder_sent: Option<Vec<(u8, Rgb)>>,
-    try_until: f64,
+    try_blink: Option<Moment>,
+    /// The meeting whose reminder light shows.
+    blink: Option<Blink>,
     model: Option<(String, Arc<HashMap<String, u8>>)>,
     last_state: Option<CalendarState>,
 }
@@ -396,7 +429,8 @@ impl CalendarHandle {
             card: None,
             startup_checked: false,
             reminder_sent: None,
-            try_until: 0.0,
+            try_blink: None,
+            blink: None,
             model: None,
             last_state: None,
         }));
@@ -668,7 +702,7 @@ impl CalendarHandle {
     /// Blink the reminder key for a few seconds.
     pub fn try_reminder(&self) {
         if let Ok(mut inner) = self.inner.lock() {
-            inner.try_until = now_ms() + TRY_MS;
+            inner.try_blink = Some(Moment::new(now_ms(), TRY_MS));
         }
         self.wake();
     }
@@ -813,14 +847,9 @@ impl CalendarHandle {
                 }
                 None => {
                     inner.card = None;
-                    self.live.set_hold(SOURCE, false);
-                    self.live.drop_pending(SOURCE);
                     // The timer's card (it holds the screen) or the song's
                     // comes back by itself; otherwise the own picture.
-                    let song = self.live.track_playing() && self.live.now_playing_wanted();
-                    if live_on && !self.live.held() && !song {
-                        self.live.return_after(SOURCE, BACK_AFTER);
-                    }
+                    self.live.leave(SOURCE);
                 }
             }
             inner.shown_key = key;
@@ -839,9 +868,18 @@ impl CalendarHandle {
             crate::rows::single(|id| k.contains_key(id), &s.reminder_key).and_then(|id| k.get(id).copied())
         });
         let due = if s.reminder { reminder_due(&events, now) } else { None };
-        let blink_from =
-            if now < inner.try_until { Some(inner.try_until - TRY_MS) } else { due.map(|e| e.start_ms - REMIND_MS) };
-        let frame = match (blink_from, led) {
+        let covered = device.covers_lights();
+        let try_from = inner.try_blink.as_mut().and_then(|t| t.since(now, covered).map(|_| (t.began(), t.until())));
+        if try_from.is_none() {
+            inner.try_blink = None;
+        }
+        inner.blink = next_blink(inner.blink.take().filter(|_| s.reminder), due, now, covered);
+        let blink = try_from.or(inner.blink.as_ref().map(|b| (b.seen.began(), b.seen.until())));
+        if let (Some((_, until)), Some(_)) = (blink, led) {
+            device.lights.says(LightLayer::Reminders, until);
+        }
+        let about = inner.blink.as_ref().filter(|_| try_from.is_none()).map(|b| b.title.clone());
+        let frame = match (blink.map(|(from, _)| from), led) {
             (Some(from), Some(led)) => {
                 let on = ((now - from) / BLINK_MS).floor() as i64 % 2 == 0;
                 Some(vec![(led, if on { REMIND_COLOR } else { [0, 0, 0] })])
@@ -854,7 +892,7 @@ impl CalendarHandle {
             }
             // Before the light, never as it goes: that would end its entry.
             if frame.is_some() && inner.reminder_sent.is_none() {
-                let _ = device.send(Request::LightAbout(LightLayer::Reminders, due.map(|e| e.title.clone())));
+                let _ = device.send(Request::LightAbout(LightLayer::Reminders, about));
             }
             let _ = device.send(Request::SetLayer(
                 LightLayer::Reminders,
@@ -872,7 +910,7 @@ impl CalendarHandle {
             let _ = self.app.emit(EVENT_CALENDAR, state);
         }
 
-        if blinking || now < inner.try_until {
+        if blinking || inner.try_blink.is_some() {
             TICK_BLINK
         } else {
             TICK
@@ -961,6 +999,30 @@ mod tests {
     use super::*;
 
     const M: f64 = MINUTE_MS;
+
+    #[test]
+    fn a_reminder_light_an_upload_hid_blinks_after_it() {
+        let meeting = ev("Review", 10.0, 30.0);
+        let (due, from) = (Some(&meeting), 9.0 * M);
+        // Seen for its first seconds: the rest of the minute may be covered.
+        let seen = next_blink(None, due, from, false).unwrap();
+        assert_eq!(seen.seen.until(), from + SEEN_MS);
+        let on = next_blink(Some(seen), due, from + SEEN_MS, true).unwrap();
+        assert_eq!(next_blink(Some(on), None, 10.0 * M, true), None, "the meeting began: over");
+        // An upload from before it until a minute after the start: it blinks
+        // then, for its few seconds.
+        let mut blink = next_blink(None, due, from, true);
+        for s in 1..120 {
+            let now = from + f64::from(s) * 1_000.0;
+            blink = next_blink(blink, due.filter(|e| now < e.start_ms), now, true);
+        }
+        let over = from + 120_000.0;
+        let blink = next_blink(blink, None, over, false).expect("not lost");
+        assert_eq!(blink.title, "Review");
+        assert_eq!(next_blink(Some(blink.clone()), None, over + SEEN_MS, false), None);
+        // Not once the meeting is well under way.
+        assert_eq!(next_blink(Some(blink), None, meeting.start_ms + SHORTLY_MS, true), None);
+    }
 
     fn ev(title: &str, start_min: f64, len_min: f64) -> CalendarEvent {
         CalendarEvent {

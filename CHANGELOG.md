@@ -142,6 +142,17 @@ are only on GitHub. A change that concerns only one of them says so.
 
 ### Fixed
 
+- **A light is no longer lost behind a card:** a reminder's wave started as its
+  card went to the keyboard's screen, and only the wave's end was seen. Now the
+  light comes first and the card after it, also for the calendar, the focus
+  timer and AI agents. A light that comes while a picture is uploaded shows when
+  the upload is over.
+- **Every card leaves the screen again:** if no picture had ever been uploaded
+  from Keymotion, a card stayed until the next one. Now a Keymotion image takes
+  its place, or your own once you have uploaded one.
+- **A one-time reminder that went off comes again** when you give it another
+  time; it stayed off before. Turning one on whose time has passed suggests a
+  new time.
 - **Keyboards Keymotion recognized but only read:** if a keyboard didn't say
   which of its Fn shortcuts are built in, Keymotion changed nothing on it. Now
   only its Fn layer stays closed, and the rest works, as on the Epomaker HE80.
