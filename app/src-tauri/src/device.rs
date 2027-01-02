@@ -3506,8 +3506,7 @@ impl Actor {
                 if held.keys != before {
                     self.keep_keymap(usb.record_id.clone(), layer, &held.keys);
                 }
-                // The AK820's list goes back whole by itself.
-                if self.went_out && usb.protocol() != Protocol::ShinetekFf01 {
+                if self.went_out && !driver::puts_keys_back(usb.protocol()) {
                     tracing::warn!(?layer, record = %usb.record_id, "the keys were cut off; what they do is unsure");
                     let stored = self.keymaps.models.entry(usb.record_id.clone()).or_default();
                     stored.layer_mut(layer).unsure = true;

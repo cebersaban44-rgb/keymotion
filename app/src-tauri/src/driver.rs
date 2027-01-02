@@ -1172,6 +1172,15 @@ impl Ports {
     }
 }
 
+/// Whether keys whose save was cut off go back whole by themselves, as the
+/// app's record has them: the AK820's list does.
+pub fn puts_keys_back(protocol: Protocol) -> bool {
+    match protocol {
+        Protocol::ShinetekFf01 => true,
+        Protocol::SonixFf13 | Protocol::AjazzAa | Protocol::ShinetekFf02 | Protocol::SparkLink => false,
+    }
+}
+
 /// Whether an earlier connection left something on this keyboard that has to
 /// be put back, as far as its family notes that down in the data folder.
 pub fn left_behind(protocol: Protocol, data_dir: &std::path::Path, record_id: &str, firmware: Option<u16>) -> bool {
