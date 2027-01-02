@@ -85,6 +85,14 @@ ilgilendiren bir değişiklik bunu belirtir.
   Bir makroyu birkaç tuş çalıştırabiliyor, her biri kendi biçimiyle. Kayıt
   Windows tuşuyla da bitiyor ve sayfadan ayrılırsanız kaybolmuyor. Tuşları
   makro çalıştıran bir profil makroları da yanına alıyor.
+- **Yeni bir makro kendiliğinden hızlı:** tuşları ararken verdiğiniz aralar
+  artık tekrarlanmıyor, bir kelime yarım saniyeden kısa sürüyor. Bilerek basılı
+  tuttuğunuz tuş yine o kadar basılı kalıyor. "Kaydettiğim hızda" araları geri
+  getiriyor, sonra da; önceki makrolarınız siz "Hızlı"yı seçene kadar olduğu
+  gibi kalıyor.
+- **Makroyu hangi tuşların çalıştırabileceği** artık tuşu seçtiğiniz yerde
+  yazıyor: tek bir tuş ya da kendi işini yapmaya devam eden, Fn ile birlikte
+  bastığınız bir tuş.
 - **Atamalarınız tek listede:** Tuş atama sayfası, iki katmanda değiştirdiğiniz
   bütün tuşları, ne yaparsa yapsın, **Kaldır** düğmesiyle gösteriyor. Seçili
   tuşta da artık gerçek bir düğme var: **Atamayı kaldır**.

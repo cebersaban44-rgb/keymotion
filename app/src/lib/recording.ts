@@ -10,6 +10,9 @@ export interface TakeRules {
   /** The shortest and the longest wait of a step, in ms. */
   minDelay: number;
   maxDelay: number;
+  /** After the last step: the pause before the next round (lib/macroSpeed.ts
+   *  `ROUND_END`). */
+  end: number;
   /** Room for so many steps. */
   maxSteps: number;
 }
@@ -39,11 +42,18 @@ export class Take {
     this.add("key-up", code, at);
   }
 
+  /** It ends: what is still held was held until now. */
+  stop(at: number): void {
+    const before = this.steps[this.steps.length - 1];
+    if (before && this.held.length > 0) before.delayMs = this.wait(at - this.last);
+  }
+
   /** The steps so far, with the keys still held let go: a macro never leaves
    *  one down. */
   get all(): MacroStepInfo[] {
     const rest = this.held.map((code): MacroStepInfo => ({ kind: "key-up", code, delayMs: this.rules.minDelay }));
-    return [...this.steps, ...rest];
+    const all = [...this.steps, ...rest];
+    return all.map((s, i) => (i === all.length - 1 ? { ...s, delayMs: this.rules.end } : s));
   }
 
   private add(kind: MacroStepInfo["kind"], code: number, at: number) {
@@ -60,10 +70,6 @@ export class Take {
 
 /** The keys (and mouse buttons) pressed, in order. */
 export const pressesOf = (steps: readonly MacroStepInfo[]): MacroStepInfo[] => steps.filter((s) => s.kind.endsWith("down"));
-
-/** The same steps with no wait longer than `ms`. */
-export const shortWaits = (steps: readonly MacroStepInfo[], ms: number): MacroStepInfo[] =>
-  steps.map((s) => (s.delayMs > ms ? { ...s, delayMs: ms } : s));
 
 /** Room for the steps of one macro, next to `others` (their steps), by the
  *  keyboard's rule (lib/macros.ts `budgetUsed`). With this one there are so
