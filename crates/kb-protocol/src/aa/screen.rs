@@ -14,7 +14,7 @@
 //! The image comes from the "04 xx" family's validated
 //! [`ScreenAnimation`] (here 1–140 frames, delays 1–254).
 
-use super::info::DeviceInfo;
+use super::info::{DeviceInfo, NO_SCREEN};
 use crate::sonix::screen::{Panel, ScreenAnimation, FRAME_BYTES};
 
 /// Blob bytes in one packet.
@@ -88,7 +88,8 @@ impl ByteOrder {
 ///
 /// They test for 1 and nothing else, so any other value is sent as for 0,
 /// here too. Only 0 for both was seen on a real keyboard, on seven
-/// firmwares: the rest goes through the test guide first ([`Self::seen`]).
+/// firmwares: a picture that goes out otherwise goes through the test guide
+/// first ([`Self::seen`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PictureFormat {
     /// As wide as the model's screen is said to be high.
@@ -102,10 +103,11 @@ impl PictureFormat {
         Self { turned: direction == 1, order: if order == 1 { ByteOrder::HighFirst } else { ByteOrder::LowFirst } }
     }
 
-    /// Whether a picture was seen to come out right on a keyboard that
-    /// reports these bytes.
-    pub const fn seen(bytes: [u8; 2]) -> bool {
-        matches!(bytes, [0, 0])
+    /// Whether a picture was seen to come out right the way it goes to a
+    /// keyboard that reports these bytes: as it does for 0 and 0. On one that
+    /// says it has no screen there was none to see.
+    pub const fn seen([direction, order]: [u8; 2]) -> bool {
+        !matches!(direction, 1 | NO_SCREEN) && order != 1
     }
 
     /// The size a picture must have on a screen its model lists as `listed`.
@@ -201,7 +203,7 @@ mod tests {
     }
 
     /// As the makers' tools have it: 1 means something, any other value what
-    /// 0 means; and only what a real keyboard reported counts as seen.
+    /// 0 means; and only a picture sent as to a real keyboard counts as seen.
     #[test]
     fn a_format_is_told_by_its_two_bytes() {
         use ByteOrder::{HighFirst, LowFirst};
@@ -214,7 +216,8 @@ mod tests {
                 let want =
                     PictureFormat { turned: direction == 1, order: if order == 1 { HighFirst } else { LowFirst } };
                 assert_eq!(PictureFormat::of(bytes), want, "{bytes:?}");
-                assert_eq!(PictureFormat::seen(bytes), direction == 0 && order == 0, "{bytes:?}");
+                let as_before = want == PictureFormat::of([0, 0]) && direction != NO_SCREEN;
+                assert_eq!(PictureFormat::seen(bytes), as_before, "{bytes:?}");
             }
         }
     }

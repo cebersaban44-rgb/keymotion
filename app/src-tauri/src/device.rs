@@ -3004,6 +3004,7 @@ impl Actor {
             l.fixed = c.fixed.clone();
             l.builtin = c.builtin.clone();
             l.pinned = c.pinned.clone();
+            l.factory = StoredLayer::new(&c.factory, 0).entries;
             l
         };
         let keymap = StoredKeymap {

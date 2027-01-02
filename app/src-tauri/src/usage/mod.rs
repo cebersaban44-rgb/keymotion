@@ -1074,6 +1074,182 @@ mod tests {
         assert!(u.status().allowed, "the choice stays");
     }
 
+    /// `usage-state.json` as 1.4.2 reads it: its own structs and lists
+    /// (usage/tally.rs, usage/mod.rs and kb-features at 66a5e292).
+    #[allow(dead_code)]
+    mod v1_4_2 {
+        use serde::Deserialize;
+        use std::collections::{BTreeMap, BTreeSet, VecDeque};
+
+        #[derive(Default, Deserialize)]
+        #[serde(rename_all = "camelCase", default)]
+        pub struct State {
+            pub today: Option<Tally>,
+            pub pending: Vec<Tally>,
+            pub sent: VecDeque<super::Sent>,
+            pub reports: Vec<SentReport>,
+            pub replies_seen_at: Option<String>,
+        }
+
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        pub struct SentReport {
+            pub id: u64,
+            pub at_ms: f64,
+            pub notify_supported: bool,
+        }
+
+        #[derive(Default, Deserialize)]
+        #[serde(rename_all = "camelCase", default)]
+        pub struct Tally {
+            pub day: String,
+            pub keyboard: Keyboard,
+            pub features: BTreeMap<FeatureId, u64>,
+            pub pages: BTreeSet<String>,
+            pub errors: BTreeMap<String, u32>,
+            pub writes: BTreeMap<String, u32>,
+            pub unsupported: BTreeSet<String>,
+            pub connections: BTreeSet<Connection>,
+            pub conflicts: BTreeSet<Conflict>,
+            pub firmware_question: BTreeSet<String>,
+            pub updates: BTreeSet<String>,
+            pub crashes: BTreeSet<String>,
+            pub resources: Option<String>,
+            pub seen: BTreeSet<String>,
+            pub feature_map: BTreeSet<(FeatureId, String)>,
+            pub feature_off: BTreeSet<(FeatureId, Reason)>,
+            pub guide_steps: BTreeSet<(FeatureId, String)>,
+            pub inbox: BTreeSet<(String, String)>,
+            pub sent_chunks: u32,
+        }
+
+        #[derive(Default, PartialEq, Eq, PartialOrd, Ord, Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        pub enum Keyboard {
+            #[default]
+            None,
+            Unknown,
+            Known,
+        }
+
+        #[derive(PartialEq, Eq, PartialOrd, Ord, Deserialize)]
+        #[serde(rename_all = "kebab-case")]
+        pub enum Connection {
+            Usb,
+            Dongle,
+            Bluetooth,
+        }
+
+        #[derive(PartialEq, Eq, PartialOrd, Ord, Deserialize)]
+        #[serde(rename_all = "kebab-case")]
+        pub enum Conflict {
+            AjazzDriver,
+            Signalrgb,
+            Openrgb,
+        }
+
+        #[derive(PartialEq, Eq, PartialOrd, Ord, Deserialize)]
+        #[serde(rename_all = "kebab-case")]
+        pub enum Reason {
+            Untested,
+            Unsupported,
+            Connection,
+            NoResponse,
+            Conflict,
+            Paused,
+            Error,
+        }
+
+        #[derive(PartialEq, Eq, PartialOrd, Ord, Deserialize)]
+        pub enum FeatureId {
+            #[serde(rename = "lighting.effect")]
+            LightingEffect,
+            #[serde(rename = "lighting.per-key")]
+            LightingPerKey,
+            #[serde(rename = "lighting.preview")]
+            LightingPreview,
+            #[serde(rename = "mirror")]
+            Mirror,
+            #[serde(rename = "calibration")]
+            Calibration,
+            #[serde(rename = "keymap")]
+            Keymap,
+            #[serde(rename = "macros")]
+            Macros,
+            #[serde(rename = "screen.picture")]
+            ScreenPicture,
+            #[serde(rename = "screen.live")]
+            ScreenLive,
+            #[serde(rename = "clock")]
+            Clock,
+            #[serde(rename = "battery")]
+            Battery,
+            #[serde(rename = "profiles")]
+            Profiles,
+            #[serde(rename = "profiles.by-app")]
+            ProfilesByApp,
+            #[serde(rename = "focus")]
+            Focus,
+            #[serde(rename = "gauges")]
+            Gauges,
+            #[serde(rename = "music")]
+            Music,
+            #[serde(rename = "reminders")]
+            Reminders,
+            #[serde(rename = "calendar")]
+            Calendar,
+            #[serde(rename = "games")]
+            Games,
+            #[serde(rename = "agents")]
+            Agents,
+            #[serde(rename = "backup.restore")]
+            BackupRestore,
+            #[serde(rename = "keyboard.settings")]
+            KeyboardSettings,
+        }
+    }
+
+    /// 1.4.2 reads this file whole or not at all, the list of reports with
+    /// it: every feature it doesn't know is kept where it doesn't look.
+    #[test]
+    fn the_version_before_reads_the_file() {
+        use kb_features::Reason;
+        // What `actions` among the features did to it.
+        let before = serde_json::from_str::<v1_4_2::Tally>(r#"{"features":{"focus":60,"actions":5}}"#);
+        assert!(before.is_err());
+
+        let u = usage("TR");
+        u.card_shown();
+        u.note_report(3, true);
+        for day in ["2026-12-12", "2026-12-13"] {
+            u.note(day, |t| {
+                t.note_keyboard(tally::Keyboard::Known);
+                t.note_connection(tally::Connection::Usb);
+                t.note_run(tally::RunNote::Tray);
+                for &f in FeatureId::ALL {
+                    t.note_feature(f, 60);
+                    t.note_feature_state(f, "ajazz-ak980-pro/1.07/usb:on");
+                    t.note_feature_off(f, Reason::Untested);
+                    t.note_guide_step(f, "ajazz-ak980-pro/1.07:keymap:worked");
+                }
+            });
+        }
+        let dir = u.dir.clone().unwrap();
+        let then: v1_4_2::State = crate::settings::load(&dir, STATE_FILE, VERSION).expect("1.4.2 reads it");
+        assert_eq!(then.reports.iter().map(|r| r.id).collect::<Vec<_>>(), [3], "its replies are still asked for");
+        assert_eq!(then.pending.len(), 1);
+        for day in then.pending.iter().chain(&then.today) {
+            let counts = [day.features.len(), day.feature_map.len(), day.feature_off.len(), day.guide_steps.len()];
+            assert_eq!(counts, [22; 4], "every feature it knows, {}", day.day);
+        }
+        // Nothing of it is lost here.
+        let again =
+            Usage::with(Some(dir), Identity::from_secret(b"test pc", identity::Source::Seed), Some("TR".into()));
+        let (kept, now) = (again.lock(), u.lock());
+        assert_eq!((&kept.state.today, &kept.state.pending), (&now.state.today, &now.state.pending));
+        assert_eq!(kept.state.today.as_ref().unwrap().by_feature.used.len(), FeatureId::ALL.len());
+    }
+
     #[test]
     fn the_state_survives_a_restart() {
         let u = usage("TR");
