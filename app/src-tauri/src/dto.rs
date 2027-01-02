@@ -767,6 +767,9 @@ pub struct KeyboardFacts {
     /// Reminders, calendar, agents and other short lights show by themselves.
     /// Else they show only over a live light that is on, if at all.
     pub brief_lights: bool,
+    /// The keyboard says which colours its keys show now: the Overview draws
+    /// them. Else the drawing stays dark, and the page says so.
+    pub colors_read_back: bool,
     /// Its effects have numbers of their own (`KeyboardInfo.ownEffects`).
     pub own_effects: bool,
     /// The keyboard says that a save arrived; else the page says it was sent.
@@ -807,6 +810,7 @@ impl From<&kb_devices::Facts> for KeyboardFacts {
             live_lights: f.live_lights,
             reports_settings: f.reports_settings,
             brief_lights: f.brief_lights,
+            colors_read_back: f.colors_read_back,
             own_effects: f.own_effects,
             confirms_saves: f.confirms_saves,
             says_light_lingers: f.says_light_lingers,
@@ -1572,10 +1576,18 @@ impl KeyboardInfo {
     }
 
     /// Lights can be drawn on its keys for a while (music, gauges, an
-    /// agent's signal): it has lights, and their places are known. Whether
-    /// it keeps colours key by key is another matter.
+    /// agent's signal): it has lights, their places are known, and its family
+    /// shows live frames. Whether it keeps colours key by key is another
+    /// matter.
     pub fn live_lights(&self) -> bool {
-        self.features.contains(&Feature::Lighting) && self.geometry.is_some()
+        self.features.contains(&Feature::Lighting) && self.geometry.is_some() && self.facts.live_lights
+    }
+
+    /// Live lights go to it now: it is on the cable, takes commands and shows
+    /// them. One that can't counts as no keyboard for every light, so nothing
+    /// says that they show.
+    pub fn takes_live_lights(&self) -> bool {
+        self.connection == Connection::Usb && self.has_command_channel && self.live_lights()
     }
 
     /// Its connection as usage data counts it (Konu 5b.5), while present.
@@ -1609,8 +1621,8 @@ impl KeyboardInfo {
 #[cfg(test)]
 mod tests {
     use super::{
-        Connection, EffectInfo, GeometryInfo, KeyActionSupport, KeyboardInfo, KeyboardLimits, KeyboardProtocol,
-        KeymapCatalog, LevelRange, MacroBudgetRule, ScreenFrameLimits,
+        Connection, EffectInfo, Feature, GeometryInfo, KeyActionSupport, KeyboardInfo, KeyboardLimits,
+        KeyboardProtocol, KeymapCatalog, LevelRange, MacroBudgetRule, ScreenFrameLimits,
     };
     use kb_core::detect::BlePeer;
     use kb_transport::hid::{Bus, HidInterface};
@@ -1781,6 +1793,7 @@ mod tests {
                     "liveLights": !(spark || family == "shinetek-ff01"),
                     "reportsSettings": aa,
                     "briefLights": ff13 || aa,
+                    "colorsReadBack": ff13 || aa || spark,
                     "ownEffects": !ff13 && !aa,
                     "confirmsSaves": ff13 || aa || spark,
                     "saysLightLingers": aa,
@@ -1793,6 +1806,9 @@ mod tests {
                     "makersPage": m.protocol_of(mode).facts().makers_page,
                 });
                 assert_eq!(json["facts"], facts);
+                // Nothing says that a live light shows on a family without.
+                let shows = info.geometry.is_some() && info.features.contains(&Feature::Lighting);
+                assert_eq!(info.takes_live_lights(), shows && !spark && family != "shinetek-ff01", "{}", m.id);
                 // "AA" and Shinetek's have no level 0, and one ends at 4.
                 let x87 = m.id == "board-x87pro-aa" && mode.pid == 0x80A1;
                 let levels = LevelRange { min: u8::from(!(ff13 || spark)), max: if x87 { 4 } else { 5 } };
@@ -1822,6 +1838,7 @@ mod tests {
         assert_eq!((info.record_id.as_str(), info.key.as_str()), ("ajazz-ak980-pro", "ajazz-ak980-pro:Usb"));
         assert!(!info.battery_over_usb);
         assert_eq!(info.device, None);
+        assert!(info.takes_live_lights());
         let l = info.limits;
         assert_eq!((l.brightness, l.speed), (LevelRange { min: 0, max: 5 }, LevelRange { min: 0, max: 5 }));
         assert_eq!(l.macro_budget, MacroBudgetRule::Ff13);
@@ -5330,6 +5347,8 @@ pub enum AgentLights {
     NoKeyboard,
     /// The keyboard is not on the USB cable (lights need it).
     NeedsUsb,
+    /// It is on the cable, and its keys can't show them.
+    Unsupported,
     /// A game wants the keyboard left alone and "hide while playing" is on.
     Game,
     /// Night quiet, faint.

@@ -17,7 +17,7 @@ keymap: number | null,
  */
 macros: number | null, screen: ProfileScreenInfo | null, 
 /**
- * Every part it holds is on the keyboard (but for `absent`).
+ * Every part it holds is on the keyboard.
  */
 onKeyboard: boolean, 
 /**

@@ -756,13 +756,12 @@ impl Profile {
         }
     }
 
-    /// Every part it holds that the keyboard has a place for is on it
-    /// ("Klavyede").
+    /// Every part it holds is on the keyboard ("Klavyede"). Not one of which
+    /// the keyboard has no place for a part: that part isn't there, and the
+    /// page says which.
     pub fn on_keyboard(&self, current: &Current) -> bool {
         let parts = self.parts();
-        self.fits(&current.model_id)
-            && parts.iter().any(|&p| self.part_matches(p, current))
-            && parts.iter().all(|&p| self.part_matches(p, current) || self.absent(p, current))
+        self.fits(&current.model_id) && !parts.is_empty() && parts.iter().all(|&p| self.part_matches(p, current))
     }
 
     /// Checked whole (a profile from a file or a backup): a known model,
@@ -877,7 +876,7 @@ pub struct ProfileInfo {
     /// Macros; `null`: not in the profile.
     pub macros: Option<u32>,
     pub screen: Option<ProfileScreenInfo>,
-    /// Every part it holds is on the keyboard (but for `absent`).
+    /// Every part it holds is on the keyboard.
     pub on_keyboard: bool,
     /// Parts loading would write (they differ from the keyboard's record),
     /// in order. A screen picture no longer in the library is not among them.
@@ -2061,7 +2060,7 @@ mod tests {
             assert_eq!(load_for_program(&profile, || Ok(after.clone()), &mut kb), Ok(0), "{id}");
             assert!(kb.writes.is_empty(), "{id}: {:?}", kb.writes);
             let info = store.state(&after, &|_| None).profiles.remove(0);
-            assert!(info.on_keyboard && info.to_write.is_empty() && info.absent == left, "{id}");
+            assert!(!info.on_keyboard && info.to_write.is_empty() && info.absent == left, "{id}");
             // An effect the keyboard doesn't have (Colourful, 6) is left out
             // like a design; one it has is loaded.
             let spectrum = Profile { lighting: Some(effect(6, "#ffffff", true, 3)), ..profile.clone() };
@@ -2089,6 +2088,16 @@ mod tests {
         let old = Current { lacks: lacks("board-ak980-aa-8800", 0x8800), ..current() }.without_lacking();
         assert_eq!((old.lighting.is_some(), old.macros.len()), (true, 0));
         assert_eq!(load_part(&default_profile(), ProfilePart::Macros, &old, &mut FakeKeyboard::default()), Ok(Same));
+
+        // A keyboard without the built-in profile's light is never said to have
+        // the profile; its keys and macros still go back.
+        let its_own = Current { model_id: MODEL.into(), lacks: st, ..Current::default() };
+        let d = info(&default_profile(), true, &its_own, &|_| None);
+        assert_eq!((d.on_keyboard, d.absent, d.to_write), (false, vec![ProfilePart::Lighting], vec![]));
+        let changed =
+            Current { keymap: current().keymap, lacks: Lacks { keymap: false, ..its_own.lacks.clone() }, ..its_own };
+        let d = info(&default_profile(), true, &changed, &|_| None);
+        assert_eq!((d.on_keyboard, d.to_write), (false, vec![ProfilePart::Keymap]));
     }
 
     #[test]

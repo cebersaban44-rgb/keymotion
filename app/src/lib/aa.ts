@@ -51,12 +51,14 @@ const READ_ONLY_SHORT: Record<ReadOnlyReason["kind"], MessageKey> = {
 };
 
 /** Why nothing can be written to `kb` now, in one sentence; `null` when it
- *  can (as far as its read-only state goes, and, given `feature`, whether
+ *  can (as far as it answers and its read-only state goes, and, given
+ *  `feature`, whether
  *  that feature is still locked on a model nobody has tried: the cable and
  *  the rest are each page's own checks). The read-only reason comes first,
  *  as in the backend's own order. */
 export function writeBlock(kb: KeyboardInfo | null | undefined, t: Translate, feature?: FeatureId): string | null {
   if (kb && !kb.facts.writable) return t("err.noWriter");
+  if (kb?.stalled) return t("stalled.title");
   const r = aaStatusOf(kb)?.readOnly;
   if (r) return t(READ_ONLY_SHORT[r.kind]);
   return feature && featureUntested(kb, feature) ? t("trial.lock.short") : null;

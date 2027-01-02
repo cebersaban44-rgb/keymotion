@@ -110,6 +110,8 @@ pub enum Cable {
     Usb(String),
     /// Connected, but not over USB.
     NotUsb,
+    /// On the cable, and its keys can't show live lights.
+    NoLights,
     /// No keyboard.
     None,
 }
@@ -433,6 +435,10 @@ fn needs_usb() -> AgentError {
         .with_hint("Connect the keyboard with its USB cable.")
 }
 
+fn no_lights() -> AgentError {
+    AgentError::new(ErrorCode::Unsupported, "This keyboard's keys can't show live lights in Keymotion yet.")
+}
+
 fn no_keyboard() -> AgentError {
     AgentError::new(ErrorCode::NoKeyboard, "No keyboard is connected.")
 }
@@ -465,6 +471,7 @@ fn lights_name(l: AgentLights) -> &'static str {
         AgentLights::Shown => "shown",
         AgentLights::NoKeyboard => "no_keyboard",
         AgentLights::NeedsUsb => "needs_usb",
+        AgentLights::Unsupported => "unsupported",
         AgentLights::Game => "game",
         AgentLights::NightDim => "night_dim",
         AgentLights::NightOff => "night_off",
@@ -558,6 +565,7 @@ impl Core {
         let model = match self.host.cable() {
             Cable::Usb(model) => model,
             Cable::NotUsb => return Err(needs_usb()),
+            Cable::NoLights => return Err(no_lights()),
             Cable::None => return Err(no_keyboard()),
         };
         let mut cached = lock(&self.index);
@@ -583,6 +591,7 @@ impl Core {
         match self.host.cable() {
             Cable::None => return AgentLights::NoKeyboard,
             Cable::NotUsb => return AgentLights::NeedsUsb,
+            Cable::NoLights => return AgentLights::Unsupported,
             Cable::Usb(_) => {}
         }
         if s.hide_in_game && self.host.quiet() != Quiet::Off {
@@ -1834,10 +1843,10 @@ impl Host for AppHost {
 
     fn cable(&self) -> Cable {
         let Ok(snap) = self.device.snapshot.lock() else { return Cable::None };
-        let usb =
-            snap.keyboards.iter().find(|k| k.connection == Connection::Usb && k.has_command_channel && k.live_lights());
-        match usb {
+        let on_cable = |k: &KeyboardInfo| k.connection == Connection::Usb && k.has_command_channel;
+        match snap.keyboards.iter().find(|k| k.takes_live_lights()) {
             Some(k) => Cable::Usb(k.model_id.clone()),
+            None if snap.keyboards.iter().any(on_cable) => Cable::NoLights,
             // A paired Bluetooth keyboard that is away is no keyboard here.
             None if !snap.keyboards.iter().any(KeyboardInfo::present) => Cable::None,
             None => Cable::NotUsb,

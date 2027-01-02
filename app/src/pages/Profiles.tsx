@@ -37,6 +37,7 @@ import {
   loadProfile,
   loadSeconds,
   absentNote,
+  defaultKeepsLight,
   PART_LABEL,
   PART_NOUN,
   PARTS,
@@ -50,7 +51,7 @@ import {
 } from "../lib/profiles";
 import { isAk980 } from "../lib/panel";
 import { useScreen, useScreenLimits } from "../lib/screen";
-import { savableLights, useApp } from "../lib/store";
+import { hasOnCable, savableLights, useApp } from "../lib/store";
 import { AutoProfiles } from "./ProfilesAuto";
 
 /** Larger files are not read (profiles.rs MAX_FILE_BYTES). */
@@ -97,6 +98,9 @@ export function Profiles({ kb }: { kb: KeyboardInfo }) {
   const locale = useApp((s) => s.locale);
   const modelId = kb.modelId;
   const canWrite = kb.connection === "usb" && kb.hasCommandChannel;
+  const noScreen = kb.key !== "offline" && !kb.screen;
+  // What a new profile can't hold: the keyboard hasn't it.
+  const without = PARTS.filter((p) => (p === "screen" ? noScreen : p !== "lighting" && !hasOnCable(kb, p)));
   const state = useProfiles((s) => (s.modelId === modelId ? s.state : null));
   const uploading = useScreen((s) => s.upload !== null);
   // An "AA" keyboard whose clock page the picture may replace: loading a
@@ -185,6 +189,10 @@ export function Profiles({ kb }: { kb: KeyboardInfo }) {
   const profiles = state?.profiles ?? [];
   const locked = busy || run !== null;
 
+  // Neither its light nor its keys or macros go back to how they came: then
+  // there is no "Default" here, and the list says so.
+  const noDefault = !!state && defaultKeepsLight(state.factory) && !hasOnCable(kb, "keymap") && !hasOnCable(kb, "macros");
+
   // A profile chosen in the tray menu: its load confirmation, as its button
   // would open. When it cannot be loaded now, its row shows why.
   const profileRequest = useApp((s) => s.profileRequest);
@@ -229,10 +237,13 @@ export function Profiles({ kb }: { kb: KeyboardInfo }) {
         },
       );
       const kept = [
-        notes.has("kept") ? ` ${t("prof.load.kept")}` : "",
-        notes.has("skipped") ? ` ${t("err.aa.profileMacros")}` : "",
-        absent.size ? ` ${absentNote(p, [...absent], t, locale)}` : "",
-      ].join("");
+        notes.has("kept") ? t("prof.load.kept") : "",
+        notes.has("skipped") ? t("err.aa.profileMacros") : "",
+        absentNote(p, [...absent], t, locale) ?? "",
+      ]
+        .filter(Boolean)
+        .map((note) => ` ${note}`)
+        .join("");
       if (result === "stopped") n = { ok: true, text: `${t("prof.load.stopped")}${kept}` };
       else {
         const fnHome = done.includes("screen") && isAk980(kb.modelId) ? ` ${t("sc.done.fnHome")}` : "";
@@ -338,7 +349,7 @@ export function Profiles({ kb }: { kb: KeyboardInfo }) {
         const clock = clockAtRisk && p.toWrite.includes("screen");
         const sentences = [
           t(confirmsSaves ? "prof.load.confirm" : "prof.load.confirm.sent", { list: listOf(p.toWrite.map((w) => t(PART_NOUN[w])), locale) }),
-          !p.screen ? t("prof.load.noScreen") : !p.screen.inLibrary ? t("prof.load.missingScreen") : null,
+          !p.screen ? (noScreen ? null : t("prof.load.noScreen")) : !p.screen.inLibrary ? t("prof.load.missingScreen") : null,
           clock ? t("prof.load.clock") : null,
           hasDrafts(p.toWrite) ? t("prof.load.drafts") : null,
           t("prof.load.time", { time: fmtDuration(loadSeconds(p, pageMs), t) }),
@@ -498,7 +509,7 @@ export function Profiles({ kb }: { kb: KeyboardInfo }) {
               t={t}
               locale={locale}
               state={state}
-              parts={parts}
+              parts={{ ...parts, ...Object.fromEntries(without.map((p) => [p, false])) }}
               initial={freeName(state, t)}
               hasDrafts={hasDrafts}
               busy={busy}
@@ -520,8 +531,13 @@ export function Profiles({ kb }: { kb: KeyboardInfo }) {
               {flowBox(p)}
             </ProfileRow>
           ))}
-          {state && (
+          {state && !noDefault && (
             <ProfileRow {...rowProps(state.factory)}>{flowBox(state.factory)}</ProfileRow>
+          )}
+          {noDefault && (
+            <li className="border-t border-line px-5 py-4 text-[13px] text-ink-3" data-profile-no-default>
+              {t("prof.default.none")}
+            </li>
           )}
           {!state && (
             <li className="flex items-center gap-2 px-5 py-4 text-[13px] text-ink-3">
@@ -531,7 +547,7 @@ export function Profiles({ kb }: { kb: KeyboardInfo }) {
         </ul>
       </section>
 
-      <PartsChoice t={t} parts={parts} onChange={setParts} />
+      <PartsChoice t={t} parts={parts} without={without} onChange={setParts} />
 
       <AutoProfiles profiles={state} usb={canWrite} />
     </div>
@@ -573,7 +589,8 @@ function ProfileRow({
   // Nothing loading could change: only a missing picture differs, or what
   // this keyboard doesn't have.
   const nothingToWrite = p.toWrite.length === 0;
-  const absent = absentNote(p, p.absent, t, locale);
+  const keepsLight = defaultKeepsLight(p);
+  const absent = keepsLight && nothingToWrite ? t("prof.default.nothing") : absentNote(p, p.absent, t, locale);
   const loadTitle = p.otherModel
     ? t("prof.load.otherModel")
     : nothingToWrite
@@ -948,15 +965,16 @@ function CreateRow({
   );
 }
 
-/** "Yeni profile neler girsin": the parts a new profile takes. */
-function PartsChoice({ t, parts, onChange }: { t: Translate; parts: ProfileParts; onChange: (p: ProfileParts) => void }) {
+/** "Yeni profile neler girsin": the parts a new profile takes, without those
+ *  the keyboard hasn't (`without`). */
+function PartsChoice({ t, parts, without, onChange }: { t: Translate; parts: ProfileParts; without: readonly ProfilePart[]; onChange: (p: ProfileParts) => void }) {
   return (
     <section className="flex flex-col gap-2.5" aria-labelledby="profile-parts-title" data-profile-parts>
       <h2 id="profile-parts-title" className="eyebrow">
         {t("prof.parts.title")}
       </h2>
       <div className="flex flex-wrap gap-x-6 gap-y-2 text-[14px] text-ink-2">
-        {PARTS.map((part) => (
+        {PARTS.filter((part) => !without.includes(part)).map((part) => (
           <label key={part} className="flex cursor-pointer items-center gap-2">
             <input
               type="checkbox"
@@ -968,7 +986,7 @@ function PartsChoice({ t, parts, onChange }: { t: Translate; parts: ProfileParts
           </label>
         ))}
       </div>
-      <p className="text-[13px] text-ink-3">{t("prof.parts.screenNote")}</p>
+      {!without.includes("screen") && <p className="text-[13px] text-ink-3">{t("prof.parts.screenNote")}</p>}
     </section>
   );
 }

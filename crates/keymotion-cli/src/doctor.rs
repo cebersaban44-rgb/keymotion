@@ -191,6 +191,11 @@ fn keyboard(status: &Value, r: &mut Report) {
     match keyboards.iter().find(|k| k["lights"] == json!(true)) {
         Some(k) => r.add("keyboard", Status::Ok, format!("{} on the USB cable: lights work", text(k, "name"))),
         None => match keyboards.first() {
+            Some(k) if k["connection"] == json!("usb") => r.add(
+                "keyboard",
+                Status::Warn,
+                format!("{} on the USB cable: its keys can't show the lights", text(k, "name")),
+            ),
             Some(k) => r.add(
                 "keyboard",
                 Status::Warn,

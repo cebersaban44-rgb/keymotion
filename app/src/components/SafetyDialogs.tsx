@@ -1,6 +1,7 @@
 import { FileWarning, TriangleAlert, type LucideIcon } from "lucide-react";
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence, motion, useIsPresent } from "motion/react";
 import { useEffect, useRef, type ReactNode } from "react";
+import { useReturnFocus } from "../lib/focus";
 import { useT } from "../lib/i18n";
 import { KEYBOARD_RECORDS, recordKey, startSafety, useSafety } from "../lib/safety";
 
@@ -32,6 +33,7 @@ export function useSafetyDialogOpen() {
 
 function FirmwareDialog({ version }: { version: string }) {
   const t = useT();
+  useReturnFocus(useIsPresent());
   const answer = useSafety((s) => s.answerFirmware);
   const cancel = useRef<HTMLButtonElement>(null);
   useEffect(() => cancel.current?.focus(), []);
@@ -65,6 +67,7 @@ function FirmwareDialog({ version }: { version: string }) {
 
 function ResetNotice({ files }: { files: string[] }) {
   const t = useT();
+  useReturnFocus(useIsPresent());
   const dismiss = useSafety((s) => s.dismissResets);
   const ok = useRef<HTMLButtonElement>(null);
   useEffect(() => ok.current?.focus(), []);

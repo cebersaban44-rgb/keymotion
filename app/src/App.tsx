@@ -11,6 +11,7 @@ import { ChooseKeyboardDialog } from "./components/ChooseKeyboard";
 import { SafetyDialogs, useSafetyDialogOpen } from "./components/SafetyDialogs";
 import type { KeyboardInfo } from "./bindings/KeyboardInfo";
 import { FamilyNote, PageFamilyNote } from "./components/FamilyNote";
+import { StalledNotice } from "./components/KeyboardNotices";
 import { GuidePanel, PageTrialNote } from "./components/TestGuide";
 import {
   cancelQuit,
@@ -410,8 +411,13 @@ const LOCKED_PAGE: Partial<Record<PageId, { title: MessageKey; desc: MessageKey 
   macros: { title: "nav.macros", desc: "mc.eyebrow" },
 };
 
-/** A keyboard page while no keyboard is connected, or with one whose keys
- *  Keymotion doesn't know (`kb`: a keyboard without a model file). */
+/** Pages that save to the keyboard or light its keys: with one that doesn't
+ *  answer, each says so, and what helps. The Overview and Connection have
+ *  the same note in a place of their own. */
+const SAYS_SILENT: ReadonlySet<PageId> = new Set<PageId>(["lighting", "keymap", "macros", "screen", "profiles", "focus", "gauges", "music", "reminders", "calendar", "games", "agents"]);
+
+/** A keyboard page while no keyboard is connected, or with one that hasn't
+ *  what the page is about (`kb`). */
 function DeviceLocked({ page, kb }: { page: PageId; kb?: KeyboardInfo }) {
   const t = useT();
   const setPage = useApp((s) => s.setPage);
@@ -429,7 +435,7 @@ function DeviceLocked({ page, kb }: { page: PageId; kb?: KeyboardInfo }) {
         isFamily(kb.modelId) ? (
           <FamilyNote kb={kb} missing="keys" />
         ) : (
-          <LackNote kb={kb} missing={page === "lighting" ? "lights" : "keys"} />
+          <LackNote kb={kb} missing={page === "lighting" ? "lights" : page === "macros" && !lacks(kb, "keymap") ? "macros" : "keys"} />
         )
       ) : (
         <div className="rows">
@@ -550,6 +556,7 @@ export default function App() {
                   waits for the test guide. */}
               <PageTrialNote page={page} kb={kb} />
               <PageFamilyNote page={page} kb={kb} />
+              {kb?.stalled && SAYS_SILENT.has(page) && <StalledNotice kb={kb} className="mb-5" />}
               {/* A page that fails to draw leaves the sidebar usable. */}
               <ErrorBoundary>
                 {content()}

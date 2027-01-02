@@ -75,7 +75,7 @@ import type { TrialInfo } from "../bindings/TrialInfo";
 import type { Feature } from "../bindings/Feature";
 import type { FeatureState } from "../bindings/FeatureState";
 import { slotOf } from "./keyActions";
-import { FEATURES } from "./features";
+import { FEATURES, nothingOpen } from "./features";
 import type { AaReadBack } from "../bindings/AaReadBack";
 import type { AaStatus } from "../bindings/AaStatus";
 import type { InboxChanged } from "../bindings/InboxChanged";
@@ -507,8 +507,10 @@ export function mockLightsFrom(read: () => LedColor[] | null) {
 async function mockMirror(enabled: boolean) {
   const turn = ++mockMirrorRun.turn;
   window.clearInterval(mockMirrorRun.timer);
-  // Nothing is read back from such a one.
-  if (!enabled || (mockBoard && !familyFacts[mockBoard.protocol].confirmsSaves)) return;
+  // Nothing is read back from such a one, nor before its owner tried
+  // something in the guide (device.rs `send_mirror`).
+  const kb = mockKeyboards().find((k) => k.connection === "usb");
+  if (!enabled || (kb && (!kb.facts.colorsReadBack || nothingOpen(kb)))) return;
   const [{ DARK_UNTIL_PRESSED, useLighting }, { mirrorHint }] = await Promise.all([import("./lighting"), import("./mirror")]);
   if (turn !== mockMirrorRun.turn) return;
   let last = "";
@@ -2023,7 +2025,7 @@ function mockInfo(p: MockProfile, builtIn: boolean, cur: MockCurrent, items: Scr
     keymap: p.keymap ? p.keymap.base.length + p.keymap.fn.length : null,
     macros: p.macros ? p.macros.filter(Boolean).length : null,
     screen: p.screen ? { id: p.screen.id, name: item?.name ?? p.screen.name, inLibrary: !!item, pages: item?.pages ?? 0 } : null,
-    onKeyboard: PARTS.some((part) => has(part) && on(part)) && PARTS.every((part) => on(part) || mockAbsent(p, part)),
+    onKeyboard: PARTS.some(has) && PARTS.every(on),
     toWrite: differ.filter((part) => !mockAbsent(p, part)),
     absent: differ.filter((part) => mockAbsent(p, part)),
     otherModel: false,

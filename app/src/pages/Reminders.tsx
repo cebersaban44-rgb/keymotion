@@ -25,7 +25,7 @@ import {
   X,
   type LucideIcon,
 } from "lucide-react";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { CardSkip } from "../bindings/CardSkip";
 import type { CardSkipReason } from "../bindings/CardSkipReason";
 import type { KeyboardInfo } from "../bindings/KeyboardInfo";
@@ -47,7 +47,7 @@ import {
   STAY_CHOICES,
   TEMPLATES,
   WEEKDAYS,
-  dayWord,
+  dayInside,
   fromTemplate,
   hhmm,
   minuteText,
@@ -67,6 +67,7 @@ import { useActiveKeyboard, useApp } from "../lib/store";
 import { CardSample, FramePlayer, Hint } from "./screen/common";
 import { BriefLightsNote } from "../components/BriefLightsNote";
 import { briefLights, showsNowhere } from "../lib/differences";
+import { lacksCards } from "../lib/features";
 import { LiveLightsNotice } from "../components/KeyboardNotices";
 import { CoveredNote } from "../components/nowkeys/PageNotes";
 
@@ -93,12 +94,20 @@ export function Reminders({ kb }: { kb: KeyboardInfo }) {
   const budgetWait = useLive((x) => (x.state?.enabled ? x.state.nextTokenMs : null));
   const [editing, setEditing] = useState<{ draft: Reminder | null; step: Step } | null>(null);
   const [done, setDone] = useState<string | null>(null);
+  // The steps take the place of "Add reminder": it gets the focus back.
+  const add = useRef<HTMLButtonElement>(null);
+  const close = () => {
+    setEditing(null);
+    window.setTimeout(() => add.current?.focus(), 0);
+  };
   if (!s) return null;
 
   const usb = kb.connection === "usb" && kb.hasCommandChannel;
+  // Without a screen for them, nothing here is about cards.
+  const noCards = lacksCards(kb);
   const set = (patch: Parameters<typeof configure>[0]) => configure(patch).catch(console.error);
   const list = s.reminders;
-  const anyCard = list.some((i) => i.reminder.enabled && i.reminder.card);
+  const anyCard = !noCards && list.some((i) => i.reminder.enabled && i.reminder.card);
   const next = list
     .filter((i) => i.nextMs != null)
     .sort((a, b) => a.nextMs! - b.nextMs!)[0];
@@ -116,7 +125,7 @@ export function Reminders({ kb }: { kb: KeyboardInfo }) {
     <div className="flex flex-col gap-6" data-reminders>
       <header className="flex flex-col gap-2">
         <h1 className="page-title">{t("nav.reminders")}</h1>
-        <p className="page-desc">{t("reminder.body")}</p>
+        <p className="page-desc">{t(!noCards ? "reminder.body" : briefLights(kb) === "none" ? "reminder.body.plain" : "reminder.body.noScreen")}</p>
       </header>
       <LiveLightsNotice />
       <CoveredNote page="reminders" />
@@ -141,8 +150,8 @@ export function Reminders({ kb }: { kb: KeyboardInfo }) {
             <ConnectionNote
               kb={kb}
               feature="reminders"
-              fallback={<Hint tone="usb">{t("reminder.noUsb")}</Hint>}
-              liveBody={t("reminder.noUsb")}
+              fallback={<Hint tone="usb">{t(noCards ? "reminder.noUsb.noScreen" : "reminder.noUsb")}</Hint>}
+              liveBody={t(noCards ? "reminder.noUsb.noScreen" : "reminder.noUsb")}
             />
           )}
           {anyCard && liveOn && s.settings.screen && usb && budgetWait != null && (
@@ -176,7 +185,8 @@ export function Reminders({ kb }: { kb: KeyboardInfo }) {
                   showing={s.showing === i.reminder.id}
                   away={s.away && s.settings.awayWait}
                   usb={usb}
-                  skip={s.cardSkip?.id === i.reminder.id ? s.cardSkip : null}
+                  noCards={noCards}
+                  skip={!noCards && s.cardSkip?.id === i.reminder.id ? s.cardSkip : null}
                   onEdit={() => {
                     setDone(null);
                     setEditing({ draft: { ...i.reminder }, step: 1 });
@@ -192,17 +202,19 @@ export function Reminders({ kb }: { kb: KeyboardInfo }) {
           )}
           {editing ? (
             <Editor
+              noCards={noCards}
               initial={editing.draft}
               startStep={editing.step}
-              onCancel={() => setEditing(null)}
+              onCancel={close}
               onDone={(msg) => {
-                setEditing(null);
+                close();
                 setDone(msg);
               }}
             />
           ) : (
             <div>
               <button
+                ref={add}
                 type="button"
                 onClick={() => {
                   setDone(null);
@@ -219,7 +231,7 @@ export function Reminders({ kb }: { kb: KeyboardInfo }) {
 
         <div className="flex flex-col gap-3" data-reminder-settings>
           <span className="text-[13px] font-medium">{t("reminder.settings")}</span>
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+          {!noCards && <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
             <span className="text-[12px] text-ink-2">{t("reminder.stay")}</span>
             <Segmented<string>
               label={t("reminder.stay")}
@@ -227,16 +239,18 @@ export function Reminders({ kb }: { kb: KeyboardInfo }) {
               onChange={(v) => set({ stayMin: Number(v) })}
               options={STAY_CHOICES.map((m) => ({ value: String(m), label: `${m} ${t("sc.live.m")}` }))}
             />
-          </div>
+          </div>}
           <SettingRow
             title={t("reminder.notify")}
             body={kb.alertLights && ["on", "full"].includes(kb.alertLights.state) && kb.alertLights.limit !== null ? `${t("reminder.notify.body")} ${t("reminder.notify.limit")}` : t("reminder.notify.body")}
           >
             <Toggle checked={s.settings.notify} onChange={(notify) => set({ notify })} label={t("reminder.notify")} />
           </SettingRow>
-          <SettingRow title={t("reminder.screen")} body={t("reminder.screen.body")}>
-            <Toggle checked={s.settings.screen} onChange={(screen) => set({ screen })} label={t("reminder.screen")} />
-          </SettingRow>
+          {!noCards && (
+            <SettingRow title={t("reminder.screen")} body={t("reminder.screen.body")}>
+              <Toggle checked={s.settings.screen} onChange={(screen) => set({ screen })} label={t("reminder.screen")} />
+            </SettingRow>
+          )}
           <SettingRow title={t("reminder.away")} body={t("reminder.away.body")}>
             <Toggle checked={s.settings.awayWait} onChange={(awayWait) => set({ awayWait })} label={t("reminder.away")} />
           </SettingRow>
@@ -250,7 +264,7 @@ export function Reminders({ kb }: { kb: KeyboardInfo }) {
 /** "14:00", or "yarın 14:00" when not today. */
 export function when(ms: number, t: (k: MessageKey) => string, locale: string) {
   const today = new Date(ms).toDateString() === new Date().toDateString();
-  return today ? hhmm(ms) : `${dayWord(ms, t, locale).toLocaleLowerCase(locale)} ${hhmm(ms)}`;
+  return today ? hhmm(ms) : `${dayInside(ms, t, locale)} ${hhmm(ms)}`;
 }
 
 /** Nobody would notice this reminder: no light that can come on now, no
@@ -262,7 +276,7 @@ function NowhereNote({ r }: { r: Reminder }) {
   const configure = useReminders((x) => x.configure);
   const liveOn = useLive((x) => !!x.state?.enabled);
   if (!settings) return null;
-  const card = r.card && settings.screen && liveOn && !!kb?.features.includes("screen");
+  const card = r.card && settings.screen && liveOn && !lacksCards(kb);
   if (!showsNowhere(kb, { notify: settings.notify, sound: r.sound, card })) return null;
   return (
     <p className="text-[12px] text-ink-2" data-reminder-nowhere>
@@ -315,7 +329,7 @@ type Tried = { kind: "sent" } | { kind: "light"; why: CardSkipReason } | { kind:
  *  and the sound, and the card when the reminder has one (K5: the owner
  *  expected the card too). The card goes like the editor's try: counted
  *  like a manual upload, the own picture back after a minute. */
-function useTryReminder(r: Reminder, usb: boolean) {
+function useTryReminder(r: Reminder, usb: boolean, noCards: boolean) {
   const locale = useApp((s) => s.locale);
   const cardsOn = useReminders((x) => x.state?.settings.screen ?? false);
   const [tried, setTried] = useState<Tried | null>(null);
@@ -328,7 +342,7 @@ function useTryReminder(r: Reminder, usb: boolean) {
   const run = async () => {
     setTried(null);
     await tryReminderLight(r.color, r.sound).catch(console.error);
-    if (!r.card) return;
+    if (!r.card || noCards) return;
     const live = useLive.getState().state;
     const why = tryBlocked(cardsOn, !!live?.enabled, usb, !!live?.holders.includes(CALENDAR_SOURCE));
     if (why) {
@@ -356,6 +370,7 @@ function Row({
   showing,
   away,
   usb,
+  noCards,
   skip,
   onEdit,
 }: {
@@ -363,6 +378,7 @@ function Row({
   showing: boolean;
   away: boolean;
   usb: boolean;
+  noCards: boolean;
   /** This reminder's card did not go on the screen last time. */
   skip: CardSkip | null;
   onEdit: () => void;
@@ -374,7 +390,7 @@ function Row({
   const [asking, setAsking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const r = info.reminder;
-  const trial = useTryReminder(r, usb);
+  const trial = useTryReminder(r, usb, noCards);
   const past = r.when.kind === "once" && r.when.at <= Date.now();
   const nextText = showing
     ? t("reminder.next.showing")
@@ -398,7 +414,7 @@ function Row({
         </span>
         <span className="flex items-center gap-1.5 text-ink-3" aria-label={t("reminder.how")}>
           <Waves size={14} aria-label={t("reminder.badge.light")} />
-          {r.card && <Monitor size={14} aria-label={t("reminder.badge.card")} />}
+          {r.card && !noCards && <Monitor size={14} aria-label={t("reminder.badge.card")} />}
           {r.sound && <Volume2 size={14} aria-label={t("reminder.badge.sound")} />}
         </span>
         <span className={`num min-w-[84px] text-right text-[12px] ${showing ? "text-signal" : "text-ink-2"}`} data-reminder-next>
@@ -409,7 +425,7 @@ function Row({
             type="button"
             onClick={() => void trial.run()}
             disabled={trial.busy}
-            title={t("reminder.try.hint")}
+            title={t(noCards ? "reminder.try.hint.noScreen" : "reminder.try.hint")}
             className="btn-secondary btn-sm"
             data-reminder-try
           >
@@ -494,11 +510,14 @@ type Step = 0 | 1 | 2;
  *  what and when, how it reminds. Cancel on every step; the page says what
  *  was done at the end. */
 function Editor({
+  noCards,
   initial,
   startStep,
   onCancel,
   onDone,
 }: {
+  /** The keyboard has no screen for a card: none is offered. */
+  noCards: boolean;
   initial: Reminder | null;
   startStep: Step;
   onCancel: () => void;
@@ -512,6 +531,9 @@ function Editor({
   const [busy, setBusy] = useState(false);
   const isNew = !initial?.id;
   const steps: MessageKey[] = ["reminder.step.pick", "reminder.step.when", "reminder.step.how"];
+  // Each step takes the place of the last, and of the button that led to it.
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => box.current?.focus({ preventScroll: true }), [step]);
   const patch = (p: Partial<Reminder>) => {
     setError(null);
     setR((x) => (x ? { ...x, ...p } : x));
@@ -547,7 +569,14 @@ function Editor({
   };
 
   return (
-    <div className="flex flex-col gap-4 rounded-lg border border-signal/40 bg-signal/[0.04] p-4" data-reminder-editing={step}>
+    <div
+      ref={box}
+      tabIndex={-1}
+      role="group"
+      aria-label={t(steps[step]!)}
+      className="flex flex-col gap-4 rounded-lg border border-signal/40 bg-signal/[0.04] p-4 outline-none"
+      data-reminder-editing={step}
+    >
       <div className="flex items-center justify-between gap-3">
         <ol className="flex flex-wrap items-center gap-2 text-[12px]">
           {steps.map((k, i) => (
@@ -580,7 +609,8 @@ function Editor({
               key={tpl.id}
               type="button"
               onClick={() => {
-                setR(fromTemplate(tpl.id as TemplateId, t));
+                const made = fromTemplate(tpl.id as TemplateId, t);
+                setR(noCards ? { ...made, card: false } : made);
                 setError(null);
                 setStep(1);
               }}
@@ -590,7 +620,7 @@ function Editor({
               <IconDot icon={tpl.icon} color={tpl.color} size={28} />
               <span className="flex flex-col">
                 <span className="text-[13px] font-medium">{t(tpl.label)}</span>
-                <span className="text-[11px] text-ink-3">{tpl.card ? t("reminder.tpl.withCard") : t("reminder.tpl.lightOnly")}</span>
+                {!noCards && <span className="text-[11px] text-ink-3">{tpl.card ? t("reminder.tpl.withCard") : t("reminder.tpl.lightOnly")}</span>}
               </span>
             </button>
           ))}
@@ -598,7 +628,7 @@ function Editor({
       )}
 
       {step === 1 && r && <WhenForm r={r} patch={patch} />}
-      {step === 2 && r && <HowForm r={r} patch={patch} />}
+      {step === 2 && r && <HowForm r={r} patch={patch} noCards={noCards} />}
 
       {error && (
         <p className="text-[12px] text-danger" data-reminder-error>
@@ -843,7 +873,7 @@ function WhenForm({ r, patch }: { r: Reminder; patch: (p: Partial<Reminder>) => 
 }
 
 /** How it reminds: picture and colour, the wave (always), the card, the sound. */
-function HowForm({ r, patch }: { r: Reminder; patch: (p: Partial<Reminder>) => void }) {
+function HowForm({ r, patch, noCards }: { r: Reminder; patch: (p: Partial<Reminder>) => void; noCards: boolean }) {
   const t = useT();
   const brief = briefLights(useActiveKeyboard());
   const stay = useReminders((x) => x.state?.settings.stayMin ?? 2);
@@ -909,10 +939,12 @@ function HowForm({ r, patch }: { r: Reminder; patch: (p: Partial<Reminder>) => v
           {t("reminder.try")}
         </button>
       </SettingRow>
-      <SettingRow title={t("reminder.card")} body={t("reminder.card.body", { min: stay })}>
-        <Toggle checked={r.card} onChange={(card) => patch({ card })} label={t("reminder.card")} />
-      </SettingRow>
-      {r.card && (
+      {!noCards && (
+        <SettingRow title={t("reminder.card")} body={t("reminder.card.body", { min: stay })}>
+          <Toggle checked={r.card} onChange={(card) => patch({ card })} label={t("reminder.card")} />
+        </SettingRow>
+      )}
+      {r.card && !noCards && (
         <p className={`text-[12px] ${uploads > MANY_UPLOADS ? "text-warn" : "text-ink-3"}`} data-reminder-cost>
           {t("reminder.card.cost", { count: uploads })}
           {uploads > MANY_UPLOADS ? ` ${t("reminder.card.many")}` : ""}
@@ -922,7 +954,7 @@ function HowForm({ r, patch }: { r: Reminder; patch: (p: Partial<Reminder>) => v
         <Toggle checked={r.sound} onChange={(sound) => patch({ sound })} label={t("reminder.sound")} />
       </SettingRow>
       <NowhereNote r={r} />
-      {r.card && (
+      {r.card && !noCards && (
         <CardSample>
           <CardPreview r={r} />
         </CardSample>

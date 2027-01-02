@@ -22,7 +22,7 @@ import { useScreen } from "../../lib/screen";
 import { useActiveKeyboard, useApp } from "../../lib/store";
 import { inlineError, type InlineError } from "../../lib/errors";
 import { ErrorText } from "../../components/ErrorText";
-import { DriverBackup, RetryUpload, useItemName } from "./common";
+import { Ask, DriverBackup, RetryUpload, useItemName } from "./common";
 
 /** When this run started: an incomplete mark older than this is from an
  *  earlier run. */
@@ -80,16 +80,7 @@ function ClockPageDialog() {
     }
   };
   return (
-    <motion.div
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
-      className="fixed inset-0 z-50 flex items-center justify-center dlg-smoke p-6"
-      role="dialog"
-      aria-modal
-      aria-labelledby="live-clock-title"
-      data-live-clock
-    >
+    <Ask aria-labelledby="live-clock-title" data-live-clock="">
       <motion.div initial={{ scale: 0.97, y: 8 }} animate={{ scale: 1, y: 0 }} className="dlg flex w-[480px] max-w-full flex-col gap-4 p-6">
         <h2 id="live-clock-title" className="subtitle">
           {t("sc.live.clock.title")}
@@ -125,7 +116,7 @@ function ClockPageDialog() {
           </button>
         </div>
       </motion.div>
-    </motion.div>
+    </Ask>
   );
 }
 
@@ -219,16 +210,7 @@ function FactoryLossDialog() {
     }
   };
   return (
-    <motion.div
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
-      className="fixed inset-0 z-50 flex items-center justify-center dlg-smoke p-6"
-      role="dialog"
-      aria-modal
-      aria-labelledby="live-ack-title"
-      data-live-ack
-    >
+    <Ask aria-labelledby="live-ack-title" data-live-ack="">
       <motion.div initial={{ scale: 0.97, y: 8 }} animate={{ scale: 1, y: 0 }} className="dlg flex w-[480px] max-w-full flex-col gap-4 p-6">
         <h2 id="live-ack-title" className="subtitle">
           {t("sc.live.ack.title")}
@@ -274,6 +256,6 @@ function FactoryLossDialog() {
           </button>
         </div>
       </motion.div>
-    </motion.div>
+    </Ask>
   );
 }

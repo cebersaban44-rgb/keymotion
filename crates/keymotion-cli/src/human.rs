@@ -69,6 +69,7 @@ fn lights_word(word: &str) -> &str {
         "shown" => "agents' lights show",
         "no_keyboard" => "no keyboard is connected",
         "needs_usb" => "they need the USB cable",
+        "unsupported" => "this keyboard's keys can't show them",
         "game" => "hidden while a game wants the keyboard left alone",
         "night_dim" => "dimmed for the night",
         "night_off" => "off for the night",

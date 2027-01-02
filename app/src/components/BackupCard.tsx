@@ -1,6 +1,7 @@
 import { AlertTriangle, Check, FolderOpen, Loader2 } from "lucide-react";
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence, motion, useIsPresent } from "motion/react";
 import { useEffect, useRef, useState, type ChangeEvent, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import type { BackupExported } from "../bindings/BackupExported";
 import type { BackupImported } from "../bindings/BackupImported";
 import type { BackupSection } from "../bindings/BackupSection";
@@ -8,6 +9,7 @@ import type { BackupSectionInfo } from "../bindings/BackupSectionInfo";
 import type { BackupSummary } from "../bindings/BackupSummary";
 import { useCalendar } from "../lib/calendar";
 import { inlineError, unplacedError, type InlineError } from "../lib/errors";
+import { useHoldPage, useReturnFocus } from "../lib/focus";
 import { useGauges } from "../lib/gauges";
 import { useMusic } from "../lib/music";
 import { intlTag, useT, type MessageKey, type Translate } from "../lib/i18n";
@@ -299,6 +301,10 @@ function ImportDialog({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<InlineError | null>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
+  // On the page's body: the Settings page behind it goes out of reach.
+  const open = useIsPresent();
+  useHoldPage(open);
+  useReturnFocus(open);
 
   useEffect(() => {
     // Replacing settings is not undone: the safe answer has the focus.
@@ -334,7 +340,7 @@ function ImportDialog({
     ? new Date(summary.createdMs).toLocaleDateString(intlTag(locale), { dateStyle: "long" })
     : null;
 
-  return (
+  return createPortal(
     <motion.div
       className="fixed inset-0 z-50 flex items-center justify-center dlg-smoke p-6"
       initial={{ opacity: 0 }}
@@ -414,6 +420,7 @@ function ImportDialog({
           </button>
         </div>
       </motion.div>
-    </motion.div>
+    </motion.div>,
+    document.body,
   );
 }

@@ -16,9 +16,7 @@
 //!   are off, so it can show what they would look like.
 
 use crate::device::{ByHand, DeviceHandle, LightLayer, LiveFrame, Request};
-use crate::dto::{
-    Connection, GaugeBase, GaugeReadings, GaugeStyle, GaugesSettings, GaugesState, KeyboardInfo, LedColor,
-};
+use crate::dto::{GaugeBase, GaugeReadings, GaugeStyle, GaugesSettings, GaugesState, KeyboardInfo, LedColor};
 use crate::live::now_ms;
 use crate::{rows, settings};
 use kb_devices::Model;
@@ -451,10 +449,10 @@ impl GaugesHandle {
         // Settings may have changed while reading: take them as they are now.
         let active = s.enabled || inner.watched;
 
-        // The keyboard on the cable gets the layers; without one, the page
-        // still shows what they would look like, on the keyboard connected
+        // The keyboard on the cable gets the layers, if its keys show live
+        // lights; without one, the page still shows what they would look like, on the keyboard connected
         // some other way or on the catalogue's model.
-        let usb_keys = self.keys_of(inner, device, |k| k.connection == Connection::Usb && k.has_command_channel);
+        let usb_keys = self.keys_of(inner, device, KeyboardInfo::takes_live_lights);
         let keys =
             usb_keys.clone().or_else(|| self.keys_of(inner, device, |k| k.geometry.is_some())).or_else(fallback_keys);
         let (gauges, alerts) = match &keys {

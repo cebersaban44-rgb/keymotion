@@ -17,6 +17,7 @@ import { ConnectionNote } from "../components/ConnectionNote";
 import { ColorPicker, InfoBar, Segmented, Slider, Toggle } from "../components/controls";
 import { KeyboardView } from "../components/KeyboardView";
 import { nameOf, useHiddenBy } from "../components/nowkeys/useNow";
+import { lacksLive, lightWaits } from "../lib/features";
 import { percent, useT, type MessageKey } from "../lib/i18n";
 import { getMusicOutputs, SENSITIVITY_MAX, SENSITIVITY_MIN, useMusic, watchMusic } from "../lib/music";
 import { fromHex, toHex } from "../lib/pomodoroLights";
@@ -34,6 +35,9 @@ const MODE_HINT: Record<MusicMode, MessageKey> = {
 export function Music({ kb }: { kb: KeyboardInfo }) {
   const t = useT();
   const usb = kb.connection === "usb" && kb.hasCommandChannel;
+  // Its keys can't show them: on for other keyboards at most.
+  const dark = lacksLive(kb);
+  const waits = lightWaits(kb, "music");
   const s = useMusic((x) => x.state);
   const configure = useMusic((x) => x.configure);
   // On, but another light covers the keyboard (the order is the user's).
@@ -75,12 +79,18 @@ export function Music({ kb }: { kb: KeyboardInfo }) {
 
   const shown = { ...s.settings, ...draft };
   const set = (patch: Partial<MusicSettings>) => configure(patch).catch(console.error);
-  const status: MessageKey = !shown.enabled
-    ? "music.status.off"
-    : !usb
-      ? "music.status.noUsb"
-      : (`music.status.${s.status}` as MessageKey);
-  const lit = shown.enabled && usb && s.status === "playing" && !hiddenBy;
+  const status: MessageKey = dark
+    ? shown.enabled
+      ? "lack.live.kept"
+      : "lack.live.off"
+    : !shown.enabled
+      ? "music.status.off"
+      : !usb
+        ? "music.status.noUsb"
+        : waits
+          ? "lack.live.now"
+          : (`music.status.${s.status}` as MessageKey);
+  const lit = shown.enabled && usb && !dark && !waits && s.status === "playing" && !hiddenBy;
   const twoColors = shown.palette === "two";
 
   return (
@@ -103,7 +113,7 @@ export function Music({ kb }: { kb: KeyboardInfo }) {
               <span className="text-[14px] font-semibold">{t("music.on")}</span>
               <span className="max-w-[80ch] text-[12px] text-ink-3">{t("music.on.body")}</span>
             </span>
-            <Toggle checked={shown.enabled} onChange={(enabled) => set({ enabled })} label={t("music.on")} />
+            <Toggle checked={shown.enabled && !dark} disabled={dark} onChange={(enabled) => set({ enabled })} label={t("music.on")} />
           </div>
           <div className="flex items-center gap-2 text-[12px]" data-music-status={status}>
             <span className={`h-2 w-2 shrink-0 rounded-full ${lit ? "bg-ok" : "bg-ink-3"}`} aria-hidden />
@@ -111,9 +121,9 @@ export function Music({ kb }: { kb: KeyboardInfo }) {
           </div>
           {geometry && colors && (
             <div className="flex flex-col gap-2">
-              <span className="text-[12px] text-ink-3">{t("music.preview")}</span>
+              <span className="text-[12px] text-ink-3">{t(dark || waits ? "light.mirror.off" : "music.preview")}</span>
               <div className="w-full max-w-[760px]" data-music-preview>
-                <KeyboardView geometry={geometry} connection={kb.connection} colors={colors} compact label={t("music.preview")} />
+                <KeyboardView geometry={geometry} connection={kb.connection} colors={colors} compact label={t(dark || waits ? "light.mirror.off" : "music.preview")} />
               </div>
             </div>
           )}

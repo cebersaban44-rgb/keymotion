@@ -59,6 +59,7 @@ import {
   type TemplateId,
 } from "../../lib/pomodoro";
 import { whileSeen } from "../../lib/attention";
+import { lacksCards, lacksLive, lightWaits } from "../../lib/features";
 import { TRY_MS, fromHex, keyPositions, lightColors, tryColors, viewOf } from "../../lib/pomodoroLights";
 import { useScreenLimits } from "../../lib/screen";
 import { uploadSeconds } from "../../lib/screenImport";
@@ -95,6 +96,10 @@ function useTicking(on: boolean, ms = 250) {
 
 export function PomodoroPanel({ kb, usb }: { kb: KeyboardInfo; usb: boolean }) {
   const t = useT();
+  // What the keyboard can't show: the time left on its keys, cards.
+  const dark = lacksLive(kb);
+  const waits = lightWaits(kb, "focus");
+  const noCards = lacksCards(kb);
   const s = usePomodoro((x) => x.state);
   const drawError = usePomodoro((x) => x.drawError);
   const control = usePomodoro((x) => x.control);
@@ -122,7 +127,7 @@ export function PomodoroPanel({ kb, usb }: { kb: KeyboardInfo; usb: boolean }) {
   const idle = s.status === "idle";
   const running = s.status === "running";
   const shown = { ...s.settings, ...draft };
-  const caption = !shown.lights ? t("pomo.preview.off") : idle ? t("pomo.preview.idle") : t("pomo.preview.live");
+  const caption = dark || waits ? t("light.mirror.off") : !shown.lights ? t("pomo.preview.off") : idle ? t("pomo.preview.idle") : t("pomo.preview.live");
 
   return (
     <section className="card flex flex-col" data-pomodoro>
@@ -169,7 +174,7 @@ export function PomodoroPanel({ kb, usb }: { kb: KeyboardInfo; usb: boolean }) {
               </>
             )}
           </div>
-          {idle && shown.lights && usb && (
+          {idle && shown.lights && usb && !dark && !waits && (
             <button
               type="button"
               title={t("pomo.try.body")}
@@ -187,7 +192,7 @@ export function PomodoroPanel({ kb, usb }: { kb: KeyboardInfo; usb: boolean }) {
           )}
         </div>
         {idle && s.last && <LastLine s={s} />}
-        <CardWaiting usb={usb} />
+        {!noCards && <CardWaiting usb={usb} />}
       </div>
 
       {/* Settings of the timer; the key lights' own settings sit in their row. */}
@@ -200,24 +205,27 @@ export function PomodoroPanel({ kb, usb }: { kb: KeyboardInfo; usb: boolean }) {
           <SettingRow
             icon={Lightbulb}
             title={t("pomo.lights")}
-            body={t("pomo.lights.body")}
-            checked={shown.lights}
+            body={dark ? `${t("pomo.lights.body")} ${t("lack.live.off")}` : t("pomo.lights.body")}
+            checked={shown.lights && !dark}
+            disabled={dark}
             onChange={(lights) => set({ lights })}
             data="lights"
           >
-            {shown.lights && <LightSettings shown={shown} set={set} setDraft={setDraft} />}
+            {shown.lights && !dark && <LightSettings shown={shown} set={set} setDraft={setDraft} />}
             {!usb && <p className="text-[12px] text-ink-3">{t("pomo.preview.noUsb")}</p>}
           </SettingRow>
-          <SettingRow
-            icon={MonitorUp}
-            title={t("pomo.screen")}
-            body={t("pomo.screen.body")}
-            checked={s.settings.screen}
-            onChange={(screen) => set({ screen })}
-            data="screen"
-          >
-            {s.settings.screen && <ScreenSettings s={s} set={set} />}
-          </SettingRow>
+          {!noCards && (
+            <SettingRow
+              icon={MonitorUp}
+              title={t("pomo.screen")}
+              body={t("pomo.screen.body")}
+              checked={s.settings.screen}
+              onChange={(screen) => set({ screen })}
+              data="screen"
+            >
+              {s.settings.screen && <ScreenSettings s={s} set={set} />}
+            </SettingRow>
+          )}
           <SettingRow
             icon={Volume2}
             title={t("pomo.sound")}
@@ -434,7 +442,7 @@ function LightPreview({
   }
   return (
     <div ref={box} className="w-full max-w-[720px]" data-pomo-preview>
-      <KeyboardView geometry={kb.geometry!} connection={kb.connection} colors={colors} compact label={t("pomo.preview.idle")} />
+      <KeyboardView geometry={kb.geometry!} connection={kb.connection} colors={colors} compact label={t(lacksLive(kb) ? "light.mirror.off" : "pomo.preview.idle")} />
     </div>
   );
 }
@@ -500,7 +508,7 @@ function ScreenSettings({ s, set }: { s: PomodoroState; set: (patch: Partial<Pom
             <Radio size={14} className="mt-0.5 shrink-0 text-warn" />
             {t("pomo.screen.liveOff")}
           </p>
-          {live.nowPlaying && <p className="text-[12px] text-ink-3">{t("pomo.screen.npToo")}</p>}
+          {live.nowPlaying && <p className="text-[12px] text-ink-2">{t("pomo.screen.npToo")}</p>}
           <div className="flex flex-wrap items-center gap-3">
             <button
               type="button"
@@ -927,6 +935,7 @@ function SettingRow({
   title,
   body,
   checked,
+  disabled,
   onChange,
   data,
   children,
@@ -935,6 +944,7 @@ function SettingRow({
   title: string;
   body: string;
   checked?: boolean;
+  disabled?: boolean;
   onChange?: (v: boolean) => void;
   data?: string;
   children?: ReactNode;
@@ -950,7 +960,7 @@ function SettingRow({
             <span className="text-[12px] text-ink-3">{body}</span>
           </span>
         </span>
-        {onChange && checked !== undefined && <Toggle checked={checked} onChange={onChange} label={title} />}
+        {onChange && checked !== undefined && <Toggle checked={checked} disabled={disabled} onChange={onChange} label={title} />}
       </div>
       {nested && <div className="ml-[7px] flex flex-col gap-3 border-l-2 border-line pl-5">{children}</div>}
     </div>

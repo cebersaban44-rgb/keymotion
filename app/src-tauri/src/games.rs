@@ -28,8 +28,8 @@
 
 use crate::device::{Beat, ByHand, DeviceHandle, LightLayer, LiveFrame, Quiet, Request};
 use crate::dto::{
-    Connection, GameCard, GameCardKind, GameCardStatus, GameEntry, GameLights, GameMark, GameRecord, GameRest,
-    GameSessionInfo, GameSource, GameSuggestion, GamesSettings, GamesState, LolScene,
+    GameCard, GameCardKind, GameCardStatus, GameEntry, GameLights, GameMark, GameRecord, GameRest, GameSessionInfo,
+    GameSource, GameSuggestion, GamesSettings, GamesState, LolScene,
 };
 use crate::front::FrontHub;
 use crate::live::{now_ms, LiveHandle};
@@ -1376,12 +1376,11 @@ impl GamesHandle {
 
     /// Keys of the keyboard on the USB cable, cached per model.
     fn usb_keys(&self, inner: &mut Inner, device: &DeviceHandle) -> Option<Arc<KeyIds>> {
-        let model_id = device.snapshot.lock().ok().and_then(|s| {
-            s.keyboards
-                .iter()
-                .find(|k| k.connection == Connection::Usb && k.has_command_channel)
-                .map(|k| k.model_id.clone())
-        })?;
+        let model_id = device
+            .snapshot
+            .lock()
+            .ok()
+            .and_then(|s| s.keyboards.iter().find(|k| k.takes_live_lights()).map(|k| k.model_id.clone()))?;
         if inner.model.as_ref().is_none_or(|(id, _)| *id != model_id) {
             let model = kb_devices::catalogue().ok()?.iter().find(|m| m.id == model_id)?;
             inner.model = Some((model_id, Arc::new(KeyIds::of(model))));

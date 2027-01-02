@@ -10,7 +10,7 @@ import type { RecentLight } from "../../bindings/RecentLight";
 import { isFamily } from "../../lib/aaGuideRules";
 import { agentName } from "../../lib/agents";
 import { hhmm, useCalendar } from "../../lib/calendar";
-import { featureReason, lacks } from "../../lib/features";
+import { featureReason, lacksLive } from "../../lib/features";
 import { intlTag, listOf, useT, type Locale, type MessageKey, type Translate } from "../../lib/i18n";
 import { singleKey } from "../../lib/keyRows";
 import { useOnKeys } from "../../lib/onKeys";
@@ -36,7 +36,7 @@ export function useAway(): Away {
   if (!kb) return unknown ? "unknown" : "none";
   if (kb.connection !== "usb") return "cable";
   if (!kb.hasCommandChannel) return "locked";
-  if (lacks(kb, "gauges") && !isFamily(kb.modelId)) return "lacks";
+  if (lacksLive(kb) && !isFamily(kb.modelId)) return "lacks";
   return featureReason(kb, "gauges") ? "locked" : null;
 }
 
@@ -225,7 +225,8 @@ export function useNow(ticking = false): Now | null {
     // still be let through: those are over the keyboard's own light.
     const over = away ? [] : shown.over;
     const stop = away ? null : shown.stop;
-    const waiting = away ? state.lights.map((l) => l.light) : shown.waiting;
+    // Nothing waits for a cable that is in already.
+    const waiting = away === "lacks" ? [] : away ? state.lights.map((l) => l.light) : shown.waiting;
     const about = (l: LightLayer) => aboutNow(state.recent, l);
     // With "Dim color" or "Dark" for silence, the music keeps the keys.
     const endOf = (l: LightLayer): MessageKey => (l === "music" && keepsKeys ? "now.ends.music.off" : ENDS[l]);
@@ -242,6 +243,8 @@ export function useNow(ticking = false): Now | null {
       said = { name: t("now.none.name"), sub: t("unsupported.tray"), say: t("now.unknown.say"), more: t("now.unknown.more"), icon: KeyboardOff, color: null, look: "dark", off: null, page: page("overview", "nav.overview") };
     else if (away === "cable")
       said = { name: own, sub: t("now.cable.sub"), say: t("now.cable.say"), more: t("now.cable.more"), icon: Keyboard, color: null, look: "own", off: null, page: page("connection", "nav.connection") };
+    else if (away === "lacks")
+      said = { name: own, sub: t("now.own.sub"), say: t("now.own.say"), more: t("now.lacks.more"), icon: Keyboard, color: null, look: "own", off: null, page: page("connection", "nav.connection") };
     else if (away)
       said = { name: own, sub: t("now.own.sub"), say: t("now.own.say"), more: t("now.locked.more"), icon: Keyboard, color: null, look: "own", off: null, page: page("overview", "nav.overview") };
     else if (stop === "preview")

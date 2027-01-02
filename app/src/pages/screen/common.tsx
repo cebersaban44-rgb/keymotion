@@ -11,13 +11,14 @@
 // "Vazgeç" leaves the flow at any step before the upload.
 
 import { AlertTriangle, Check, Download, ImageOff, Info, Library, Loader2, Pencil, Play, Square, Upload, Usb, X } from "lucide-react";
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence, motion, useIsPresent, type HTMLMotionProps } from "motion/react";
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import type { ScreenItem } from "../../bindings/ScreenItem";
 import { Field } from "../../components/controls";
 import { ErrorText } from "../../components/ErrorText";
 import { decimal, percent, tNow, useT, type MessageKey } from "../../lib/i18n";
+import { useFocusOnMount, useHoldPage, useReturnFocus } from "../../lib/focus";
 import { useLive } from "../../lib/live";
 import { useFacts, useWriteBlock } from "../../lib/aa";
 import { isAk980 } from "../../lib/panel";
@@ -454,6 +455,8 @@ export function StudioFrame({
   children: ReactNode;
 }) {
   const t = useT();
+  // It takes the place of the button that opened it, which had the focus.
+  const focus = useFocusOnMount<HTMLSpanElement>();
   return (
     <section className="card flex flex-col gap-5 p-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -468,7 +471,9 @@ export function StudioFrame({
         </button>
       </div>
       <div className="flex min-w-0 items-baseline gap-3">
-        <span className="truncate text-[14px] font-semibold">{title}</span>
+        <span ref={focus} tabIndex={-1} className="truncate text-[14px] font-semibold outline-none">
+          {title}
+        </span>
         {detail && <span className="num truncate text-[12px] text-ink-3">{detail}</span>}
       </div>
       {children}
@@ -777,6 +782,29 @@ export function RetryUpload({ item, usb, onDone }: { item: ScreenItem; usb: bool
   );
 }
 
+/** A question over the whole window, on the page's body: while it is open the
+ *  page behind is out of reach, and when it closes the focus goes back to where
+ *  it was. Under an AnimatePresence, which lets it fade out. */
+export function Ask({ children, ...rest }: { children: ReactNode } & Omit<HTMLMotionProps<"div">, "children">) {
+  const open = useIsPresent();
+  useHoldPage(open);
+  useReturnFocus(open);
+  return createPortal(
+    <motion.div
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      className="fixed inset-0 z-50 flex items-center justify-center dlg-smoke p-6"
+      role="dialog"
+      aria-modal
+      {...rest}
+    >
+      {children}
+    </motion.div>,
+    document.body,
+  );
+}
+
 export function ConfirmUpload({
   frames,
   loopMs,
@@ -822,16 +850,11 @@ export function ConfirmUpload({
     return () => window.removeEventListener("keydown", onKey);
   }, [onCancel]);
   return (
-    <motion.div
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
-      className="fixed inset-0 z-50 flex items-center justify-center dlg-smoke p-6"
-      role="dialog"
-      aria-modal
-    >
+    <Ask aria-labelledby="upload-title">
       <motion.div initial={{ scale: 0.97, y: 8 }} animate={{ scale: 1, y: 0 }} className="dlg flex w-[480px] max-w-full flex-col gap-4 p-6">
-        <h2 className="subtitle">{t("sc.confirm.title")}</h2>
+        <h2 id="upload-title" className="subtitle">
+          {t("sc.confirm.title")}
+        </h2>
         <div className="flex gap-4">
           <FramePlayer frames={[preview]} delaysMs={[100]} className="shrink-0 rounded-md bg-black" style={pictureBox(120, 68)} />
           <div className="num flex flex-col gap-0.5 text-[13px] text-ink-2">
@@ -893,6 +916,6 @@ export function ConfirmUpload({
           </button>
         </div>
       </motion.div>
-    </motion.div>
+    </Ask>
   );
 }

@@ -43,6 +43,7 @@
   --ink-3: #9b9b9b;
   /* The accent: the brand orange, lighter on dark (Windows' accent light 1). */
   --signal: #ff9a55;
+  --signal-text: var(--signal);
   --signal-ink: #1a0d04;
   --ok: #6ccb5f;
   --warn: #fcb34d;
@@ -84,8 +85,10 @@
   --ink: #1b1b1b;
   --ink-2: #5d5d5d;
   --ink-3: #6b6b6b;
-  /* White text on the darker orange: 5:1, and the orange keeps 4.5:1 as text. */
+  /* White text on the darker orange: 5:1. As text it is darker still, for 4.5:1
+     on a page's background and on its own light tint. */
   --signal: #c45200;
+  --signal-text: #aa4700;
   --signal-ink: #ffffff;
   --ok: #0f7b0f;
   --warn: #9d5d00;
@@ -158,6 +161,7 @@
   --color-ink-2: var(--ink-2);
   --color-ink-3: var(--ink-3);
   --color-signal: var(--signal);
+  --text-color-signal: var(--signal-text);
   --color-signal-ink: var(--signal-ink);
   --color-ok: var(--ok);
   --color-warn: var(--warn);
@@ -356,6 +360,13 @@ textarea:focus-visible {
   align-items: center;
   gap: 12px;
 }
+/* On a line of its own, and that one too short (large text, a small window):
+   its controls go on a second one instead of past the edge. */
+.row.flex-wrap > .row-end {
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  min-width: 0;
+}
 /* A row that opens something: the whole row is the button. */
 button.row,
 .row-link {
@@ -448,7 +459,7 @@ button.row:disabled {
   font-size: 13px;
 }
 .btn-secondary.is-accent {
-  color: var(--signal);
+  color: var(--signal-text);
 }
 .btn-secondary.is-danger {
   color: var(--danger);

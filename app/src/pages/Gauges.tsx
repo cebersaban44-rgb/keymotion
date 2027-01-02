@@ -18,6 +18,7 @@ import { ColorPicker, InfoBar, Segmented, Slider, Toggle } from "../components/c
 import { KeyboardView } from "../components/KeyboardView";
 import { nameOf, useHiddenBy } from "../components/nowkeys/useNow";
 import { OWN_COLORS, heatRgb, rgbCss, useGauges, watchGauges } from "../lib/gauges";
+import { lacksLive, lightWaits } from "../lib/features";
 import { percent, useT, type MessageKey } from "../lib/i18n";
 import { hasFRow, singleKey } from "../lib/keyRows";
 import { RowsNote } from "../components/RowsNote";
@@ -29,6 +30,9 @@ import { CoveredNote } from "../components/nowkeys/PageNotes";
 export function Gauges({ kb }: { kb: KeyboardInfo }) {
   const t = useT();
   const usb = kb.connection === "usb" && kb.hasCommandChannel;
+  // Its keys can't show them: on for other keyboards at most.
+  const dark = lacksLive(kb);
+  const waits = lightWaits(kb, "gauges");
   const s = useGauges((x) => x.state);
   const configure = useGauges((x) => x.configure);
   // On, but another light covers the keyboard (the order is the user's).
@@ -63,13 +67,19 @@ export function Gauges({ kb }: { kb: KeyboardInfo }) {
   const shown = { ...s.settings, ...draft };
   const set = (patch: Partial<GaugesSettings>) => configure(patch).catch(console.error);
   const r = s.readings;
-  const status: MessageKey = !shown.enabled
-    ? "gauges.status.off"
-    : !usb
-      ? "gauges.status.noUsb"
-      : s.frame.length === 0
-        ? "gauges.status.empty"
-        : "gauges.status.on";
+  const status: MessageKey = dark
+    ? shown.enabled
+      ? "lack.live.kept"
+      : "lack.live.off"
+    : !shown.enabled
+      ? "gauges.status.off"
+      : !usb
+        ? "gauges.status.noUsb"
+        : waits
+          ? "lack.live.now"
+          : s.frame.length === 0
+            ? "gauges.status.empty"
+            : "gauges.status.on";
   const pct = (v: number | null) => (v == null ? t("gauges.r.none") : percent(Math.round(v)));
   const micKey = singleKey(geometry, shown.micKey);
   const micLed = micKey?.led;
@@ -94,19 +104,20 @@ export function Gauges({ kb }: { kb: KeyboardInfo }) {
               <span className="text-[14px] font-semibold">{t("gauges.on")}</span>
               <span className="max-w-[80ch] text-[12px] text-ink-3">{t("gauges.on.body")}</span>
             </span>
-            <Toggle checked={shown.enabled} onChange={(enabled) => set({ enabled })} label={t("gauges.on")} />
+            <Toggle checked={shown.enabled && !dark} disabled={dark} onChange={(enabled) => set({ enabled })} label={t("gauges.on")} />
           </div>
           <div className="flex items-center gap-2 text-[12px]" data-gauges-status={status}>
             <span
-              className={`h-2 w-2 shrink-0 rounded-full ${shown.enabled && usb && !hiddenBy ? "bg-ok" : "bg-ink-3"}`}
+              className={`h-2 w-2 shrink-0 rounded-full ${shown.enabled && usb && !dark && !waits && !hiddenBy ? "bg-ok" : "bg-ink-3"}`}
               aria-hidden
             />
             <span className={shown.enabled ? "text-ink-2" : "text-ink-3"}>{shown.enabled && usb && hiddenBy ? t("now.behind", { names: nameOf(hiddenBy, t) }) : t(status)}</span>
           </div>
           {geometry && colors && (
             <div className="flex flex-col gap-2">
-              <span className="text-[12px] text-ink-3">{picking ? t("gauges.mic.pick") : t("gauges.preview")}</span>
+              <span className="text-[12px] text-ink-3">{t(picking ? "gauges.mic.pick" : dark || waits ? "light.mirror.off" : "gauges.preview")}</span>
               <KeysPreview
+                label={t(dark || waits ? "light.mirror.off" : "gauges.preview")}
                 geometry={geometry}
                 connection={kb.connection}
                 colors={colors}
@@ -245,19 +256,20 @@ export function Gauges({ kb }: { kb: KeyboardInfo }) {
 /** The keyboard as the gauges light it (the app's keyboard drawing, small);
  *  while picking the microphone key, keys can be clicked. */
 function KeysPreview({
+  label,
   geometry,
   connection,
   colors,
   ring,
   onPick,
 }: {
+  label: string;
   geometry: GeometryInfo;
   connection: Connection;
   colors: Record<number, string>;
   ring?: number;
   onPick?: (id: string) => void;
 }) {
-  const t = useT();
   const selected = useMemo(() => new Set(ring === undefined ? [] : [ring]), [ring]);
   const byLed = useMemo(() => new Map(geometry.keys.map((k) => [k.led, k.id])), [geometry]);
   return (
@@ -267,7 +279,7 @@ function KeysPreview({
         connection={connection}
         colors={colors}
         compact
-        label={t("gauges.preview")}
+        label={label}
         selected={selected}
         tool="select"
         onKeyAction={

@@ -785,9 +785,10 @@ export const SCENARIOS = [
     },
   },
   {
-    // An AK980 on its cable that takes nothing (report 117): a save says
-    // what helps, the places where its state stands say that it doesn't
-    // answer, each of them once, and it works after the cable was out.
+    // An AK980 on its cable that takes nothing (report 117): every place where
+    // its state stands, and every page that saves, says that it doesn't answer
+    // and what helps, each of them once; saving is off with that reason, and it
+    // works after the cable was out.
     name: "stalled",
     sim: "aa8802",
     env: { KEYMOTION_SIM_FAULTS: "stalled" },
@@ -801,14 +802,16 @@ export const SCENARIOS = [
         await h.until(`document.querySelector("[data-action-save]")?.disabled === false`, "a change to save");
         await tap("[data-action-save]");
       };
-      await tap('[data-nav="lighting"]');
-      await h.until(`!!document.querySelector("[data-effect]")`, "the Lighting page's effects");
-      await save();
-      const said = await h.until(`document.querySelector("[data-error-text]")?.innerText ?? null`, "the save to say that it failed", 20000);
-      h.check(await h.page(`return !document.querySelector("[data-error-report]");`), `it says what to try, and asks for no report (${said})`);
-
       const kb = await h.until(`${KEYBOARDS}.find((k) => k.connection === "usb" && k.stalled) ?? null`, "the keyboard to be known as not answering");
       h.check(kb.featureStates.find((s) => s.id === "lighting.effect").reason === "no-response", "and why nothing can be saved");
+      await tap('[data-nav="lighting"]');
+      await h.until(`document.querySelectorAll('[data-infobar="stalled"]').length === 1 && !!document.querySelector("[data-effect]")`, "the Lighting page to say what helps, once");
+      await tap('[data-effect="1"]');
+      const bar = await h.until(`(() => { const b = document.querySelector('[data-infobar="action"]'); return b?.dataset.tone === "warn" ? b.innerText : null; })()`, "the change to wait");
+      h.check(await h.page(`return document.querySelector("[data-action-save]").disabled;`), `it can't be saved, and the bar says why (${bar.replace(/\s+/g, " ").slice(0, 120)})`);
+      // One that comes all the same (a save the page began before) is told why.
+      const said = await h.invoke("apply_effect", { request: { mode: 1, color: "#ff0000", rainbow: false, brightness: 3, speed: 3, direction: 0 } }).then(() => "written", (e) => String(e?.message ?? e));
+      h.check(/took no report/.test(said), `the backend writes nothing (${said.slice(0, 80)})`);
       await h.until(`!!document.querySelector("[data-device-status][data-device-stalled]")`, "the pane on the left to say so");
       await tap('[data-nav="overview"]');
       await h.until(`!!document.querySelector("[data-pill-stalled]")`, "the Overview's line to say so");

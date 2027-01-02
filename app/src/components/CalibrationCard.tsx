@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { Calibration } from "../bindings/Calibration";
 import type { CalibrationInfo } from "../bindings/CalibrationInfo";
 import type { GeometryInfo } from "../bindings/GeometryInfo";
+import { lacksLive } from "../lib/features";
 import { decimal, percent, useT, type MessageKey } from "../lib/i18n";
 import { getCalibration, setCalibration, setLiveFrame } from "../lib/ipc";
 import { SWATCHES, toLedColors, type ColorMap } from "../lib/lighting";
@@ -72,7 +73,9 @@ type SaveState = { kind: "idle" | "saving" | "saved" } | { kind: "error"; error:
 export function CalibrationCard() {
   const t = useT();
   const kb = useActiveKeyboard();
-  const usb = kb?.connection === "usb" && kb.hasCommandChannel;
+  // The pattern is a live light: not on keys that show none.
+  const dark = lacksLive(kb);
+  const usb = kb?.connection === "usb" && kb.hasCommandChannel && !dark;
   const geometry = kb?.geometry ?? null;
 
   const [info, setInfo] = useState<CalibrationInfo | null>(null);
@@ -224,7 +227,7 @@ export function CalibrationCard() {
           />
         </div>
         <p className="text-[12px] text-ink-3">
-          {usb ? t(`cal.pattern.hint.${pattern}` as MessageKey) : t("cal.usbOnly")}
+          {usb ? t(`cal.pattern.hint.${pattern}` as MessageKey) : t(dark ? "lack.live.off" : "cal.usbOnly")}
         </p>
         {/* The pattern is live lighting: on an "AA" keyboard, why it may not
             show on the keys (or when the keyboard's lighting comes back). */}

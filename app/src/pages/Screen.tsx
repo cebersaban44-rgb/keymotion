@@ -6,6 +6,7 @@ import type { ScreenItem } from "../bindings/ScreenItem";
 import { percent, useT, type MessageKey } from "../lib/i18n";
 import { isFamily } from "../lib/aaGuideRules";
 import { featureReason, lacks } from "../lib/features";
+import { focusWhenFree } from "../lib/focus";
 import { isAk980 } from "../lib/panel";
 import { builtIn, otherSizes, useScreen, useScreenLimits } from "../lib/screen";
 import { CARD_PANEL, H, W, openSource, pictureBox, uploadSeconds, type Source } from "../lib/screenImport";
@@ -59,6 +60,8 @@ export function Screen({ kb }: { kb: KeyboardInfo }) {
   const state = useScreen((s) => s.state);
   const recordId = useScreen((s) => s.recordId);
   const loaded = state !== null && recordId === kb.recordId;
+  // None to show anything on, however it is connected.
+  const noScreen = kb.key !== "offline" && !kb.screen && !isFamily(kb.modelId);
   const tab = useApp((s) => s.screenTab);
   const setTab = useApp((s) => s.setScreenTab);
 
@@ -84,10 +87,10 @@ export function Screen({ kb }: { kb: KeyboardInfo }) {
         />
       </header>
 
-      {!usb && <ConnectionNote kb={kb} feature="screen.picture" fallback={<InfoBar tone="warn" icon={<Usb size={20} strokeWidth={1.6} />} title={t("sc.needsUsb")} data="usb" />} />}
+      {!usb && !noScreen && <ConnectionNote kb={kb} feature="screen.picture" fallback={<InfoBar tone="warn" icon={<Usb size={20} strokeWidth={1.6} />} title={t("sc.needsUsb")} data="usb" />} />}
       <KeyboardNotices kb={kb} />
 
-      {lacks(kb, "screen.picture") && !isFamily(kb.modelId) ? (
+      {noScreen || (lacks(kb, "screen.picture") && !isFamily(kb.modelId)) ? (
         <LackNote kb={kb} missing="screen" />
       ) : (
         <KeyboardScreens usb={usb} clockMayGo={usb && kb.facts.uploadReplacesClock} known={isAk980(kb.modelId)} />
@@ -95,9 +98,10 @@ export function Screen({ kb }: { kb: KeyboardInfo }) {
 
       {/* Kept mounted on other tabs, so a visual being made is not lost. */}
       <div className={tab === "visuals" ? "flex flex-col gap-5" : "hidden"}>
-        <Library kb={kb} usb={usb} loaded={loaded} />
+        <Library kb={kb} usb={usb} loaded={loaded} noScreen={noScreen} />
       </div>
       {tab === "live" &&
+        !noScreen &&
         !lacks(kb, "screen.picture") &&
         (featureReason(kb, "screen.live") === "unsupported" && kb.screen ? (
           <InfoBar
@@ -403,7 +407,7 @@ function LibraryThumb({ item }: { item: ScreenItem }) {
  * on the picture chosen in the grid (upload, match the lights, rename,
  * remove). A file dropped on the library opens like "Picture or video".
  */
-function Library({ kb, usb, loaded }: { kb: KeyboardInfo; usb: boolean; loaded: boolean }) {
+function Library({ kb, usb, loaded, noScreen }: { kb: KeyboardInfo; usb: boolean; loaded: boolean; noScreen: boolean }) {
   const t = useT();
   const name = useItemName();
   const screen = useScreenLimits();
@@ -450,6 +454,17 @@ function Library({ kb, usb, loaded }: { kb: KeyboardInfo; usb: boolean; loaded: 
   useEffect(() => setDeleting(false), [selectedId]);
   // The decoded file holds bitmaps and decoders; free them when it goes.
   useEffect(() => () => fileSource?.dispose(), [fileSource]);
+
+  // A flow takes the library's place, its button too: once it is over the
+  // focus goes back to that button.
+  const from = useRef<Flow["kind"] | null>(null);
+  useEffect(() => {
+    if (flow) from.current = flow.kind;
+    else if (from.current) {
+      focusWhenFree(document.querySelector<HTMLElement>(`[data-tile="${from.current}"]`));
+      from.current = null;
+    }
+  }, [flow]);
 
   const start = (f: Flow) => {
     setDone(null);
@@ -587,7 +602,7 @@ function Library({ kb, usb, loaded }: { kb: KeyboardInfo; usb: boolean; loaded: 
           className="cb acc"
           disabled={!selected || !usb || !!upload || !!blocked || tooMany}
           title={
-            !usb ? t("sc.needsUsbShort") : (blocked ?? (selected?.kind === "factory" ? t("sc.factory.restoreHint") : undefined))
+            noScreen ? t("lack.screen.title") : !usb ? t("sc.needsUsbShort") : (blocked ?? (selected?.kind === "factory" ? t("sc.factory.restoreHint") : undefined))
           }
           onClick={() => selected && setConfirmItem(selected)}
           data-library-upload
@@ -629,7 +644,8 @@ function Library({ kb, usb, loaded }: { kb: KeyboardInfo; usb: boolean; loaded: 
         )}
       </div>
       <p className="mt-2.5 mb-3.5 text-[12px] text-ink-2">
-        {t("sc.library.note")} {t("sc.src.body", { size: `${W}×${H}`, frames: screen.maxFrames })}
+        {t("sc.library.note")}
+        {!noScreen && ` ${t("sc.src.body", { size: `${W}×${H}`, frames: screen.maxFrames })}`}
         {otherSizes > 0 && (
           <span data-library-others>
             {" "}

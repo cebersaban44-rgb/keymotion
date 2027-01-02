@@ -128,7 +128,7 @@ export function Macros({ kb }: { kb: KeyboardInfo }) {
 
       <ActionBar
         changes={changed > 0 ? t("bar.macrosChanged", { count: changed }) : null}
-        offer={unsure ? t("err.spark.partly") : null}
+        unsure={unsure}
         blocked={readOnly ?? (used <= budget ? null : rule === "each" ? t("err.st.macroSteps", { n: STEPS_EACH }) : t("mc.overBudget"))}
         canSave={usb && loaded}
         onSave={save}

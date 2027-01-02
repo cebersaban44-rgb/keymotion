@@ -443,6 +443,8 @@ function Step({ p, away }: { p: KindProgress; away: boolean }) {
   const first = at === "read";
   const last = screenAfter(p) === "done";
   const skips = isLook(at) && !p.looks?.[at];
+  // The questions and the box are further down than the window shows.
+  const needs = first && !canGoOn(p, shown, asked);
   // What a keyboard that tells all it holds lacks for the step.
   const lacks: MessageKey | undefined = p.manner === "reads" && shown.pressed === 0 ? LACKS[at] : undefined;
   return (
@@ -470,7 +472,12 @@ function Step({ p, away }: { p: KindProgress; away: boolean }) {
           </>
         )}
       </div>
-      <footer className="flex items-center justify-between gap-2 border-t border-line px-5 py-3">
+      {needs && (
+        <p id="kind-needs" className="border-t border-line px-5 pt-2.5 text-[13px] text-ink-2" data-kind-needs>
+          {t("kg.begin.need")}
+        </p>
+      )}
+      <footer className={`flex items-center justify-between gap-2 px-5 py-3 ${needs ? "" : "border-t border-line"}`}>
         <button type="button" className="btn-subtle" onClick={() => void closeKindGuide(true)} data-guide-cancel>
           {t("guide.cancel")}
         </button>
@@ -480,7 +487,7 @@ function Step({ p, away }: { p: KindProgress; away: boolean }) {
               {t("guide.back")}
             </button>
           )}
-          <button type="button" className={skips ? "btn-secondary" : "btn-primary"} disabled={away || (busy !== null && !isLook(at)) || !canGoOn(p, shown, asked)} onClick={nextKind} data-guide-next>
+          <button type="button" className={skips ? "btn-secondary" : "btn-primary"} disabled={away || (busy !== null && !isLook(at)) || !canGoOn(p, shown, asked)} aria-describedby={needs ? "kind-needs" : undefined} onClick={nextKind} data-guide-next>
             {t(first ? "guide.begin" : skips ? "guide.r.skipped" : last ? "guide.finish" : "guide.next")}
           </button>
         </div>
@@ -1431,7 +1438,7 @@ function Result({ p, way, ready, seen, result, question }: { p: KindProgress; wa
               {t("kg.failed.sent")}
             </p>
           )}
-          <p className="text-ink-2">{t("kg.failed.on")}</p>
+          <p className="text-ink-2">{t(screenAfter(p) === "done" ? "kg.failed.locked" : "kg.failed.on")}</p>
         </div>
       )}
     </>

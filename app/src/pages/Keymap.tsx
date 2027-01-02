@@ -165,9 +165,11 @@ export function Keymap({ kb }: { kb: KeyboardInfo }) {
     }
     const a = draft[layer][led];
     const v = viewOf(a, actions, chosen, at(led));
+    // What it should do was chosen first: it stays chosen for this key.
+    const first = !v && !selectedKey && pickable(led) ? kind : null;
     setWaiting(null);
-    setKind(v?.job?.kind ?? null);
-    if (v || (a && readyShortcut(ready, a))) setCategory("actions");
+    setKind(v?.job?.kind ?? first);
+    if (v || first || (a && readyShortcut(ready, a))) setCategory("actions");
   };
   const editRow = (row: ActionRow) => {
     if (row.layer !== layer) setLayer(row.layer);
@@ -445,7 +447,7 @@ export function Keymap({ kb }: { kb: KeyboardInfo }) {
       {!stage && (
         <ActionBar
           changes={changes > 0 ? change : null}
-          offer={unsure ? t("err.spark.partly") : null}
+          unsure={unsure}
           local={local}
           blocked={local ? null : blocked}
           canSave={(usb || local) && loaded}
@@ -715,7 +717,7 @@ function Picker({
                   {m.name}
                 </button>
               ))}
-              <span className="ml-auto text-[11px] text-ink-3">{t("km.with.hint")}</span>
+              <span className="ml-auto text-[11px] text-ink-2">{t("km.with.hint")}</span>
             </div>
           )}
           {GROUPS.map((g) => {
@@ -1253,7 +1255,7 @@ function KeyTester() {
         className="flex min-h-14 flex-wrap items-center gap-1.5 rounded-lg border border-dashed border-line-strong bg-bg-raise px-3 py-2.5 outline-none focus:border-signal"
       >
         {events.length === 0 ? (
-          <span className="text-[13px] text-ink-3">{t("km.test.empty")}</span>
+          <span className="text-[13px] text-ink-2">{t("km.test.empty")}</span>
         ) : (
           events.map((ev, i) => (
             <span

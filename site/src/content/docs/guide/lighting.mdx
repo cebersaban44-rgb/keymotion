@@ -8,7 +8,7 @@ description: Pick a lighting effect or give each key its own color on keyboards 
 import Screenshot from "~/components/Screenshot.astro";
 import { Aside, Steps } from "@astrojs/starlight/components";
 
-The **Lighting** page sets how your keyboard's keys light up. It has two tabs at the top right: **Effects** for the keyboard's own animations, and **Per-key color** for a design of your own.
+The **Lighting** page sets how your keyboard's keys light up. It has two tabs under its title: **Effects** for the keyboard's own animations, and **Per-key color** for a design of your own.
 
 The steps are the same on every keyboard Keymotion works with; sizes and limits named here are the AK980 PRO's, and Keymotion uses your keyboard's own.
 
@@ -33,7 +33,7 @@ Over Bluetooth you can still pick effects and paint keys, but you can't save the
 
 </Steps>
 
-The AK980 PRO has 19 built-in effects, plus **Off**. The label **On key press** marks the effects that light up as you type instead of moving on their own. **Default** marks Rolling, the keyboard's factory effect, and a small green dot marks the effect saved on the keyboard now.
+The AK980 PRO has 19 built-in effects, plus **Off**. The label **On key press** marks the effects that light up as you type instead of moving on their own. **Default** marks Rolling, the keyboard's factory effect, and a small green dot marks the effect saved on the keyboard now. On a keyboard that doesn't say which effect is on, the dot marks the one Keymotion sent last, and its label says **Sent last**.
 
 | Effects | Settings |
 |---|---|
@@ -99,6 +99,8 @@ Choosing an effect doesn't change the keyboard by itself. The bar at the bottom 
 Changes you haven't saved stay in the app when you open another page, and a dot next to **Lighting** in the sidebar shows them. If you close the window with changes not saved, Keymotion asks whether to save them.
 
 Some keyboards take a light and then give an answer Keymotion doesn't expect. Keymotion then asks **Is the light as you wanted it?** Look at your keyboard. With **Yes, it's right**, the light counts as saved, and Keymotion doesn't ask about that answer on this keyboard again. With **No**, you can try again or tell us what happened.
+
+On some keyboards, another program, or Keymotion on another computer, may have given single keys a color Keymotion can't read. No effect shows on those keys. The page then says **Some keys have colors Keymotion doesn't know**. **Remove these colors** takes them off; Keymotion asks once more first, because they can't be brought back.
 
 <Aside type="note" title="One lighting setup at a time">
 The keyboard keeps either an effect or a per-key design. Saving an effect replaces the design on the keyboard, and saving a design replaces the effect. Keymotion keeps both, so you can open the other tab and save it again.
