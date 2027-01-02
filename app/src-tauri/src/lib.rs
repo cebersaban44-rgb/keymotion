@@ -32,6 +32,7 @@ mod i18n;
 mod ics;
 mod keyboard_backups;
 mod kinds;
+mod light_first;
 mod lighting;
 mod live;
 mod logging;
@@ -2845,6 +2846,9 @@ fn screen_journal(library: &Arc<Mutex<ScreenLibrary>>) -> device::ScreenWriteHoo
                 let retry =
                     if label.starts_with("live:") { lib.live_own().map(|o| o.id) } else { Some(label.to_string()) };
                 lib.write_starting(record_id, retry);
+                if let Some(record) = record_id.filter(|_| !label.starts_with("live:")) {
+                    lib.write_shows(record, label);
+                }
             }
             ScreenWriteStep::Ended { flash_written, ok } => lib.write_ended(flash_written, ok),
         }

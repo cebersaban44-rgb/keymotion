@@ -959,6 +959,62 @@ export const SCENARIOS = [
     },
   },
   {
+    // The owner's reminder (2027-01-02) from end to end: its light goes before
+    // its card, Keymotion's still comes after the card, and the reminder goes
+    // off again once it was given another time.
+    name: "reminder",
+    sim: "aa769",
+    short: true,
+    async run(h) {
+      const kb = await h.until(`${KEYBOARDS}.find((k) => k.modelId === "ajazz-ak980-pro") ?? null`, "the simulated AK980 PRO", 40000);
+      await h.invoke("confirm_firmware", { firmware: kb.firmware });
+      await h.invoke("screen_ack_clock_page", { recordId: kb.recordId });
+      await h.invoke("live_ack_factory");
+      await h.invoke("live_configure", { enabled: true, plan: null, nowPlaying: false, restore: null, songStop: null });
+      const reminder = { id: "", title: "Call home", note: "", icon: "bell", color: [255, 176, 32], enabled: true, card: true, sound: false };
+      // The end of the minute before: it goes off at once, and the minute that
+      // runs now is another time for it below.
+      const before = Math.floor(Date.now() / 60000) * 60000 - 1;
+      await h.invoke("reminders_save", { reminder: { ...reminder, when: { kind: "once", at: before } } });
+      const live = `(await window.__TAURI_INTERNALS__.invoke("live_state"))`;
+      const list = `(await window.__TAURI_INTERNALS__.invoke("reminders_state"))`;
+      await settles(h, `${live}.showing`, "reminder", "its card on the screen", 30000);
+      const times = (words) => h.log().split("\n").filter((l) => l.includes(words)).map((l) => Date.parse(/\d{4}-\d\d-\d\dT[\d:.]+Z/.exec(l)?.[0]));
+      const [off, up] = [times("reminder went off")[0], times("live upload starting")[0]];
+      h.check(up - off >= 2900 && up - off < 10000, `the card went up once the wave was over (${up - off} ms after it began)`);
+
+      const { settings } = await h.invoke("reminders_state");
+      await h.invoke("reminders_configure", { settings: { ...settings, screen: false } });
+      const shown = `(await window.__TAURI_INTERNALS__.invoke("screen_state", { recordId: ${JSON.stringify(kb.recordId)} })).shown`;
+      await settles(h, shown, "keymotion-still", "Keymotion's still after the card", 30000);
+
+      const tap = tapper(h);
+      await tap('[data-nav="reminders"]');
+      await h.until(`!!document.querySelector("[data-reminder]")`, "the reminder's row");
+      h.check((await h.page(`return ${list}.reminders[0].reminder.enabled;`)) === false, "a one-time reminder is over once it went off");
+      // Its switch offers another time instead of an error.
+      await tap('[data-reminder] [role="switch"]');
+      await h.until(`!!document.querySelector("[data-reminder-renew]")`, "another time offered");
+      h.check(await h.page(`return !document.querySelector("[data-reminder-error]");`), "no error");
+      await tap("[data-reminder-cancel]");
+
+      // Edited to the minute that runs now: it goes off as soon as it is saved.
+      while (new Date().getSeconds() > 40) await h.sleep(1000);
+      await tap("[data-reminder-edit]");
+      await h.until(`!!document.querySelector('[data-reminder-time="once"]')`, "the editor");
+      const now = new Date();
+      await typeInto(h, '[data-reminder-time="once"]', `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`);
+      await tap("[data-reminder-forward]");
+      await h.until(`!!document.querySelector("[data-reminder-save]")`, "the last step");
+      h.check((await h.page(`return document.querySelector('[data-reminder-off] [role="switch"]').getAttribute("aria-checked");`)) === "true", "the last step says that it comes on");
+      await tap("[data-reminder-save]");
+      await h.until(`!!document.querySelector("[data-reminder-done]")`, "the page says it is saved");
+      const end = Date.now() + 15000;
+      while (times("reminder went off").length < 2 && Date.now() < end) await h.sleep(250);
+      h.check(times("reminder went off").length === 2, "and goes off again");
+    },
+  },
+  {
     // A screen that stands the other way round and takes the high byte of a
     // pixel first, as its keyboard says: pictures are made for it upright,
     // and wait for the guide, since nobody has seen one work like that. The

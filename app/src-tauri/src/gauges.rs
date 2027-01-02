@@ -53,6 +53,8 @@ const GPU_FIRST_MS: f64 = 300.0;
 const EMIT_EVERY_MS: f64 = 250.0;
 /// The volume bar shows this long after the volume changed.
 const VOLUME_SHOW_MS: f64 = 1_500.0;
+/// A change of the volume an upload hid is shown after it up to this late.
+const VOLUME_NEWS_MS: f64 = 10_000.0;
 /// Weight of a new sample in the shown value: smooth, but quick.
 const SMOOTH: f32 = 0.5;
 
@@ -211,6 +213,8 @@ fn layers(keys: &Keys, s: &GaugesSettings, r: &GaugeReadings, volume_showing: bo
 #[derive(Debug, Default)]
 struct VolumeWatch {
     last: Option<Volume>,
+    /// When it changed last.
+    changed: f64,
     until: f64,
 }
 
@@ -218,11 +222,20 @@ impl VolumeWatch {
     fn update(&mut self, now: f64, v: Option<Volume>) {
         if let (Some(old), Some(new)) = (&self.last, &v) {
             if old.device == new.device && ((old.level - new.level).abs() >= 0.005 || old.muted != new.muted) {
+                self.changed = now;
                 self.until = now + VOLUME_SHOW_MS;
             }
         }
         if v.is_some() {
             self.last = v;
+        }
+    }
+
+    /// The keys can't show the bar now: it comes when they can, unless that is
+    /// so late that nobody thinks of the volume any more.
+    fn covered(&mut self, now: f64) {
+        if self.showing(now) && now - self.changed <= VOLUME_NEWS_MS {
+            self.until = now + VOLUME_SHOW_MS;
         }
     }
 
@@ -440,6 +453,9 @@ impl GaugesHandle {
         if active {
             sensors.read(now);
         }
+        if device.covers_lights() {
+            sensors.volume.covered(now);
+        }
         let showing = sensors.volume.showing(now);
         let Ok(mut guard) = self.inner.lock() else { return IDLE };
         let inner = &mut *guard;
@@ -469,6 +485,9 @@ impl GaugesHandle {
         let on_keys = s.enabled && usb_keys.is_some();
         let send = |f: Option<Vec<(u8, Rgb)>>| f.filter(|_| on_keys).map(|f| (f, s.brightness));
         let (gauges, alerts) = (send(gauges), send(alerts));
+        if showing && alerts.is_some() {
+            device.lights.says(LightLayer::Alerts, sensors.volume.until);
+        }
         for (layer, frame, sent) in
             [(LightLayer::Gauges, gauges, &mut inner.sent.0), (LightLayer::Alerts, alerts, &mut inner.sent.1)]
         {
@@ -766,6 +785,16 @@ mod tests {
         w.update(9_100.0, None);
         w.update(9_200.0, v(0.9, false, "b"));
         assert!(!w.showing(9_200.0));
+        // Changed while a card goes up: the bar comes after it. Not after two
+        // minutes of the user's own picture.
+        w.update(20_000.0, v(0.5, false, "b"));
+        w.covered(21_000.0);
+        assert!(w.showing(22_400.0) && !w.showing(22_500.0));
+        w.update(30_000.0, v(0.6, false, "b"));
+        for t in 30..150 {
+            w.covered(f64::from(t) * 1_000.0);
+        }
+        assert!(!w.showing(42_000.0));
     }
 
     #[test]

@@ -10,6 +10,8 @@
 //!   late reminder means nothing, so its card never waits: the light alone
 //!   goes off. The card stays `stay_min` (2), then what was under it comes
 //!   back. Order: calendar → reminder → focus timer → song → own picture.
+//! * The wave comes first, the card after it: the upload takes the cable, and
+//!   no light moves meanwhile (light_first.rs).
 //! * Repeating reminders wait while nobody is at the computer (no input for
 //!   5 minutes, which a locked screen also gives) and count again from the
 //!   return. Timed ones go off anyway.
@@ -25,6 +27,7 @@ use crate::dto::{
     AlertLightsInfo, AlertLightsState, CardSkip, CardSkipReason, Connection, Reminder, ReminderCard, ReminderInfo,
     ReminderSettings, ReminderState, ReminderWhen,
 };
+use crate::light_first::Moment;
 use crate::live::{now_ms, LiveHandle};
 use crate::notify;
 use crate::pomodoro::{play_sound, KeyMap};
@@ -91,7 +94,7 @@ const PASS_MS: f64 = 1_500.0;
 const PASSES: f64 = 2.0;
 /// Width of the wave's band, as a share of the keyboard's width.
 const WAVE_WIDTH: f32 = 0.10;
-/// After the card, the own picture comes back this soon (if nothing else does).
+/// A card left from before the start goes this soon.
 const BACK_AFTER: Duration = Duration::from_secs(5);
 /// "Klavyede 1 dk göster": the tried card stays this long.
 const TRY_CARD_BACK: Duration = Duration::from_secs(60);
@@ -134,7 +137,9 @@ fn clean(mut r: Reminder, now: f64) -> Result<Reminder, String> {
             if !at.is_finite() || at <= 0.0 {
                 return Err("bad time".into());
             }
-            if r.enabled && at <= now {
+            // The pages know minutes: one saved within its own minute goes off
+            // at once ([`RemindersHandle::save_reminder`]).
+            if r.enabled && at + MINUTE_MS <= now {
                 return Err("time passed".into());
             }
             ReminderWhen::Once { at }
@@ -155,6 +160,17 @@ fn clean(mut r: Reminder, now: f64) -> Result<Reminder, String> {
         }
     };
     Ok(r)
+}
+
+/// Since when a saved reminder counts: its times up to then are over. That is
+/// now, but for a one-time reminder saved within its own minute, which goes off
+/// then. `fired`: when it last went off, so that turning one on again right
+/// after that doesn't repeat it.
+fn counts_from(when: &ReminderWhen, now: f64, fired: Option<f64>) -> f64 {
+    match *when {
+        ReminderWhen::Once { at } if at <= now && now < at + MINUTE_MS && fired != Some(at) => at - 1.0,
+        _ => now,
+    }
 }
 
 // --------------------------------------------------------------- schedule
@@ -306,8 +322,8 @@ struct Inner {
     stored: Stored,
     /// Repeating reminders: the anchor their next time counts from.
     anchors: HashMap<String, f64>,
-    /// The wave: its colour and when it started.
-    wave: Option<(Rgb, f64)>,
+    /// The wave: its colour and its time.
+    wave: Option<(Rgb, Moment)>,
     /// The wave was tried on the page: it is about no reminder.
     tried: bool,
     wave_sent: Option<Vec<(u8, Rgb)>>,
@@ -452,6 +468,10 @@ impl RemindersHandle {
         let mut r = clean(reminder, now)?;
         let stored = {
             let mut inner = self.inner.lock().map_err(|_| "reminders unavailable")?;
+            let from = counts_from(&r.when, now, inner.stored.fired.get(&r.id).copied());
+            if r.enabled && matches!(r.when, ReminderWhen::Once { at } if at <= from) {
+                return Err("time passed".into());
+            }
             let list = &mut inner.stored.reminders;
             match list.iter_mut().find(|x| !r.id.is_empty() && x.id == r.id) {
                 Some(slot) => *slot = r.clone(),
@@ -463,9 +483,9 @@ impl RemindersHandle {
                     list.push(r.clone());
                 }
             }
-            inner.stored.fired.insert(r.id.clone(), now);
+            inner.stored.fired.insert(r.id.clone(), from);
             inner.anchors.insert(r.id.clone(), now);
-            tracing::info!(id = %r.id, kind = kind_of(&r.when), card = r.card, "reminder saved");
+            tracing::info!(id = %r.id, kind = kind_of(&r.when), card = r.card, on = r.enabled, "reminder saved");
             inner.stored.clone()
         };
         self.save(&stored)?;
@@ -495,7 +515,7 @@ impl RemindersHandle {
     /// "Dene": the wave in this colour (and the sound), now.
     pub fn try_light(&self, color: [u8; 3], sound: bool) {
         if let Ok(mut inner) = self.inner.lock() {
-            inner.wave = Some((color, now_ms()));
+            inner.wave = Some((color, Moment::new(now_ms(), PASS_MS * PASSES)));
             inner.tried = true;
         }
         if sound {
@@ -513,20 +533,6 @@ impl RemindersHandle {
     }
 
     // ----------------------------------------------------------- ticking
-
-    /// Let go of the screen: what was under the card comes back by itself
-    /// (a meeting's card, the timer's, the song), or else the own picture.
-    fn release(&self, inner: &mut Inner, live_on: bool) {
-        if inner.showing.take().is_none() {
-            return;
-        }
-        self.live.set_hold(SOURCE, false);
-        self.live.drop_pending(SOURCE);
-        let song = self.live.track_playing() && self.live.now_playing_wanted();
-        if live_on && !self.live.held() && !song {
-            self.live.return_after(SOURCE, BACK_AFTER);
-        }
-    }
 
     fn tick(&self, device: &DeviceHandle) -> Duration {
         let now = now_ms();
@@ -601,6 +607,12 @@ impl RemindersHandle {
         // told so (alert_lights.rs). Anything else leaves the setting alone.
         let full = no_light_left(device);
         let notify = s.notify || map.is_none() || full;
+        // Before the card is asked for: it waits for the wave.
+        if let (Some((r, _)), Some(_)) = (fired.last(), &map) {
+            let wave = Moment::new(now, PASS_MS * PASSES);
+            device.lights.says(LightLayer::Nudges, wave.until());
+            inner.wave = Some((r.color, wave));
+        }
         // The last one with a card is the one shown.
         let with_card = fired.iter().rev().find(|(r, _)| r.card);
         let why_not = with_card.and_then(|_| {
@@ -615,7 +627,6 @@ impl RemindersHandle {
         let cards = why_not.is_some() && !nowhere_for_cards(device);
         for (r, t) in &fired {
             tracing::info!(id = %r.id, card = r.card, sound = r.sound, notify, late_s = ((now - t) / 1000.0).round(), "reminder went off");
-            inner.wave = Some((r.color, now));
             let _ = device.send(Request::LightAbout(LightLayer::Nudges, Some(r.title.clone())));
             if r.sound {
                 play_sound();
@@ -649,13 +660,22 @@ impl RemindersHandle {
         if let Some((id, until)) = inner.showing.clone() {
             let still = inner.stored.reminders.iter().any(|r| r.id == id);
             if now >= until || !live_on || !s.screen || !s.enabled || !still {
-                self.release(inner, live_on);
+                // What was under the card comes back by itself (a meeting's
+                // card, the timer's, the song), or else the own picture.
+                inner.showing = None;
+                self.live.leave(SOURCE);
             }
         }
 
-        // The wave.
-        let frame = match (inner.wave, &map) {
-            (Some((color, from)), Some(map)) => wave_frame(map, color, now - from),
+        // The wave; one that came while the keyboard was written to begins
+        // after that.
+        let covered = device.covers_lights();
+        let since = inner.wave.as_mut().filter(|_| map.is_some()).and_then(|(_, wave)| wave.since(now, covered));
+        let frame = match (since, inner.wave, &map) {
+            (Some(since), Some((color, wave)), Some(map)) => {
+                device.lights.says(LightLayer::Nudges, wave.until());
+                wave_frame(map, color, since)
+            }
             _ => None,
         };
         if frame.is_none() {
@@ -867,6 +887,24 @@ mod tests {
         assert_eq!(check(&w, &tz, at(11, 20, 0), saved, saved), Check::Missed(at(11, 19, 30)));
         assert_eq!(next_timed(&w, &tz, at(11, 19, 31)), None);
         assert_eq!(next_after(&w, &tz, at(11, 19, 30)), None);
+    }
+
+    /// "One minute ahead", set at 12:04:40 and saved at 12:05:10.
+    #[test]
+    fn a_time_that_came_while_it_was_being_set_goes_off_at_once() {
+        let (tz, time) = (ist(), at(11, 12, 5));
+        let w = ReminderWhen::Once { at: time };
+        let r = Reminder { title: "Çay".into(), when: w.clone(), ..Reminder::default() };
+        let now = time + 10_000.0;
+        assert!(clean(r.clone(), now).is_ok());
+        let from = counts_from(&w, now, None);
+        assert_eq!(check(&w, &tz, now, from, now), Check::Fire(time));
+        // Once: turned on again in that minute it doesn't come twice.
+        assert_eq!(check(&w, &tz, now, counts_from(&w, now, Some(time)), now), Check::Quiet);
+        // A minute later it is over, and a time ahead counts from now.
+        assert_eq!(clean(r, time + MINUTE_MS), Err("time passed".into()));
+        assert_eq!(counts_from(&w, time - 10_000.0, None), time - 10_000.0);
+        assert_eq!(counts_from(&ReminderWhen::default(), now, None), now);
     }
 
     #[test]

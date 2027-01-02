@@ -226,7 +226,7 @@ function FactoryLossDialog() {
             <p className="flex gap-2 text-[13px] text-ink-2">
               <AlertTriangle size={14} className="mt-0.5 shrink-0 text-warn" />
               <span>
-                {t("sc.live.ack.body")} {knownToOldDriver && t("sc.factory.driverRestores")}
+                {t("sc.live.ack.body")} {knownToOldDriver && t("sc.factory.driverRestores")} {t("sc.live.ack.still")}
               </span>
             </p>
             {knownToOldDriver && (

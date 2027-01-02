@@ -12,7 +12,7 @@
 
 use crate::dto::{LiveItem, LiveRestore, ScreenIncomplete, ScreenItem, ScreenItemKind, ScreenLimits, ScreenState};
 use crate::live::LiveStored;
-use kb_protocol::sonix::screen::{self, from_blob_on, Panel, ScreenAnimation};
+use kb_protocol::sonix::screen::{self, from_blob_on, Frame, Panel, ScreenAnimation};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -31,6 +31,15 @@ pub const FACTORY_NAME: &str = "AJAZZ factory animation";
 const LIVE_FILE: &str = "live.bin";
 /// What `shown` holds while the GIF page shows a live card.
 pub const LIVE_ID: &str = "live";
+/// What `shown` holds while the GIF page shows Keymotion's still
+/// ([`ScreenLibrary::still`]), which is no library item.
+pub const STILL_ID: &str = "keymotion-still";
+const STILL_NAME: &str = "Keymotion still";
+/// What `shown` holds for a GIF page nobody knows any more
+/// ([`ScreenLibrary::forget_old_card`]).
+const UNKNOWN_ID: &str = "unknown";
+/// So long after the last card the app still takes it to be there.
+const CARD_KNOWN_MS: f64 = 24.0 * 3_600_000.0;
 /// Upload counts are kept per day for this long.
 const KEEP_DAYS: usize = 60;
 /// Longest stored name.
@@ -77,6 +86,9 @@ pub struct ScreenLibrary {
     /// `Some` while an upload writes the GIF page, holding the mark from
     /// before it (put back if the flash was not touched after all).
     writing: Option<Option<IncompleteWrite>>,
+    /// What the GIF page (of this record id) shows once that upload is done,
+    /// unless it is a live card.
+    written: Option<(String, String)>,
 }
 
 /// Decode the factory animation GIF (the official driver's copy) into the
@@ -115,6 +127,36 @@ fn now_ms() -> f64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as f64).unwrap_or(0.0)
 }
 
+/// Keymotion's "K" in the middle of the screen, in the colours of its animation
+/// (app/src/lib/bootAnimation.ts).
+fn logo() -> Frame {
+    const BACK: [f32; 3] = [22.0, 24.0, 28.0];
+    const CREAM: [f32; 3] = [236.0, 233.0, 227.0];
+    const ORANGE: [f32; 3] = [255.0, 138.0, 61.0];
+    // The logo's strokes in its 100×100 box (app-icon.svg), 13 wide.
+    const STROKES: [([f32; 4], [f32; 3]); 3] =
+        [([34.0, 25.0, 34.0, 75.0], CREAM), ([46.0, 51.0, 68.0, 27.0], CREAM), ([51.0, 57.0, 69.0, 75.0], ORANGE)];
+    const SCALE: f32 = 1.22;
+    let (w, h) = Panel::AK980.size();
+    let mut frame = Frame::filled(0);
+    for y in 0..h {
+        for x in 0..w {
+            let px = (x as f32 + 0.5 - w as f32 / 2.0) / SCALE + 51.5;
+            let py = (y as f32 + 0.5 - h as f32 / 2.0) / SCALE + 50.0;
+            let mut c = BACK;
+            for ([ax, ay, bx, by], color) in STROKES {
+                let (dx, dy) = (bx - ax, by - ay);
+                let t = (((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy)).clamp(0.0, 1.0);
+                let away = (px - ax - t * dx).hypot(py - ay - t * dy);
+                let on = ((6.5 - away) * SCALE + 0.5).clamp(0.0, 1.0);
+                c = std::array::from_fn(|i| c[i] + (color[i] - c[i]) * on);
+            }
+            frame.set(x, y, screen::rgb565(c[0].round() as u8, c[1].round() as u8, c[2].round() as u8));
+        }
+    }
+    frame
+}
+
 pub(crate) fn clean_name(name: &str) -> String {
     let n: String = name.chars().filter(|c| !c.is_control()).take(NAME_MAX).collect();
     let n = n.trim();
@@ -136,7 +178,7 @@ impl ScreenLibrary {
         if let Some(d) = &dir {
             index.items.retain(|i| d.join("library").join(format!("{}.bin", i.id)).is_file());
         }
-        let mut lib = Self { dir, index, writing: None };
+        let mut lib = Self { dir, index, writing: None, written: None };
         lib.import_factory();
         lib
     }
@@ -246,13 +288,24 @@ impl ScreenLibrary {
         }
     }
 
+    /// The upload that is starting puts picture `id` on the page of the
+    /// keyboard `record_id`. That is known as soon as it ends, before anybody
+    /// else may write: a return from a live card would take it off again.
+    pub fn write_shows(&mut self, record_id: &str, id: &str) {
+        self.written = Some((record_id.to_string(), id.to_string()));
+    }
+
     /// How the upload ended. Finished: the page is whole. Failed before
     /// touching the flash: the mark from before comes back. Failed after:
     /// the mark stays, the page holds part of the upload.
     pub fn write_ended(&mut self, flash_written: bool, ok: bool) {
         let before = self.writing.take();
+        let written = self.written.take();
         if ok {
             self.index.incomplete = None;
+            if let Some((record, id)) = written {
+                self.index.shown.insert(record, id);
+            }
         } else if !flash_written {
             if let Some(before) = before {
                 self.index.incomplete = before;
@@ -350,9 +403,35 @@ impl ScreenLibrary {
         self.index.items.iter().find(|i| i.id == id).and_then(ScreenItem::panel).unwrap_or(Panel::AK980)
     }
 
+    /// The picture that takes a card's place when nobody knows what was on the
+    /// screen before it (no upload from here yet, and the screen can't be
+    /// read): the frame of Keymotion's animation that shows longest, the whole
+    /// logo. As long to upload as a card; the animation takes a minute and a
+    /// half.
+    pub fn still(&self) -> ScreenAnimation {
+        let item = self.index.items.iter().find(|i| i.kind == ScreenItemKind::Keymotion);
+        let anim = item.and_then(|i| self.animation(&i.id).ok()).filter(|a| a.panel() == Panel::AK980);
+        // Of several that show as long, the last: nothing moves in it any more.
+        let frame = anim.and_then(|a| a.frames().iter().max_by_key(|(_, delay)| *delay).map(|(f, _)| f.clone()));
+        ScreenAnimation::still(frame.unwrap_or_else(logo))
+    }
+
+    /// A picture to put on the GIF page, with its name: a library item, or
+    /// [`Self::still`].
+    pub fn picture(&self, id: &str) -> Result<(ScreenAnimation, String), String> {
+        if id == STILL_ID {
+            return Ok((self.still(), STILL_NAME.into()));
+        }
+        let name = self.index.items.iter().find(|i| i.id == id).map(|i| i.name.clone());
+        Ok((self.animation(id)?, name.unwrap_or_default()))
+    }
+
     /// Raw stored data (header + frames), optionally only the first frames.
-    /// `live` gives the last live card.
+    /// `live` gives the last live card, [`STILL_ID`] Keymotion's still.
     pub fn data(&self, id: &str) -> Result<Vec<u8>, String> {
+        if id == STILL_ID {
+            return Ok(screen::blob_unpadded(&self.still()));
+        }
         if id == LIVE_ID {
             let path = self.dir.as_ref().map(|d| d.join(LIVE_FILE)).ok_or("library has no storage")?;
             return fs::read(path).map_err(|e| e.to_string());
@@ -424,38 +503,53 @@ impl ScreenLibrary {
         &mut self.index.live
     }
 
-    /// The library item to put back when the live mode is turned off: what
-    /// the GIF page showed before a live card replaced it.
+    fn restorable(&self, item: Option<&ScreenItem>) -> Option<LiveRestore> {
+        item.map(|i| LiveRestore { id: i.id.clone(), name: i.name.clone(), frames: i.frames, pages: i.pages })
+    }
+
+    fn live_shows(&self) -> bool {
+        self.index.shown.values().any(|v| v == LIVE_ID)
+    }
+
+    /// What the live card on the GIF page replaced, if the library has it:
+    /// else the factory animation the keyboard came with, if that is there.
+    fn replaced(&self) -> Option<LiveRestore> {
+        let before = self.index.live.before.as_deref();
+        let item = before.and_then(|id| self.index.items.iter().find(|i| i.id == id));
+        self.restorable(item.or_else(|| self.index.items.iter().find(|i| i.kind == ScreenItemKind::Factory)))
+    }
+
+    /// What goes on the GIF page after a live card, also when the live mode is
+    /// turned off: what it showed before, or, where nobody knows that,
+    /// Keymotion's still ([`Self::still`]). `None` while no live card is there.
     pub fn live_restore_target(&self) -> Option<LiveRestore> {
-        if !self.index.shown.values().any(|v| v == LIVE_ID) {
-            return None;
-        }
-        let id = self.index.live.before.as_deref()?;
-        let item = self.index.items.iter().find(|i| i.id == id)?;
-        Some(LiveRestore { id: item.id.clone(), name: item.name.clone(), frames: item.frames, pages: item.pages })
+        let still = || LiveRestore {
+            id: STILL_ID.into(),
+            name: STILL_NAME.into(),
+            frames: 1,
+            pages: Panel::AK980.pages_for(1) as u32,
+        };
+        self.live_shows().then(|| self.replaced().unwrap_or_else(still))
     }
 
     /// The user's own picture: what the live mode replaced while a live
     /// card shows, else the library item on the GIF page now. Unknown
     /// means the factory animation, as in `live_uploaded`.
     pub fn live_own(&self) -> Option<LiveRestore> {
-        if let Some(r) = self.live_restore_target() {
-            return Some(r);
+        if self.live_shows() {
+            return self.replaced();
         }
-        let shown = self.index.shown.values().find(|v| v.as_str() != LIVE_ID);
-        let item = match shown {
-            Some(id) => self.index.items.iter().find(|i| &i.id == id),
-            None => self.index.items.iter().find(|i| i.kind == ScreenItemKind::Factory),
-        }?;
-        Some(LiveRestore { id: item.id.clone(), name: item.name.clone(), frames: item.frames, pages: item.pages })
+        let items = &self.index.items;
+        match self.index.shown.values().find(|v| v.as_str() != STILL_ID) {
+            Some(id) => self.restorable(items.iter().find(|i| &i.id == id)),
+            None => self.restorable(items.iter().find(|i| i.kind == ScreenItemKind::Factory)),
+        }
     }
 
     /// The GIF page shows this live card already (as far as the app knows;
     /// not while it holds part of an upload).
     pub fn live_is_showing(&self, content: &str) -> bool {
-        self.index.live.last_content.as_deref() == Some(content)
-            && self.index.shown.values().any(|v| v == LIVE_ID)
-            && self.index.incomplete.is_none()
+        self.index.live.last_content.as_deref() == Some(content) && self.live_shows() && self.index.incomplete.is_none()
     }
 
     /// The GIF page shows a live card from this source (as far as the app
@@ -464,20 +558,23 @@ impl ScreenLibrary {
         self.live_showing().as_deref() == Some(source)
     }
 
-    /// The source of the live card on the GIF page, or None when it shows
-    /// the user's own picture or the factory animation (as far as the app
-    /// knows).
     /// A live card is on the GIF page of the keyboard with this record id
     /// (not the user's own picture, not the factory animation).
     pub fn live_card_on(&self, record_id: &str) -> bool {
         self.index.shown.get(record_id).is_some_and(|v| v == LIVE_ID)
     }
 
+    /// The source of the live card on the GIF page, or None when it shows
+    /// the user's own picture or the factory animation (as far as the app
+    /// knows).
     pub fn live_showing(&self) -> Option<String> {
-        if !self.index.shown.values().any(|v| v == LIVE_ID) {
-            return None;
-        }
-        self.index.live.last_source.clone()
+        self.index.live.last_source.clone().filter(|_| self.live_shows())
+    }
+
+    /// A live card is on another keyboard's GIF page, not on that of the one
+    /// on the cable: what comes after it waits for its keyboard.
+    pub fn live_card_elsewhere(&self, record_id: &str) -> bool {
+        self.live_shows() && !self.live_card_on(record_id)
     }
 
     /// Record a live card the keyboard (`record_id`) confirmed and keep its
@@ -496,24 +593,53 @@ impl ScreenLibrary {
             fs::write(&tmp, screen::blob_unpadded(anim))?;
             fs::rename(&tmp, &path)?;
         }
+        self.card_there(record_id, Some(content), item);
+        self.count_upload(false);
+        self.save_index()
+    }
+
+    /// A live card's upload stopped after it began to write: the GIF page of
+    /// the keyboard `record_id` holds part of the card. It counts as the
+    /// source's card, so that it goes like one when its time is over.
+    pub fn live_cut(&mut self, record_id: &str, item: &LiveItem) -> io::Result<()> {
+        self.card_there(record_id, None, item);
+        self.count_upload(false);
+        self.save_index()
+    }
+
+    /// A source's card, or part of it (`content` unknown), is on the GIF page.
+    fn card_there(&mut self, record_id: &str, content: Option<&str>, item: &LiveItem) {
         if !record_id.is_empty() {
             // Remember what the live mode replaced (the first time only), so
-            // it can be put back. Unknown means the factory animation the
-            // keyboard shipped with, as far as the app can tell.
-            let prev = self.index.shown.get(record_id).cloned();
+            // it can be put back.
+            let prev = self.index.shown.insert(record_id.to_string(), LIVE_ID.to_string());
             if prev.as_deref() != Some(LIVE_ID) {
-                let factory = self.index.items.iter().find(|i| i.kind == ScreenItemKind::Factory).map(|i| i.id.clone());
-                self.index.live.before = prev.or(factory);
+                self.index.live.before = prev;
             }
-            self.index.shown.insert(record_id.to_string(), LIVE_ID.to_string());
         }
         let live = &mut self.index.live;
-        live.last_content = Some(content.to_string());
+        live.last_content = content.map(str::to_string);
         live.last_source = Some(item.source.clone());
         live.last_name = Some(item.name.clone());
         live.last_ms = Some(now_ms());
-        self.count_upload(false);
-        self.save_index()
+    }
+
+    /// The app starts: a card from more than a day ago after which Keymotion's
+    /// still would come ([`Self::still`]) is not taken to be there any more.
+    /// The user may have put a picture there with the maker's program since,
+    /// which the app can't see; so the screen is left as it is.
+    pub fn forget_old_card(&mut self, now: f64) {
+        let old = self.index.live.last_ms.is_none_or(|t| now - t > CARD_KNOWN_MS);
+        if !old || !self.index.live.enabled || !self.live_shows() || self.replaced().is_some() {
+            return;
+        }
+        tracing::info!("the last live card is old, and what was there before is not known: the screen is left alone");
+        for shown in self.index.shown.values_mut().filter(|v| v.as_str() == LIVE_ID) {
+            *shown = UNKNOWN_ID.to_string();
+        }
+        if let Err(e) = self.save_index() {
+            tracing::warn!("screen library not saved: {e}");
+        }
     }
 
     /// The library, and what the GIF page of the keyboard of `record_id`
@@ -585,6 +711,36 @@ mod tests {
         assert_eq!(lib.state("m").items.len(), 1);
         assert!(lib.animation(&a.id).is_err());
         assert!(lib.data("../../etc").is_err());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_old_card_is_not_replaced_by_the_still_at_the_start() {
+        const DAY: f64 = 24.0 * 3_600_000.0;
+        let item = LiveItem { source: "reminder".into(), name: "x".into() };
+        let card = ScreenAnimation::still(Frame::filled(7));
+        let mut lib = ScreenLibrary::open(None);
+        lib.live_mut().enabled = true;
+        let _ = lib.live_uploaded("m", &card, "c1", &item);
+        let last = lib.live().last_ms.unwrap();
+        lib.forget_old_card(last + 0.9 * DAY);
+        assert_eq!(lib.live_restore_target().map(|r| r.id).as_deref(), Some(STILL_ID), "yesterday's: the still comes");
+        lib.forget_old_card(last + 1.1 * DAY);
+        assert!(lib.live_restore_target().is_none() && !lib.live_source_showing("reminder"), "nothing comes");
+        assert!(lib.live_own().is_none() && !lib.factory_at_risk(), "and nothing is asked again");
+        // The next card goes like the first.
+        let _ = lib.live_uploaded("m", &card, "c2", &item);
+        assert_eq!(lib.live_restore_target().unwrap().id, STILL_ID);
+
+        // The user's own picture comes back however old the card is.
+        let dir = temp_dir("old-card");
+        let mut lib = ScreenLibrary::open(Some(&dir));
+        lib.live_mut().enabled = true;
+        let mine = lib.add("cat", ScreenItemKind::Image, &ScreenAnimation::still(test_pattern())).unwrap();
+        lib.uploaded("m", &mine.id).unwrap();
+        lib.live_uploaded("m", &card, "c1", &item).unwrap();
+        lib.forget_old_card(now_ms() + 30.0 * DAY);
+        assert_eq!(lib.live_restore_target().unwrap().id, mine.id);
         let _ = fs::remove_dir_all(&dir);
     }
 

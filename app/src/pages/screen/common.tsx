@@ -22,7 +22,7 @@ import { useFocusOnMount, useHoldPage, useReturnFocus } from "../../lib/focus";
 import { useLive } from "../../lib/live";
 import { useFacts, useWriteBlock } from "../../lib/aa";
 import { isAk980 } from "../../lib/panel";
-import { cancelUpload, itemData, useScreen, useScreenLimits } from "../../lib/screen";
+import { cancelUpload, itemData, STILL_ID, STILL_NAME, useScreen, useScreenLimits } from "../../lib/screen";
 import { useActiveKeyboard } from "../../lib/store";
 import {
   H,
@@ -86,17 +86,19 @@ export function useItemName() {
   const t = useT();
   const factoryName = t("sc.factory.name");
   const keymotionName = t("sc.keymotion.name");
+  const stillName = t("sc.still.name");
   const factory = useScreen((s) => s.state?.items.find((i) => i.kind === "factory") ?? null);
   const keymotion = useScreen((s) => s.state?.items.find((i) => i.kind === "keymotion") ?? null);
   // The same function until a built-in item or the language changes, so a
   // memo that uses it does not recompute on every render.
   return useCallback(
     (x: { id?: string | null; name: string }) => {
+      if (x.id === STILL_ID || (!x.id && x.name === STILL_NAME)) return stillName;
       const is = (item: { id: string; name: string } | null) =>
         !!item && (x.id ? x.id === item.id : x.name === item.name);
       return is(factory) ? factoryName : is(keymotion) ? keymotionName : x.name;
     },
-    [factory, factoryName, keymotion, keymotionName],
+    [factory, factoryName, keymotion, keymotionName, stillName],
   );
 }
 
@@ -265,7 +267,9 @@ export function useGifPage() {
   const waiting = useLive((s) => (s.state?.enabled ? (s.state.pending ?? null) : null));
   const incomplete = !!state?.incomplete;
   const showsLive = shownId === "live";
-  const shown = state?.items.find((i) => i.id === shownId) ?? null;
+  // Keymotion's still is no library item.
+  const still = shownId === STILL_ID ? { id: STILL_ID, name: STILL_NAME, frames: 1 } : null;
+  const shown = still ?? state?.items.find((i) => i.id === shownId) ?? null;
   // A page holding part of an upload shows nothing we could draw.
   const item = incomplete ? null : (shown ?? factory);
   // Reload by id only: the item object is new whenever the screen state is.

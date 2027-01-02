@@ -46,6 +46,7 @@ use crate::guide::{
     KEPT_WAIT, LISTEN_EVERY, LISTEN_SLICE,
 };
 use crate::keyboard_backups::{self, Held, KeyboardBackup};
+use crate::light_first::LightFirst;
 use crate::logging::Repeats;
 use crate::on_keys::{self, Board, LightOrder, OnKeys, EVENT_ON_KEYS};
 use crate::settings::{
@@ -1829,6 +1830,9 @@ pub struct DeviceHandle {
     pub snapshot: Arc<Mutex<Snapshot>>,
     /// The flash write in progress (close guard, shutdown hold).
     pub flash: FlashState,
+    /// The lights that say something now: uploads of the live screen wait
+    /// for them.
+    pub lights: LightFirst,
     tx: Sender<Request>,
     uploads: Arc<UploadCancels>,
     /// The data folder (keyboard backups).
@@ -1879,6 +1883,21 @@ impl DeviceHandle {
         match self.call_waiting(wait, Request::PutBack) {
             Ok(()) => tracing::info!("closing: nothing of the app's is left open on the keyboard"),
             Err(e) => tracing::info!("closing: left to the next start: {e}"),
+        }
+    }
+
+    /// No frame of a light reaches the keys now: a picture goes up, or a save
+    /// runs. A light that says something begins when that is over
+    /// (light_first.rs). Not after a save where a light costs a write: one
+    /// that came again would cost another.
+    pub fn covers_lights(&self) -> bool {
+        match self.flash.current() {
+            None => false,
+            Some(FlashWrite::Screen) => true,
+            Some(FlashWrite::Settings) => self.snapshot.lock().is_ok_and(|snap| {
+                let usb = snap.keyboards.iter().find(|k| k.connection == crate::dto::Connection::Usb);
+                usb.is_none_or(|k| k.facts.brief_lights)
+            }),
         }
     }
 
@@ -1997,7 +2016,7 @@ pub fn spawn(
             actor.run(rx)
         })
         .expect("spawn device actor");
-    DeviceHandle { snapshot, flash, tx, uploads, config_dir }
+    DeviceHandle { snapshot, flash, lights: LightFirst::default(), tx, uploads, config_dir }
 }
 
 /// The open command channel of the keyboard on the cable.
@@ -7440,12 +7459,14 @@ mod tests {
     mod with_the_simulator {
         use super::*;
         use crate::aa::tests::TempDir;
+        use crate::dto::ScreenItemKind;
         use crate::sim::SimBoard;
         use crate::trial::Trials;
         use kb_core::aa::sim::Sim;
         use kb_protocol::aa::cmd;
         use kb_protocol::sonix::macros::{MacroStep, StepKind};
         use std::path::Path;
+        use std::sync::atomic::AtomicUsize;
 
         const RECORD: &str = "ajazz-ak980-pro.aa";
 
@@ -10212,6 +10233,347 @@ mod tests {
             assert!(r.error.as_deref().is_some_and(|e| e.starts_with("screen upload cancelled after 0 of")), "{r:?}");
             // Nothing left waiting or running.
             assert!(!a.uploads.cancel("first") && !a.uploads.cancel("third"));
+        }
+
+        /// The actor with its simulated keyboard, and the live screen, each on
+        /// its own thread as in the app.
+        struct Running {
+            device: Arc<DeviceHandle>,
+            live: Arc<crate::live::LiveHandle>,
+            library: Arc<Mutex<crate::screen_lib::ScreenLibrary>>,
+            sim: Sim,
+            /// How many live frames the keyboard had got when each upload
+            /// began, and which it was.
+            uploads: Arc<Mutex<Vec<(String, usize)>>>,
+            /// So many of the next uploads are cut after their first part.
+            cuts: Arc<AtomicUsize>,
+        }
+
+        /// Cuts uploads short ([`Running::cuts`]).
+        struct Cuts(Arc<UploadCancels>, Arc<AtomicUsize>);
+
+        impl UiSink for Cuts {
+            fn emit(&self, event: &str, payload: serde_json::Value) -> Result<(), String> {
+                let first = event == EVENT_SCREEN_PROGRESS && payload["done"] == 1;
+                let one_less = |n: usize| n.checked_sub(1);
+                if first && self.1.try_update(Ordering::SeqCst, Ordering::SeqCst, one_less).is_ok() {
+                    self.0.cancel(payload["id"].as_str().unwrap_or_default());
+                }
+                Ok(())
+            }
+            fn hold_shutdown(&self, _: Option<String>) {}
+        }
+
+        /// `takes`: an upload keeps the cable at least so long.
+        fn running(dir: &Path, takes: Duration) -> Running {
+            use crate::screen_lib::ScreenLibrary;
+            let library = Arc::new(Mutex::new(ScreenLibrary::open(Some(dir))));
+            {
+                let mut lib = library.lock().unwrap();
+                lib.ack_clock_page(RECORD).unwrap();
+                lib.live_mut().enabled = true;
+            }
+            let uploads = Arc::new(Mutex::new(Vec::new()));
+            let (tx, rx) = mpsc::channel();
+            let (ready, started) = mpsc::channel();
+            let cuts = Arc::new(AtomicUsize::new(0));
+            let (path, begun, left) = (dir.to_path_buf(), uploads.clone(), cuts.clone());
+            let journal = crate::screen_journal(&library);
+            std::thread::spawn(move || {
+                let (mut a, sim) = actor(&path, "");
+                a.handle(Request::ConfirmFirmware("3.01".into()));
+                a.enumerate();
+                a.app = Ui(Some(Arc::new(Cuts(a.uploads.clone(), left))));
+                let keyboard = sim.clone();
+                a.screen_hook = Box::new(move |step: ScreenWriteStep<'_>| {
+                    if let ScreenWriteStep::Starting { label, .. } = &step {
+                        let frames = keyboard.state().frames.len();
+                        begun.lock().unwrap().push((label.to_string(), frames));
+                        std::thread::sleep(takes);
+                    }
+                    journal(step)
+                });
+                let device = DeviceHandle {
+                    snapshot: a.shared.clone(),
+                    flash: a.flash.clone(),
+                    lights: LightFirst::default(),
+                    tx,
+                    uploads: a.uploads.clone(),
+                    config_dir: None,
+                };
+                ready.send((device, sim)).unwrap();
+                a.run(rx);
+            });
+            let (device, sim) = started.recv().unwrap();
+            assert!(device.takes_cards() && device.usb_record().as_deref() == Some(RECORD));
+            let device = Arc::new(device);
+            let live = crate::live::LiveHandle::start(Box::new(|_| ()), library.clone(), device.clone());
+            Running { device, live, library, sim, uploads, cuts }
+        }
+
+        impl Running {
+            /// The user uploads a picture of their own (lib.rs `screen_upload`).
+            fn own_picture(&self, color: u16) -> String {
+                use kb_protocol::sonix::screen::Frame;
+                let anim = ScreenAnimation::still(Frame::filled(color));
+                let id = self.library.lock().unwrap().add("mine", ScreenItemKind::Image, &anim).unwrap().id;
+                let r = self.device.upload_screen(id.clone(), anim, FeatureId::ScreenPicture);
+                assert_eq!(r.error, None);
+                // The worker may look before this thread gets on.
+                std::thread::sleep(Duration::from_millis(300));
+                self.library.lock().unwrap().uploaded(RECORD, &id).unwrap();
+                self.live.changed();
+                id
+            }
+
+            fn cable(&self, on: bool) {
+                let radio = crate::sim::SimRadio { cable: on, bluetooth: None };
+                self.device.call(|reply| Request::SimRadio(radio, reply)).unwrap();
+                self.until("the cable", |r| r.device.usb_record().is_some() == on);
+                // As the app hears of it (`EVENT_KEYBOARDS_CHANGED`).
+                self.live.changed();
+            }
+
+            /// The worker's passes in the next `ms`.
+            fn passes(&self, ms: u64) -> usize {
+                let before = self.live.passes.load(Ordering::SeqCst);
+                std::thread::sleep(Duration::from_millis(ms));
+                self.live.passes.load(Ordering::SeqCst) - before
+            }
+
+            fn card(&self, source: &str, color: u16) {
+                use kb_protocol::sonix::screen::Frame;
+                self.live.submit(ScreenAnimation::still(Frame::filled(color)), source, "card").unwrap();
+            }
+
+            fn until(&self, what: &str, done: impl Fn(&Self) -> bool) {
+                let end = Instant::now() + Duration::from_secs(20);
+                while !done(self) {
+                    assert!(Instant::now() < end, "timed out: {what}");
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+            }
+
+            fn shown(&self) -> Option<String> {
+                self.library.lock().unwrap().state(RECORD).shown
+            }
+
+            /// A light as the reminders show their wave (reminders.rs): told
+            /// first, a new frame every few milliseconds, gone at the end.
+            /// Returns how many frames it had.
+            fn wave(&self, mut wave: crate::light_first::Moment) -> usize {
+                let mut frames = 0;
+                loop {
+                    let since = wave.since(crate::live::now_ms(), self.device.covers_lights());
+                    let Some(since) = since else { break };
+                    self.device.lights.says(LightLayer::Nudges, wave.until());
+                    let level = 1 + (since / 4.0) as u8;
+                    self.device.send(Request::SetLayer(LightLayer::Nudges, Some(frame(&[(1, level)], 1.0)))).unwrap();
+                    frames += usize::from(since > 0.0);
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+                self.device.send(Request::SetLayer(LightLayer::Nudges, None)).unwrap();
+                frames
+            }
+
+            /// The different pictures the keys showed from live frame `from` on.
+            fn pictures(&self, from: usize) -> usize {
+                let state = self.sim.state();
+                let mut all: Vec<&Vec<u8>> = state.frames[from..].iter().map(|f| &f.0).collect();
+                all.dedup();
+                all.len()
+            }
+        }
+
+        fn a_wave() -> crate::light_first::Moment {
+            crate::light_first::Moment::new(crate::live::now_ms(), 600.0)
+        }
+
+        /// The owner's keyboard, 2027-01-02: a reminder's wave and its card at
+        /// the same moment. The card took the cable, and only the wave's end
+        /// was seen.
+        #[test]
+        fn all_of_a_wave_goes_out_before_the_card_that_came_with_it() {
+            let dir = TempDir::new("light-first-wave");
+            let on = running(&dir.0, Duration::from_millis(100));
+            let wave = a_wave();
+            on.device.lights.says(LightLayer::Nudges, wave.until());
+            on.card("reminder", 1);
+            assert!(on.wave(wave) > 5);
+            on.until("the card on the screen", |on| on.shown().as_deref() == Some("live"));
+            let (label, before) = on.uploads.lock().unwrap()[0].clone();
+            assert_eq!(label, "live:reminder");
+            assert!(on.pictures(0) > 5, "the keys showed it");
+            assert_eq!(on.sim.state().frames.len(), before, "no frame of it came after the upload began");
+        }
+
+        /// A light that meets an upload shows from its beginning after it, and
+        /// the next card waits for that too.
+        #[test]
+        fn a_light_that_met_an_upload_shows_after_it_before_the_next_card() {
+            let dir = TempDir::new("light-first-met");
+            let on = running(&dir.0, Duration::from_millis(500));
+            on.card("now-playing", 1);
+            on.until("the first upload", |on| !on.uploads.lock().unwrap().is_empty());
+            let wave = a_wave();
+            on.device.lights.says(LightLayer::Nudges, wave.until());
+            on.card("reminder", 2);
+            on.wave(wave);
+            on.until("the second upload", |on| on.uploads.lock().unwrap().len() == 2);
+            let (first, second) = {
+                let uploads = on.uploads.lock().unwrap();
+                (uploads[0].1, uploads[1].1)
+            };
+            assert!(on.pictures(first) > 5, "whole, after the first upload");
+            assert_eq!(on.sim.state().frames.len(), second, "and before the second");
+        }
+
+        #[test]
+        fn a_card_does_not_wait_for_a_light_that_never_ends() {
+            let dir = TempDir::new("light-first-endless");
+            let on = running(&dir.0, Duration::ZERO);
+            let from = Instant::now();
+            on.device.lights.says(LightLayer::Agent, crate::live::now_ms() + 3_600_000.0);
+            on.card("calendar", 1);
+            on.until("the card on the screen", |on| on.shown().as_deref() == Some("live"));
+            let waited = from.elapsed().as_millis() as f64;
+            assert!(waited >= crate::light_first::CARD_WAITS, "{waited}");
+        }
+
+        /// Nothing was ever uploaded from the app: the still comes after the
+        /// card, and after one that was on its way when the live screen was
+        /// turned off.
+        #[test]
+        fn a_card_goes_also_where_nobody_knows_what_was_there() {
+            use crate::screen_lib::STILL_ID;
+            let dir = TempDir::new("light-first-still");
+            let on = running(&dir.0, Duration::from_millis(100));
+            on.card("reminder", 1);
+            on.until("the card on the screen", |on| on.shown().as_deref() == Some("live"));
+            on.live.return_after("reminder", Duration::from_millis(50));
+            on.until("the still", |on| on.shown().as_deref() == Some(STILL_ID));
+            // Counted a moment after it is known to show.
+            on.until("both counted", |on| on.library.lock().unwrap().state(RECORD).uploads_today == 2);
+
+            on.card("reminder", 2);
+            on.until("the next upload", |on| on.uploads.lock().unwrap().len() == 3);
+            on.live.configure(Some(false), None, None, None, None).unwrap();
+            on.until("the still again", |on| on.uploads.lock().unwrap().len() == 4);
+            on.until("the screen", |on| on.shown().as_deref() == Some(STILL_ID));
+        }
+
+        /// A card's time ends while the user's own picture goes up: the
+        /// picture stays, and later cards bring that one back.
+        #[test]
+        fn a_picture_the_user_uploads_over_a_card_stays() {
+            let dir = TempDir::new("live-own-over-card");
+            let on = running(&dir.0, Duration::from_millis(900));
+            on.card("reminder", 1);
+            on.until("the card on the screen", |on| on.shown().as_deref() == Some("live"));
+            on.live.return_after("reminder", Duration::from_millis(300));
+            let mine = on.own_picture(9);
+            std::thread::sleep(Duration::from_millis(700));
+            assert_eq!(on.shown().as_deref(), Some(mine.as_str()));
+            assert_eq!(on.uploads.lock().unwrap().len(), 2, "the card and the picture, nothing else");
+
+            on.card("reminder", 2);
+            on.until("the next card", |on| on.shown().as_deref() == Some("live"));
+            on.live.return_after("reminder", Duration::from_millis(50));
+            on.until("the user's picture", |on| on.shown().as_deref() == Some(mine.as_str()));
+            assert_eq!(on.uploads.lock().unwrap().len(), 4);
+        }
+
+        /// A card's upload is cut and the budget is used up: the card waits for
+        /// the budget, and the worker sleeps meanwhile.
+        #[test]
+        fn a_cut_card_waits_for_the_budget_without_a_busy_loop() {
+            let dir = TempDir::new("live-cut-budget");
+            let on = running(&dir.0, Duration::ZERO);
+            {
+                let (mut lib, now) = (on.library.lock().unwrap(), crate::live::now_ms());
+                while lib.live_mut().budget.tokens(now) > 1.5 {
+                    assert!(lib.live_mut().budget.try_take(now));
+                }
+            }
+            on.cuts.store(1, Ordering::SeqCst);
+            on.card("reminder", 1);
+            on.until("the cut", |on| on.live.has_card_from("reminder") && on.cuts.load(Ordering::SeqCst) == 0);
+            // Past the next try.
+            std::thread::sleep(Duration::from_millis(700));
+            assert!(on.live.card_waiting("reminder"), "it waits for the budget");
+            let passes = on.passes(1_500);
+            assert!(passes <= 8, "{passes} passes");
+            assert_eq!(on.uploads.lock().unwrap().len(), 1);
+        }
+
+        /// The time of a card whose upload was cut ends before the next try:
+        /// the part of it that is there goes as well.
+        #[test]
+        fn a_card_cut_short_leaves_the_screen_without_a_busy_loop() {
+            use crate::screen_lib::STILL_ID;
+            let dir = TempDir::new("live-cut-back");
+            let on = running(&dir.0, Duration::ZERO);
+            on.cuts.store(1, Ordering::SeqCst);
+            on.card("reminder", 1);
+            on.until("the cut", |on| on.live.card_shown("reminder"));
+            on.live.drop_pending("reminder");
+            on.live.return_after("reminder", Duration::from_millis(1));
+            let passes = on.passes(300);
+            assert!(passes <= 8, "{passes} passes");
+            // The keyboard takes nothing for some seconds after a cut upload.
+            on.until("the still", |on| on.shown().as_deref() == Some(STILL_ID));
+        }
+
+        #[test]
+        fn a_keyboard_unplugged_under_a_card_gets_its_picture_back_later() {
+            use crate::screen_lib::STILL_ID;
+            let dir = TempDir::new("live-unplugged");
+            let on = running(&dir.0, Duration::ZERO);
+            // A tried card with the cable out: its return falls due before it
+            // could go.
+            on.cable(false);
+            on.card("reminder", 1);
+            let _ = on.live.send_now();
+            on.live.return_after("reminder", Duration::from_millis(100));
+            let passes = on.passes(2_000);
+            assert!(passes <= 40, "{passes} passes");
+            assert!(on.uploads.lock().unwrap().is_empty());
+            on.cable(true);
+            on.until("the card, then the still", |on| {
+                on.shown().as_deref() == Some(STILL_ID) && on.uploads.lock().unwrap().len() >= 2
+            });
+
+            // Out while the card is on the screen.
+            on.card("calendar", 2);
+            on.until("the card on the screen", |on| on.shown().as_deref() == Some("live"));
+            on.cable(false);
+            on.live.return_after("calendar", Duration::from_millis(10));
+            let passes = on.passes(1_500);
+            assert!(passes <= 30, "{passes} passes");
+            on.cable(true);
+            on.until("the still again", |on| on.shown().as_deref() == Some(STILL_ID));
+        }
+
+        /// The card is on another keyboard than the one on the cable now.
+        #[test]
+        fn nothing_comes_after_a_card_on_a_keyboard_it_is_not_on() {
+            use kb_protocol::sonix::screen::Frame;
+            let dir = TempDir::new("live-switched");
+            let on = running(&dir.0, Duration::ZERO);
+            let item = crate::dto::LiveItem { source: "reminder".into(), name: "x".into() };
+            let card = ScreenAnimation::still(Frame::filled(1));
+            on.library.lock().unwrap().live_uploaded("ajazz-ak980-pro", &card, "c0", &item).unwrap();
+            on.live.return_after("reminder", Duration::from_millis(1));
+            assert_eq!(on.live.state().unwrap().restore, None, "not offered here");
+            on.live.configure(None, None, None, Some(true), None).unwrap();
+            let passes = on.passes(1_000);
+            assert!(passes <= 8, "{passes} passes");
+            assert!(on.uploads.lock().unwrap().is_empty());
+            // A card for this keyboard goes, and stays its time.
+            on.card("calendar", 2);
+            on.until("the card on the screen", |on| on.shown().as_deref() == Some("live"));
+            std::thread::sleep(Duration::from_millis(700));
+            assert_eq!(on.uploads.lock().unwrap().len(), 1);
         }
 
         #[test]

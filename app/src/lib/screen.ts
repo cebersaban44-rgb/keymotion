@@ -27,6 +27,11 @@ import {
 } from "./screenImport";
 import { useActiveKeyboard, useApp } from "./store";
 
+/** What takes a live card's place when nobody knows what was on the screen
+ *  before it: one picture of Keymotion's, no library item (screen_lib.rs). */
+export const STILL_ID = "keymotion-still";
+export const STILL_NAME = "Keymotion still";
+
 // ------------------------------------------------------------------- ipc
 
 const MOCK_LIMITS: ScreenState["limits"] = {
@@ -142,15 +147,17 @@ export function mockLiveUploaded(blob: Uint8Array) {
   mock.today++;
   mock.total++;
   if (prev === "live") return undefined;
-  const item = mock.items.find((i) => i.id === prev);
-  return item ? { id: item.id, name: item.name, frames: item.frames, pages: item.pages } : null;
+  return mockRestorable(prev);
 }
+
+const mockRestorable = (id: string | null) => {
+  const item = mock.items.find((i) => i.id === id) ?? mock.items.find((i) => !id && i.kind === "factory");
+  return item ? { id: item.id, name: item.name, frames: item.frames, pages: item.pages } : null;
+};
 
 /** Browser preview: what the mock GIF page shows ("live" for a live card). */
 export function mockShown(): "live" | { id: string; name: string; frames: number; pages: number } | null {
-  if (mock.shown === "live") return "live";
-  const item = mock.items.find((i) => i.id === mock.shown);
-  return item ? { id: item.id, name: item.name, frames: item.frames, pages: item.pages } : null;
+  return mock.shown === "live" ? "live" : mockRestorable(mock.shown);
 }
 
 /** Browser preview: a library item was put back on the GIF page. */
@@ -197,9 +204,22 @@ export async function addToLibrary(p: Prepared, kind: ScreenItemKind = p.kind): 
 }
 
 /** Stored data of an item (header + frames), at most `frames` frames. */
+/** Browser preview: the whole logo out of Keymotion's animation, like
+ *  `ScreenLibrary::still`. */
+function mockStill() {
+  const all = mock.data.get(mock.items.find((i) => i.kind === "keymotion")?.id ?? "");
+  if (!all) return undefined;
+  const delays = [...all.subarray(1, 1 + all[0]!)];
+  const at = HEADER_LEN + delays.lastIndexOf(Math.max(...delays)) * FRAME_PIXELS * 2;
+  const still = new Uint8Array(HEADER_LEN + FRAME_PIXELS * 2).fill(0xff, 0, HEADER_LEN);
+  still.set([1, 50]);
+  still.set(all.subarray(at, at + FRAME_PIXELS * 2), HEADER_LEN);
+  return still;
+}
+
 export async function itemData(id: string, frames?: number): Promise<ArrayBuffer> {
   if (import.meta.env.DEV && !inTauri) {
-    const d = mock.data.get(id) ?? new Uint8Array(HEADER_LEN + FRAME_PIXELS * 2);
+    const d = (id === STILL_ID ? mockStill() : mock.data.get(id)) ?? new Uint8Array(HEADER_LEN + FRAME_PIXELS * 2);
     const n = frames ? Math.min(d.length, HEADER_LEN + frames * FRAME_PIXELS * 2) : d.length;
     return d.slice(0, n).buffer;
   }
