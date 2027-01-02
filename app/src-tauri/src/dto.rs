@@ -5413,8 +5413,7 @@ pub struct AgentKeyChange {
     pub job: AgentKeyJob,
 }
 
-/// A proposal that waits for the user (`agent-proposal` event, `null` when
-/// none does any more).
+/// What an agent proposes for the keys, until the user opened it.
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
@@ -5427,6 +5426,27 @@ pub struct AgentProposal {
     pub record_id: String,
     pub model: String,
     pub changes: Vec<AgentKeyChange>,
+}
+
+/// Why a proposal is gone that the user neither opened nor turned down.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "kebab-case")]
+#[ts(export)]
+pub enum AgentProposalEnd {
+    /// Nobody opened it in an hour.
+    Expired,
+    Withdrawn,
+    /// The user turned the permission off.
+    Off,
+}
+
+/// The proposal that waits for the user, or why the last one doesn't any more
+/// (`agent-proposal` event).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, TS)]
+#[ts(export)]
+pub struct AgentProposalNow {
+    pub waiting: Option<AgentProposal>,
+    pub ended: Option<AgentProposalEnd>,
 }
 
 /// What became of a proposal, as the page says it.

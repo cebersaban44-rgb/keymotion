@@ -7,7 +7,7 @@
 //! time, for all agents together: an agent's name is its own word, and a
 //! second one would only press the user to answer.
 
-use crate::dto::{AgentProposal, AgentProposalOutcome};
+use crate::dto::{AgentProposal, AgentProposalEnd, AgentProposalNow, AgentProposalOutcome};
 use kb_agent::SourceName;
 use std::collections::VecDeque;
 
@@ -59,6 +59,8 @@ pub struct Book {
     now: Option<Now>,
     past: VecDeque<(String, Standing)>,
     last: u64,
+    /// Why the last one is gone, where the user did not say so themselves.
+    ended: Option<AgentProposalEnd>,
 }
 
 impl Book {
@@ -69,37 +71,44 @@ impl Book {
         format!("k{:x}", self.last)
     }
 
-    /// The one that waits to be opened, for the page.
+    /// For the page.
+    pub fn now(&self) -> AgentProposalNow {
+        AgentProposalNow { waiting: self.waiting().cloned(), ended: self.ended }
+    }
+
+    /// The one that waits to be opened.
     pub fn waiting(&self) -> Option<&AgentProposal> {
         self.now.as_ref().filter(|n| !n.opened).map(|n| &n.proposal)
     }
 
-    /// One waits, or is open and not saved yet: its id.
-    pub fn busy(&self) -> Option<&str> {
-        self.now.as_ref().map(|n| n.proposal.id.as_str())
+    /// One waits, or is open and not saved yet.
+    pub fn busy(&self) -> bool {
+        self.now.is_some()
     }
 
     pub fn put(&mut self, proposal: AgentProposal, source: SourceName, at: u64) {
         self.now = Some(Now { proposal, source, at, opened: false });
+        self.ended = None;
     }
 
-    /// One nobody opened in time goes: whether one did. An opened one is the
+    /// One nobody opened in time goes: whose it was. An opened one is the
     /// user's, for as long as they leave it there. A clock that was put back
     /// makes none live longer.
-    pub fn expire(&mut self, wall: u64) -> bool {
-        let over = |n: &Now| !n.opened && (wall < n.at || wall - n.at >= LIFE_MS);
-        let gone = self.now.as_ref().is_some_and(over);
-        if gone {
-            self.end(Standing::Expired);
-        }
-        gone
+    pub fn expire(&mut self, wall: u64) -> Option<SourceName> {
+        let over = |n: &&Now| !n.opened && (wall < n.at || wall - n.at >= LIFE_MS);
+        let source = self.now.as_ref().filter(over)?.source.clone();
+        self.end(Standing::Expired);
+        self.ended = Some(AgentProposalEnd::Expired);
+        Some(source)
     }
 
-    /// The agent takes `id` back: only while the user has not opened it.
-    pub fn withdraw(&mut self, id: &str) -> bool {
-        let there = self.waiting().is_some_and(|p| p.id == id);
+    /// `source` takes its proposal `id` back: nobody else's, and only while the
+    /// user has not opened it.
+    pub fn withdraw(&mut self, id: &str, source: &SourceName) -> bool {
+        let there = self.now.as_ref().is_some_and(|n| !n.opened && n.proposal.id == id && n.source == *source);
         if there {
             self.end(Standing::Withdrawn);
+            self.ended = Some(AgentProposalEnd::Withdrawn);
         }
         there
     }
@@ -110,6 +119,7 @@ impl Book {
         let there = self.waiting().is_some();
         if there {
             self.end(Standing::Withdrawn);
+            self.ended = Some(AgentProposalEnd::Off);
         }
         there
     }
@@ -156,9 +166,12 @@ mod tests {
 
     const T: u64 = 1_800_000_000_000;
 
+    fn codex() -> SourceName {
+        SourceName::parse("codex").unwrap()
+    }
+
     fn put(b: &mut Book, at: u64) -> String {
         let id = b.next_id(at);
-        let source = SourceName::parse("codex").unwrap();
         let proposal = AgentProposal {
             id: id.clone(),
             agent: "codex".into(),
@@ -167,7 +180,7 @@ mod tests {
             model: "m".into(),
             changes: Vec::new(),
         };
-        b.put(proposal, source, at);
+        b.put(proposal, codex(), at);
         id
     }
 
@@ -175,18 +188,20 @@ mod tests {
     fn one_waits_an_hour_to_be_opened() {
         let mut b = Book::default();
         let id = put(&mut b, T);
-        assert_eq!((b.busy(), b.standing(&id)), (Some(id.as_str()), Some(Standing::Waiting)));
-        assert!(!b.expire(T + LIFE_MS - 1));
-        assert!(b.expire(T + LIFE_MS) && !b.expire(T + LIFE_MS));
-        assert_eq!((b.busy(), b.standing(&id)), (None, Some(Standing::Expired)));
+        assert_eq!((b.busy(), b.standing(&id)), (true, Some(Standing::Waiting)));
+        assert!(b.expire(T + LIFE_MS - 1).is_none());
+        assert!(b.expire(T + LIFE_MS).is_some() && b.expire(T + LIFE_MS).is_none());
+        assert_eq!((b.busy(), b.standing(&id)), (false, Some(Standing::Expired)));
+        // The page can say why it is gone, until there is another one.
+        assert_eq!(b.now(), AgentProposalNow { waiting: None, ended: Some(AgentProposalEnd::Expired) });
         // A clock put back a year keeps none for a year.
         put(&mut b, T);
-        assert!(b.expire(T - 1));
+        assert!(b.now().ended.is_none() && b.expire(T - 1).is_some());
         // An opened one stays as long as the user leaves it.
         let id = put(&mut b, T);
         assert!(b.told(&id, AgentProposalOutcome::Opened).is_some());
-        assert!(!b.expire(T + 10 * LIFE_MS) && b.waiting().is_none() && b.busy().is_some());
-        assert!(!b.withdraw(&id) && !b.drop_waiting(), "it is the user's now");
+        assert!(b.expire(T + 10 * LIFE_MS).is_none() && b.waiting().is_none() && b.busy());
+        assert!(!b.withdraw(&id, &codex()) && !b.drop_waiting(), "it is the user's now");
         assert_eq!(b.told(&id, AgentProposalOutcome::Saved).unwrap().1, Standing::Saved);
         assert_eq!(b.standing(&id), Some(Standing::Saved));
         assert!(b.told(&id, AgentProposalOutcome::Saved).is_none(), "told once");
@@ -197,7 +212,10 @@ mod tests {
     fn what_became_of_the_last_ones_is_kept() {
         let mut b = Book::default();
         let first = put(&mut b, T);
-        assert!(!b.withdraw("k99") && b.withdraw(&first));
+        let other = SourceName::parse("claude-code").unwrap();
+        assert!(!b.withdraw("k99", &codex()) && !b.withdraw(&first, &other), "nobody else's");
+        assert!(b.withdraw(&first, &codex()));
+        assert_eq!(b.now().ended, Some(AgentProposalEnd::Withdrawn));
         for _ in 0..KEPT {
             let id = put(&mut b, T);
             b.told(&id, AgentProposalOutcome::Declined).unwrap();
@@ -205,7 +223,7 @@ mod tests {
         assert_eq!(b.standing(&first), None);
         assert_eq!(b.past.len(), KEPT);
         let last = put(&mut b, T);
-        assert!(b.drop_waiting());
-        assert_eq!(b.standing(&last), Some(Standing::Withdrawn));
+        assert!(b.now().ended.is_none() && b.drop_waiting());
+        assert_eq!((b.standing(&last), b.now().ended), (Some(Standing::Withdrawn), Some(AgentProposalEnd::Off)));
     }
 }

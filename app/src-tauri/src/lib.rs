@@ -79,14 +79,14 @@ use device::{DeviceHandle, Expected, LiveFrame, MirrorExpect, Request, ScreenWri
 use diagnostics::{AppFolder, LastExport};
 use dto::{
     AgentApp, AgentAppPlan, AgentConnectOutcome, AgentConnectPlan, AgentConnections, AgentDisconnectOutcome,
-    AgentKeysAnswer, AgentLook, AgentProposal, AgentProposalOutcome, AgentSettings, AgentsState, AutoProfileSettings,
-    AutoProfileState, BackgroundSettings, CalendarSettings, CalendarState, Calibration, CalibrationInfo, ClockStatus,
-    CrashNote, EffectInfo, EffectRequest, FlashWrite, GamesSettings, GamesState, GaugesSettings, GaugesState,
-    IssueKind, KeyAssignment, KeyboardInfo, KeyboardSettings, KeyboardSettingsState, KeymapCatalog, KeymapLayer,
-    KeymapState, LedColor, LivePlan, LiveState, MacroInfo, MacrosState, MirrorHint, MusicSettings, MusicState,
-    OwnChoice, PomodoroSettings, PomodoroState, Reminder, ReminderSettings, ReminderState, ScreenItem, ScreenItemKind,
-    ScreenState, SettingsReset, SongStop, ThemePreference, TrayTexts, UiEnvironment, UnsupportedKeyboard, UpdateMode,
-    UpdateState, WindowsPage,
+    AgentKeysAnswer, AgentLook, AgentProposalNow, AgentProposalOutcome, AgentSettings, AgentsState,
+    AutoProfileSettings, AutoProfileState, BackgroundSettings, CalendarSettings, CalendarState, Calibration,
+    CalibrationInfo, ClockStatus, CrashNote, EffectInfo, EffectRequest, FlashWrite, GamesSettings, GamesState,
+    GaugesSettings, GaugesState, IssueKind, KeyAssignment, KeyboardInfo, KeyboardSettings, KeyboardSettingsState,
+    KeymapCatalog, KeymapLayer, KeymapState, LedColor, LivePlan, LiveState, MacroInfo, MacrosState, MirrorHint,
+    MusicSettings, MusicState, OwnChoice, PomodoroSettings, PomodoroState, Reminder, ReminderSettings, ReminderState,
+    ScreenItem, ScreenItemKind, ScreenState, SettingsReset, SongStop, ThemePreference, TrayTexts, UiEnvironment,
+    UnsupportedKeyboard, UpdateMode, UpdateState, WindowsPage,
 };
 use games::GamesHandle;
 use gauges::GaugesHandle;
@@ -622,9 +622,10 @@ fn agents_keys_answer(agents: Agents<'_>, id: u32, answer: AgentKeysAnswer) {
     agents.keys_answered(id, answer);
 }
 
-/// The proposal for the keys that waits for the user, if one does.
+/// The proposal for the keys that waits for the user, or why none does any
+/// more.
 #[tauri::command]
-fn agents_proposal(agents: Agents<'_>) -> Option<AgentProposal> {
+fn agents_proposal(agents: Agents<'_>) -> AgentProposalNow {
     agents.proposal()
 }
 

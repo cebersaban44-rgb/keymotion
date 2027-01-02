@@ -2,8 +2,7 @@
 import type { AgentKeyChange } from "./AgentKeyChange";
 
 /**
- * A proposal that waits for the user (`agent-proposal` event, `null` when
- * none does any more).
+ * What an agent proposes for the keys, until the user opened it.
  */
 export type AgentProposal = { id: string, 
 /**

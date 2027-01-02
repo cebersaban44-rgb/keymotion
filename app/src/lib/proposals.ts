@@ -15,6 +15,7 @@ import type { AgentKeysAsk } from "../bindings/AgentKeysAsk";
 import type { AgentKeyWhy } from "../bindings/AgentKeyWhy";
 import type { AgentPress } from "../bindings/AgentPress";
 import type { AgentProposal } from "../bindings/AgentProposal";
+import type { AgentProposalEnd } from "../bindings/AgentProposalEnd";
 import type { KeyActionInfo } from "../bindings/KeyActionInfo";
 import type { KeyActionSupport } from "../bindings/KeyActionSupport";
 import type { KeyboardInfo } from "../bindings/KeyboardInfo";
@@ -48,9 +49,9 @@ interface Proposals {
   /** The one that waits to be opened. */
   waiting: AgentProposal | null;
   opened: Opened | null;
-  /** The last one was not wanted, and nothing has changed: said in its
-   *  place. */
-  gone: boolean;
+  /** Why the last one is gone, and nothing has changed: said in its place,
+   *  until the page was left. */
+  gone: AgentProposalEnd | "declined" | null;
 }
 
 const KEY = "ks.proposal.v1";
@@ -73,7 +74,7 @@ function keep(opened: Opened | null) {
   }
 }
 
-export const useProposals = create<Proposals>(() => ({ waiting: null, opened: kept(), gone: false }));
+export const useProposals = create<Proposals>(() => ({ waiting: null, opened: kept(), gone: null }));
 
 // -------------------------------------------------------------- the macro
 
@@ -281,7 +282,7 @@ export function openProposal(kb: KeyboardInfo, p: AgentProposal): boolean {
   }
   const opened = { id: p.id, agent: p.agent, recordId: kb.recordId, keys };
   keep(opened);
-  useProposals.setState({ waiting: null, opened, gone: false });
+  useProposals.setState({ waiting: null, opened, gone: null });
   // The layer its first key is on, if none of them is on the open one.
   const first = keys[0];
   if (first && !keys.some((k) => k.layer === useKeymap.getState().layer)) useKeymap.getState().setLayer(first.layer);
@@ -293,29 +294,33 @@ export function openProposal(kb: KeyboardInfo, p: AgentProposal): boolean {
 
 /** "I don't want it": it goes, and no other one comes for an hour. */
 export function declineProposal(p: AgentProposal) {
-  useProposals.setState({ waiting: null, gone: true });
+  useProposals.setState({ waiting: null, gone: "declined" });
   void tellAgentProposal(p.id, "declined").catch(console.error);
 }
 
-const hasKey = (k: Opened["keys"][number], saved: Layers, macros: Slots): boolean => {
-  const now = saved[k.layer][k.led];
+const hasKey = (k: Opened["keys"][number], layers: Layers, macros: Slots): boolean => {
+  const now = layers[k.layer][k.led];
   if (!k.steps) return sameAction(now, k.action);
   return now?.kind === "macro" && samePresses(macros[now.slot]?.steps ?? [], k.steps);
 };
 
-/** Once nothing of it waits any more: whether its keys are on the keyboard. */
+/** Once nothing of it is among the unsaved changes any more: whether its keys
+ *  are on the keyboard. */
 function settle() {
   const { opened } = useProposals.getState();
   if (!opened || useSaving.getState().running) return;
   const keys = useKeymap.getState();
   const macros = useMacros.getState();
   if (keys.recordId !== opened.recordId || macros.recordId !== opened.recordId || !keys.saved || !macros.saved) return;
-  if (dirtyKeys(keys).length > 0 || dirtySlots(macros).length > 0) return;
+  // Something else took its place among the unsaved changes (a backup, another
+  // choice for each key): what is there now is no agent's.
+  const pending = dirtyKeys(keys).length > 0 || dirtySlots(macros).length > 0;
+  if (pending && opened.keys.some((k) => hasKey(k, keys.draft, macros.draft))) return;
   const { saved } = keys;
   const on = opened.keys.filter((k) => hasKey(k, saved, macros.saved ?? [])).length;
   const outcome = on === opened.keys.length ? "saved" : on > 0 ? "partly-saved" : "declined";
   keep(null);
-  useProposals.setState({ opened: null, gone: outcome === "declined" });
+  useProposals.setState({ opened: null, gone: outcome === "declined" && !pending ? "declined" : null });
   void tellAgentProposal(opened.id, outcome).catch(console.error);
 }
 
@@ -323,7 +328,7 @@ function settle() {
  *  open, and answer what the backend asks. */
 export function startProposals(): () => void {
   const offs = [
-    follow(getAgentProposal, onAgentProposal, (waiting) => useProposals.setState((s) => ({ waiting, gone: s.gone && !waiting }))),
+    follow(getAgentProposal, onAgentProposal, ({ waiting, ended }) => useProposals.setState((s) => ({ waiting, gone: waiting ? null : (ended ?? s.gone) }))),
     useKeymap.subscribe(settle),
     useMacros.subscribe(settle),
     useSaving.subscribe(settle),

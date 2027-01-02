@@ -1,8 +1,8 @@
 // Browser preview: what an agent proposes for the keys, as the backend would
-// hand it over (`?proposal=3|letters|macro|other`). Loaded only there.
+// hand it over (`?proposal=3|letters|macro|other|expired`). Loaded only there.
 
 import type { AgentKeyChange } from "../bindings/AgentKeyChange";
-import type { AgentProposal } from "../bindings/AgentProposal";
+import type { AgentProposalNow } from "../bindings/AgentProposalNow";
 import { activeKeyboard } from "./store";
 
 const media = (key: string, usage: number): AgentKeyChange => ({ key, layer: "base", job: { kind: "action", action: { kind: "media", usage } } });
@@ -23,14 +23,15 @@ const SETS: Record<string, AgentKeyChange[]> = {
   ],
 };
 
-export async function mockProposal(): Promise<AgentProposal | null> {
+export async function mockProposal(): Promise<AgentProposalNow> {
   const which = new URLSearchParams(location.search).get("proposal");
-  if (!which) return null;
+  if (!which) return { waiting: null, ended: null };
+  if (which === "expired") return { waiting: null, ended: "expired" };
   // The keyboard comes a moment later.
   for (let i = 0; i < 40 && !activeKeyboard(); i++) await new Promise((r) => setTimeout(r, 50));
   const kb = activeKeyboard();
   const other = which === "other";
-  return {
+  const waiting = {
     id: "k1",
     agent: which === "macro" ? "codex" : "claude-code",
     atMs: Date.now(),
@@ -38,4 +39,5 @@ export async function mockProposal(): Promise<AgentProposal | null> {
     model: other ? "AJAZZ AK820" : (kb?.modelName ?? ""),
     changes: SETS[which] ?? SETS["3"]!,
   };
+  return { waiting, ended: null };
 }

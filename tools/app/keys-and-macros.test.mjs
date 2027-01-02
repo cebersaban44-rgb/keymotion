@@ -85,7 +85,7 @@ const backend = {
   /** What the page said became of an agent's proposal. */
   told: [],
   async getAgentProposal() {
-    return null;
+    return { waiting: null, ended: null };
   },
   async onAgentProposal(cb) {
     backend.propose = cb;
@@ -506,7 +506,7 @@ async function proposed(k, changes) {
   assert.deepEqual([answer.problem, answer.refused, answer.recordId], [null, [], k.id]);
   const p = { id: `k${++proposals}`, agent: "codex", atMs: 1, recordId: k.id, model: "Board", changes };
   backend.told = [];
-  backend.propose(p);
+  backend.propose({ waiting: p, ended: null });
   return p;
 }
 
@@ -549,12 +549,20 @@ for (const kind of KINDS) {
     app.openProposal(k.kb, p);
     app.dropPending();
     assert.deepEqual(backend.told, [`${p.id} opened`, `${p.id} declined`]);
-    assert.deepEqual([k.pending().keys, k.pending().macros, useProposals.getState().gone], [0, 0, true]);
+    assert.deepEqual([k.pending().keys, k.pending().macros, useProposals.getState().gone], [0, 0, "declined"]);
 
     p = await proposed(k, changes);
     app.declineProposal(p);
     assert.deepEqual([backend.told, useProposals.getState().waiting], [[`${p.id} declined`], null]);
     assert.deepEqual([backend.log, k.pending().keys], [[], 0]);
+
+    // A backup opened over it: what waits then is no agent's any more.
+    p = await proposed(k, changes);
+    app.openProposal(k.kb, p);
+    app.stageKeymapImport(k.id, { base: { assignments: [{ led: F11, action: A }] }, fn: { assignments: [] } });
+    app.stageMacrosImport(k.id, [macro(4)]);
+    assert.deepEqual([backend.told.at(-1), useProposals.getState().opened, k.pending().keys > 0], [`${p.id} declined`, null, true]);
+    app.dropPending();
 
     // One key of two kept: the agent hears that it was not all.
     p = await proposed(k, changes);
@@ -600,6 +608,17 @@ test("the page's own rules say which keys a proposal can't have", async () => {
   const p = await proposed(k, [does("f9", MUTE)]);
   useKeymap.setState({ fixed: { base: [F9], fn: [] } });
   assert.deepEqual([app.hindranceOf(k.kb, p), app.openProposal(k.kb, p)], ["changed", false]);
+});
+
+test("one that goes by itself says why, until the page was left", async () => {
+  const k = await start("04 xx", { over: board("04 xx") });
+  for (const ended of ["expired", "withdrawn", "off"]) {
+    await proposed(k, [does("f9", MUTE)]);
+    backend.propose({ waiting: null, ended });
+    assert.deepEqual([useProposals.getState().waiting, useProposals.getState().gone], [null, ended]);
+  }
+  await proposed(k, [does("f9", MUTE)]);
+  assert.equal(useProposals.getState().gone, null, "and not beside another one");
 });
 
 test("a proposal is for the keyboard it was made for", async () => {

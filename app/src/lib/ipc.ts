@@ -14,7 +14,7 @@ import { invoke as tauriInvoke, isTauri, type InvokeArgs, type InvokeOptions } f
 import { listen as tauriListen, type EventCallback, type EventName, type UnlistenFn } from "@tauri-apps/api/event";
 import type { AgentKeysAnswer } from "../bindings/AgentKeysAnswer";
 import type { AgentKeysAsk } from "../bindings/AgentKeysAsk";
-import type { AgentProposal } from "../bindings/AgentProposal";
+import type { AgentProposalNow } from "../bindings/AgentProposalNow";
 import type { AgentProposalOutcome } from "../bindings/AgentProposalOutcome";
 import type { FeatureId } from "../bindings/FeatureId";
 import type { KeyboardChoice } from "../bindings/KeyboardChoice";
@@ -293,16 +293,16 @@ export async function answerAgentKeys(id: number, answer: AgentKeysAnswer): Prom
   await invoke("agents_keys_answer", { id, answer });
 }
 
-/** What an agent proposes for the keys, while it waits for the user. Browser
- *  preview: `?proposal=3|letters|macro|other`. */
-export async function getAgentProposal(): Promise<AgentProposal | null> {
+/** What an agent proposes for the keys, while it waits for the user, or why
+ *  it is gone. Browser preview: `?proposal=3|letters|macro|other|expired`. */
+export async function getAgentProposal(): Promise<AgentProposalNow> {
   if (import.meta.env.DEV && !inTauri) return (await import("./mockProposals")).mockProposal();
-  return invoke<AgentProposal | null>("agents_proposal");
+  return invoke<AgentProposalNow>("agents_proposal");
 }
 
-export async function onAgentProposal(cb: (p: AgentProposal | null) => void): Promise<UnlistenFn> {
+export async function onAgentProposal(cb: (now: AgentProposalNow) => void): Promise<UnlistenFn> {
   if (import.meta.env.DEV && !inTauri) return () => {};
-  return listen<AgentProposal | null>("agent-proposal", (e) => cb(e.payload));
+  return listen<AgentProposalNow>("agent-proposal", (e) => cb(e.payload));
 }
 
 export async function tellAgentProposal(id: string, outcome: AgentProposalOutcome): Promise<void> {

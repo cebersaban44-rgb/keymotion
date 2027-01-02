@@ -73,8 +73,8 @@ use crate::device::{Beat, DeviceHandle, LightLayer, LiveFrame, Quiet, Request};
 use crate::dto::{
     AgentApp, AgentAppPlan, AgentCard, AgentCardImage, AgentCardKind, AgentConnectOutcome, AgentConnectPlan,
     AgentConnections, AgentDisconnectOutcome, AgentKeyChange, AgentKeyJob, AgentKeyWhy, AgentKeysAnswer, AgentKeysAsk,
-    AgentKeysProblem, AgentLights, AgentLook, AgentNightMode, AgentProposal, AgentProposalOutcome, AgentServer,
-    AgentSettings, AgentsState, Connection, Feature, FlashWrite, KeyboardInfo, KeymapLayer,
+    AgentKeysProblem, AgentLights, AgentLook, AgentNightMode, AgentProposal, AgentProposalNow, AgentProposalOutcome,
+    AgentServer, AgentSettings, AgentsState, Connection, Feature, FlashWrite, KeyboardInfo, KeymapLayer,
 };
 use crate::profiles::{Current, Profile, ProfileLighting};
 use crate::reminders::{at_clock, AgentReminder, AGENT_WAITING};
@@ -409,9 +409,9 @@ pub trait Host: Send + Sync {
     /// Ask the page whether `changes` can be made, or what the keys do.
     /// `None`: it did not answer.
     fn ask_page(&self, changes: Option<&[AgentKeyChange]>) -> Option<AgentKeysAnswer>;
-    /// The proposal that waits for the user, or that none does any more.
-    /// `tell`: with a Windows notification.
-    fn proposal_changed(&self, waits: Option<&AgentProposal>, tell: bool);
+    /// The proposal that waits for the user, or why none does any more, for
+    /// the page and as a Windows notification.
+    fn proposal_changed(&self, now: &AgentProposalNow, notice: Notice);
     /// The user has changes in Keymotion that are not on the keyboard yet
     /// (a per-key design being painted): closing the window would ask.
     fn unsaved_changes(&self) -> bool;
@@ -591,6 +591,15 @@ fn refused(wanted: &[AgentKeyChange], answer: &AgentKeysAnswer) -> AgentError {
         format!("Nothing was proposed. These can't be done: {}.", list.join("; ")),
     )
     .with_hint("Leave them out, or choose other keys: keymotion-cli keys lists them.")
+}
+
+/// What becomes of a proposal's notification.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Notice {
+    Show,
+    Remove,
+    /// It stays: clicked, Key mapping says what became of the proposal.
+    Leave,
 }
 
 /// Questions the page has not answered yet.
@@ -1323,11 +1332,12 @@ impl Core {
                 Ok(json!({ "request": id, "state": standing.map_or("gone", Standing::as_str) }))
             }
             KeymapAsk::Withdraw { id } => self.carried(call, "keymap_withdraw", || {
-                if !lock(&self.proposals).withdraw(&id) {
-                    return Err(AgentError::new(ErrorCode::BadValue, "No such proposal waits any more.")
-                        .with_hint("Once the user has opened it, it is among their own unsaved changes."));
+                if !lock(&self.proposals).withdraw(&id, call.source) {
+                    return Err(AgentError::new(ErrorCode::BadValue, "No such proposal of yours waits.").with_hint(
+                        "Only who made it (the same --source) can take it back, and only until the user has opened it.",
+                    ));
                 }
-                self.host.proposal_changed(None, false);
+                self.tell_proposal(Notice::Remove);
                 Ok(json!({ "request": id, "state": Standing::Withdrawn.as_str() }))
             }),
         }
@@ -1371,12 +1381,12 @@ impl Core {
             .with_hint("Do not ask them again. They can change their keys in Keymotion themselves.")
             .with_retry_after(Duration::from_millis(rests)));
         }
-        if let Some(id) = lock(&self.proposals).busy() {
-            return Err(AgentError::new(
-                ErrorCode::NotNow,
-                format!("A proposal waits for the user already ({id}): one at a time, for all agents."),
-            )
-            .with_hint("Tell the user that it waits in Keymotion, on Key mapping. Do not poll."));
+        let one_waits = || {
+            AgentError::new(ErrorCode::NotNow, "A proposal waits for the user already: one at a time, for all agents.")
+                .with_hint("Tell the user that one waits in Keymotion, on Key mapping. Do not poll.")
+        };
+        if lock(&self.proposals).busy() {
+            return Err(one_waits());
         }
         if let Err(wait) = lock(&self.limits).proposals.room(limits::PROPOSALS, wall, HOUR_MS) {
             return Err(AgentError::new(
@@ -1406,11 +1416,8 @@ impl Core {
         let proposal = {
             let mut book = lock(&self.proposals);
             // Another one came while the page looked at this.
-            if let Some(id) = book.busy() {
-                return Err(AgentError::new(
-                    ErrorCode::NotNow,
-                    format!("A proposal waits for the user already ({id}): one at a time, for all agents."),
-                ));
+            if book.busy() {
+                return Err(one_waits());
             }
             let proposal = AgentProposal {
                 id: book.next_id(wall),
@@ -1428,7 +1435,7 @@ impl Core {
             l.proposals.take(&proposal.agent, &proposal.id, wall);
             self.store_limits(&l);
         }
-        self.host.proposal_changed(Some(&proposal), true);
+        self.tell_proposal(Notice::Show);
         Ok(json!({
             "request": proposal.id,
             "state": Standing::Waiting.as_str(),
@@ -1440,17 +1447,25 @@ impl Core {
         }))
     }
 
-    /// One nobody opened in an hour goes.
+    /// One nobody opened in an hour goes, and both the log and the page say so.
     fn expire_proposal(&self) {
-        if lock(&self.proposals).expire(self.wall()) {
-            self.host.proposal_changed(None, false);
+        let expired = lock(&self.proposals).expire(self.wall());
+        if let Some(source) = expired {
+            lock(&self.engine).note(&source, "keymap_expired", None, None, self.now());
+            self.wake();
+            self.tell_proposal(Notice::Leave);
         }
     }
 
+    fn tell_proposal(&self, notice: Notice) {
+        let now = lock(&self.proposals).now();
+        self.host.proposal_changed(&now, notice);
+    }
+
     /// The proposal that waits, for the page.
-    pub fn proposal(&self) -> Option<AgentProposal> {
+    pub fn proposal(&self) -> AgentProposalNow {
         self.expire_proposal();
-        lock(&self.proposals).waiting().cloned()
+        lock(&self.proposals).now()
     }
 
     /// What the page says became of proposal `id`.
@@ -1471,7 +1486,7 @@ impl Core {
             lock(&self.engine).note(&source, command, None, None, self.now());
             self.wake();
         }
-        self.host.proposal_changed(None, false);
+        self.tell_proposal(Notice::Remove);
     }
 
     /// Now, as the limits count it: Unix ms.
@@ -2223,7 +2238,7 @@ impl Core {
         // Turned off, nothing of an agent's waits for the user any more.
         let s = self.settings();
         if !(s.enabled && s.keys) && lock(&self.proposals).drop_waiting() {
-            self.host.proposal_changed(None, false);
+            self.tell_proposal(Notice::Remove);
         }
         self.wake();
         written.map(|_| self.state())
@@ -2634,12 +2649,15 @@ impl Host for AppHost {
         self.asks.ask(ask, PAGE_ANSWERS)
     }
 
-    fn proposal_changed(&self, waits: Option<&AgentProposal>, tell: bool) {
+    fn proposal_changed(&self, now: &AgentProposalNow, notice: Notice) {
         use tauri::Manager;
-        let _ = self.app.emit(EVENT_AGENT_PROPOSAL, waits);
+        let _ = self.app.emit(EVENT_AGENT_PROPOSAL, now);
+        if notice == Notice::Leave {
+            return;
+        }
         let app_id = crate::notify::app_id(&self.app.config().identifier);
         let texts = self.app.try_state::<Arc<crate::tray::Background>>().map(|b| b.texts()).unwrap_or_default();
-        let agent = waits.filter(|_| tell).map(|p| p.agent.clone());
+        let agent = now.waiting.as_ref().filter(|_| notice == Notice::Show).map(|p| p.agent.clone());
         // Off this thread: Windows can take its time.
         std::thread::spawn(move || {
             let Some(agent) = agent else {
@@ -2933,7 +2951,7 @@ impl AgentHandle {
         self.asks.answer(id, answer);
     }
 
-    pub fn proposal(&self) -> Option<AgentProposal> {
+    pub fn proposal(&self) -> AgentProposalNow {
         self.core.proposal()
     }
 
@@ -3030,7 +3048,7 @@ impl AgentHandle {
 #[cfg(all(test, windows))]
 mod tests {
     use super::*;
-    use crate::dto::AgentEffect;
+    use crate::dto::{AgentEffect, AgentProposalEnd};
     use kb_agent::protocol::{ClearArgs, KeyChangeArgs, LightArgs, SettingsSetArgs, SignalArgs, StatusArgs};
     use kb_agent::transport::Client;
     use kb_agent::SourceName;
@@ -3090,7 +3108,7 @@ mod tests {
         /// What the page answers, and what it was asked and told.
         page: Mutex<Option<AgentKeysAnswer>>,
         asked: Mutex<Vec<Option<Vec<AgentKeyChange>>>>,
-        proposals: Mutex<Vec<(Option<AgentProposal>, bool)>>,
+        proposals: Mutex<Vec<(AgentProposalNow, Notice)>>,
     }
 
     /// A per-key profile for the keyboard on the cable: Esc red, F1 blue.
@@ -3243,8 +3261,8 @@ mod tests {
             lock(&self.asked).push(changes.map(<[_]>::to_vec));
             lock(&self.page).clone()
         }
-        fn proposal_changed(&self, waits: Option<&AgentProposal>, tell: bool) {
-            lock(&self.proposals).push((waits.cloned(), tell));
+        fn proposal_changed(&self, now: &AgentProposalNow, notice: Notice) {
+            lock(&self.proposals).push((now.clone(), notice));
         }
         fn screen_budget(&self) -> Option<BudgetNow> {
             None
@@ -3742,26 +3760,26 @@ mod tests {
         let id = waits["request"].as_str().unwrap();
         assert_eq!((waits["changes"].clone(), waits["unchanged"].clone()), (json!(2), json!(["kp-plus"])));
         let (shown, told) = lock(&fake.proposals).last().unwrap().clone();
-        let shown = shown.unwrap();
-        assert!(told, "a notification says that it waits");
+        let shown = shown.waiting.unwrap();
+        assert_eq!(told, Notice::Show, "a notification says that it waits");
         assert_eq!((shown.agent.as_str(), shown.changes.len()), ("codex", 2));
         assert_eq!(
             shown.changes[0].job,
             AgentKeyJob::Action { action: crate::dto::KeyActionInfo::Key { modifiers: 3, code: 0x10 } }
         );
-        assert_eq!(core.proposal().unwrap().id, id);
+        assert_eq!(core.proposal().waiting.unwrap().id, id);
         assert!(lock(&fake.wrote).is_empty(), "nothing is written");
 
         // One at a time, whoever asks; the page is not asked again.
         let asked = lock(&fake.asked).len();
         let e = call(&core, "another", propose(&[("f10", "stop")])).unwrap_err();
-        assert!(e.code == ErrorCode::NotNow && e.message.contains(id), "{e:?}");
+        assert!(e.code == ErrorCode::NotNow && !e.message.contains(id), "{e:?}");
         assert_eq!(lock(&fake.asked).len(), asked);
         let state = |id: &str| call(&core, "codex", keymap("request", Some(id))).unwrap()["state"].clone();
         assert_eq!(state(id), "waiting_for_user");
         // Opened it is among the user's own changes, until they save them.
         core.proposal_outcome(id, AgentProposalOutcome::Opened);
-        assert_eq!((state(id), core.proposal().is_none()), (json!("opened"), true));
+        assert_eq!((state(id), core.proposal().waiting.is_none()), (json!("opened"), true));
         assert_eq!(call(&core, "codex", keymap("withdraw", Some(id))).unwrap_err().code, ErrorCode::BadValue);
         assert_eq!(call(&core, "another", propose(&[("f10", "stop")])).unwrap_err().code, ErrorCode::NotNow);
         core.proposal_outcome(id, AgentProposalOutcome::Saved);
@@ -3772,7 +3790,7 @@ mod tests {
         // All of it is there already.
         lock(&fake.page).as_mut().unwrap().same = vec![0, 1, 2];
         assert_eq!(call(&core, "codex", ask).unwrap()["state"], "nothing_to_change");
-        assert!(core.proposal().is_none());
+        assert!(core.proposal().waiting.is_none());
     }
 
     #[test]
@@ -3781,7 +3799,7 @@ mod tests {
         let core = core_with(&fake, with_keys());
         let one = || propose(&[("f9", "mute")]);
         call(&core, "codex", one()).unwrap();
-        let id = core.proposal().unwrap().id;
+        let id = core.proposal().waiting.unwrap().id;
         core.proposal_outcome(&id, AgentProposalOutcome::Declined);
         assert_eq!(call(&core, "codex", keymap("request", Some(&id))).unwrap()["state"], "declined");
         // Also after a start of the app, and under another name.
@@ -3794,14 +3812,24 @@ mod tests {
         // Nobody looks at it for an hour: it is gone, and that is no "no".
         fake.advance(LIFE_MS);
         core.tick(&mut Worker::default());
-        assert!(core.proposal().is_none() && lock(&fake.proposals).last().unwrap().0.is_none());
+        assert!(
+            core.proposal().waiting.is_none()
+                && lock(&core.engine).log_entries().iter().any(|l| l.command == "keymap_expired")
+        );
+        // The page says why, and its notification stays to lead there.
+        let (now, notice) = lock(&fake.proposals).last().unwrap().clone();
+        assert_eq!((now.waiting, now.ended, notice), (None, Some(AgentProposalEnd::Expired), Notice::Leave));
         call(&core, "codex", one()).unwrap();
         // The agent takes it back; the user turns the permission off.
-        let id = core.proposal().unwrap().id;
+        let id = core.proposal().waiting.unwrap().id;
+        // Another one can't.
+        let e = call(&core, "claude-code", keymap("withdraw", Some(&id))).unwrap_err();
+        assert!(e.code == ErrorCode::BadValue && core.proposal().waiting.is_some());
         assert_eq!(call(&core, "codex", keymap("withdraw", Some(&id))).unwrap()["state"], "withdrawn");
+        assert_eq!(core.proposal().ended, Some(AgentProposalEnd::Withdrawn));
         call(&core, "codex", one()).unwrap();
         core.save(AgentSettings { enabled: true, ..AgentSettings::default() }).unwrap();
-        assert!(core.proposal().is_none());
+        assert_eq!((core.proposal().waiting, core.proposal().ended), (None, Some(AgentProposalEnd::Off)));
     }
 
     /// Each one comes with a notification, also in place of the last.
@@ -3812,8 +3840,8 @@ mod tests {
         let one = || propose(&[("f9", "mute")]);
         for n in 0..limits::PROPOSALS {
             call(&core, &format!("name-{n}"), one()).unwrap();
-            let id = core.proposal().unwrap().id;
-            call(&core, "codex", keymap("withdraw", Some(&id))).unwrap();
+            let id = core.proposal().waiting.unwrap().id;
+            call(&core, &format!("name-{n}"), keymap("withdraw", Some(&id))).unwrap();
         }
         let e = call(&core, "another", one()).unwrap_err();
         assert_eq!((e.code, e.retry_after_ms), (ErrorCode::RateLimited, Some(HOUR_MS)));
@@ -3835,7 +3863,7 @@ mod tests {
                 assert!(lock(&fake.asked).is_empty());
             }
         }
-        core.proposal_outcome(&core.proposal().unwrap().id, AgentProposalOutcome::Saved);
+        core.proposal_outcome(&core.proposal().waiting.unwrap().id, AgentProposalOutcome::Saved);
         let refuse = |list: &[(u32, AgentKeyWhy)]| {
             let refused = list.iter().map(|&(index, why)| crate::dto::AgentKeyRefusal { index, why }).collect();
             lock(&fake.page).as_mut().unwrap().refused = refused;
@@ -3845,7 +3873,7 @@ mod tests {
         assert_eq!(e.code, ErrorCode::Unsupported);
         assert!(e.message.contains("esc (set in another program") && e.message.contains("f99 (this keyboard has no"));
         assert_eq!(refuse(&[(1, AgentKeyWhy::NoKey)]).code, ErrorCode::UnknownKey);
-        assert!(core.proposal().is_none());
+        assert!(core.proposal().waiting.is_none());
         lock(&fake.page).as_mut().unwrap().problem = Some(AgentKeysProblem::Closed);
         assert_eq!(call(&core, "codex", propose(&[("f9", "mute")])).unwrap_err().code, ErrorCode::Unsupported);
         *lock(&fake.page) = None;

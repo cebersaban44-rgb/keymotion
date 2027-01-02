@@ -7,6 +7,7 @@ import { useEffect, useRef, type ReactNode } from "react";
 import { AlertTriangle, Bot, Check } from "lucide-react";
 import type { AgentKeyChange } from "../../bindings/AgentKeyChange";
 import type { AgentProposal } from "../../bindings/AgentProposal";
+import type { AgentProposalEnd } from "../../bindings/AgentProposalEnd";
 import type { KeyboardInfo } from "../../bindings/KeyboardInfo";
 import type { KeymapCatalog } from "../../bindings/KeymapCatalog";
 import { agentName } from "../../lib/agents";
@@ -31,6 +32,13 @@ const WHY: Record<Hindrance, MessageKey | null> = {
   loading: null,
 };
 
+const GONE: Record<AgentProposalEnd | "declined", MessageKey> = {
+  declined: "ap.gone",
+  off: "ap.gone",
+  expired: "ap.gone.expired",
+  withdrawn: "ap.gone.withdrawn",
+};
+
 interface Words {
   kb: KeyboardInfo;
   /** A key's name, "Fn + " before it on that layer. */
@@ -51,7 +59,7 @@ export function ProposalStrip(words: Words) {
     answered.current = false;
     after.current?.focus({ preventScroll: true });
   }, [waiting]);
-  useEffect(() => () => useProposals.setState({ gone: false }), []);
+  useEffect(() => () => useProposals.setState({ gone: null }), []);
 
   if (waiting) {
     return (
@@ -75,7 +83,7 @@ export function ProposalStrip(words: Words) {
   }
   return gone ? (
     <div ref={after} tabIndex={-1} className="outline-none">
-      <InfoBar tone="ok" icon={<Check size={20} strokeWidth={1.6} />} title={t("ap.gone")} live data="proposal-gone" />
+      <InfoBar tone="ok" icon={<Check size={20} strokeWidth={1.6} />} title={t(GONE[gone])} live data="proposal-gone" />
     </div>
   ) : null;
 }
