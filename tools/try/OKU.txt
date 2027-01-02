@@ -1,54 +1,48 @@
-KEYMOTION 1.4.3 KISA DENEME (AK980 PRO, yaklaşık 10 dakika)
+KEYMOTION 1.4.3 KISA DENEME 2 (AK980 PRO, yaklaşık 8 dakika)
 
-İlk denemede takıldığınız dört yer değişti. Yalnız onlara bakıyoruz. Kurulu
-Keymotion'dan ayrı çalışır, onun ayarlarına dokunmaz. Klavyedeki tuş
-atamaları ve makrolar ise ortaktır; en sonda temizliyoruz.
+Bulduğunuz sorunlar düzeltildi: yavaş makro, görünmeyen ışık, ekranda kalan
+resim, kapalı kalan hatırlatma. Yalnız onlara bakıyoruz.
 
 Hazırlık
   - Kurulu Keymotion'dan çıkın (saatin yanındaki simge > Çık).
   - Klavye kabloyla bağlı, arkasındaki anahtar USB'de olsun.
   - basla.cmd dosyasına çift tıklayın. "Keymotion (deneme)" açılır.
 
- 1. ATAMAYI KALDIRMA. Tuş atama'da Num + tuşunu A yapın, kaydedin, basın.
-    Sonra sağdaki "Atamalarınız" listesinde yanındaki "Kaldır"a basın,
-    kaydedin, tuşa yeniden basın.
-    Görmeniz gereken: önce A, kaldırınca yine +.
+ 1. MAKRO HIZI. Makrolar > Yeni makro > Kayda başla > m e r h a b a yazın,
+    arada bilerek 2 saniye durun > Kaydı bitir.
+    Görmeniz gereken: "Hızlı" seçili gelir, kaç saniye süreceği yazar.
+    Tuşu seç > Num * > Klavyeye kaydet. Not Defteri'nde basın.
+    Görmeniz gereken: "merhaba" bir anda yazılır, harf eksik olmaz. Birkaç
+    kez basın.
 
- 2. GERİ AL. Hemen ardından "Geri al"a basın, kaydedin.
-    Görmeniz gereken: Num + yine A yazar. Sonra onu yeniden kaldırın.
+ 2. KISAYOL MAKROSU. Yeni makro: Ctrl+A, Ctrl+C, sonra sağ ok, Enter, Ctrl+V.
+    Num / tuşuna verin, kaydedin. Not Defteri'nde bir satır yazı varken basın.
+    Görmeniz gereken: yazı altına kopyalanır.
 
- 3. MAKRO, MAKROLAR SAYFASINDAN. Yeni makro > Kayda başla > m e r h a b a
-    yazın > Kaydı bitir > ad verin > Tuşu seç > çizimde Num * tuşuna
-    tıklayın > Klavyeye kaydet. Not Defteri'nde Num * tuşuna basın.
-    Görmeniz gereken: "merhaba" yazar. Hepsi aynı sayfada biter.
+ 3. TEKRAR EDEN MAKRO. Yalnız "a" harfinden bir makro yapın, Num - tuşuna
+    "Tekrar basana kadar" ile verin, kaydedin. Basın, 5 saniye sayın, yeniden
+    basın.
+    Görmeniz gereken: ikinci basışta durur. Kaç harf çıktığını yazın
+    (yaklaşık 50 bekliyoruz).
 
- 4. MAKRO, TUŞ ATAMA SAYFASINDAN. Num / tuşunu seçin > Makro sekmesi.
-    Görmeniz gereken: az önceki makro orada. Seçin, kaydedin, basın: o da
-    "merhaba" yazar.
+ 4. HATIRLATICI, IŞIK VE RESİM. Hatırlatma ekle, bir dakika sonrasına,
+    "Ekranda kart" açık. Canlı ekran kapalıysa aynı yerden açın. Bekleyin.
+    Görmeniz gereken: önce tuşlarda dalga, "Dene"deki gibi baştan sona.
+    Birkaç saniye sonra resim ekrana gelir.
 
- 5. SİLME FARKI. Atamalarınız'da Num / için "Kaldır", kaydedin.
-    Görmeniz gereken: Num / yine / yazar, Num * hâlâ "merhaba" yazar.
-    Sonra Makrolar > Düzenle > Makroyu sil, kaydedin.
-    Görmeniz gereken: Num * yine * yazar.
+ 5. RESMİN GİTMESİ. Ekranda kalma süresi dolana kadar bekleyin.
+    Görmeniz gereken: hatırlatma gider, yerine Keymotion görseli gelir
+    (kendi görselinizi yüklediyseniz o gelir).
 
- 6. PROFİL. Profiller > Şu anki ayarlardan profil oluştur. Işığı değiştirip
-    kaydedin, sonra "Bu profile geç".
-    Görmeniz gereken: geçmeden önce neyin değişeceğini söyler, ışık geri gelir.
-
- 7. HATIRLATICI RESMİ. Hatırlatıcılar > Hatırlatma ekle, bir dakika sonrasına.
-    "Ekranda kart" açık olsun.
-    Görmeniz gereken: "Resim ekrana gelmez: Canlı ekran kapalı" uyarısı ve
-    "Canlı ekranı aç" düğmesi. Açın, kaydedin, bekleyin: resim klavyenin
-    ekranına gelir.
-    DİKKAT: Bu adım klavyenin ekranında şu an duran resmin ya da animasyonun
-    yerine geçer. Onu kaybetmek istemiyorsanız bu adımı atlayın.
+ 6. DÜZENLEME. Aynı hatırlatmayı düzenleyin, saati bir dakika ileri alın,
+    kaydedin.
+    Görmeniz gereken: kendiliğinden açılır ve zamanı gelince yine çalışır.
 
 BİTİNCE
-  - Atamalarınız boş mu, makro silinmiş mi bakın; değilse kaldırıp kaydedin.
-  - Ekran sayfasında Canlı ekranı kapatın.
-  - Işığınızı istediğiniz gibi kaydedin.
+  - Atamalarınız'dan tuşları kaldırın, makroları silin, kaydedin.
+  - Ekran sayfasında Canlı ekranı kapatın. İsterseniz kendi görselinizi
+    yükleyin.
   - Simge > Çık; kurulu Keymotion'ı açın.
   - Farklı giden ya da anlaşılmayan bir adım varsa numarasını yazın.
 
-sil.cmd denemenin bıraktıklarını siler. Kayıtlara bakacağımız için ona, size
-söylenince basın.
+sil.cmd'ye henüz basmayın.
