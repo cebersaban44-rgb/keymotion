@@ -81,6 +81,20 @@ are only on GitHub. A change that concerns only one of them says so.
 
 ### Changed
 
+- **Your assignments, in one list:** the Key mapping page shows every key you
+  changed, on both layers and whatever it does, each with a **Remove** button.
+  The selected key has a real button too: **Remove the assignment**.
+- **Undo after a save, on the Lighting page:** it brings back the light from
+  before the last save, which you can then save.
+- **Profiles say what they do:** **Switch to this profile** and **Save the
+  current settings to it** replace “Load to keyboard” and “Update with current
+  settings”. Each row says what is in the profile and when it was saved, and
+  the question before a switch says what is replaced and whether your current
+  settings are in no profile. “Default” is now called **Factory settings**.
+- **When live screen is off, you see it where it matters:** Reminders,
+  Calendar, Game session, the focus timer and AI agents say that the picture
+  won't come, and turn live screen on from there. A reminder's Windows
+  notification also says why its picture didn't come.
 - **Brightness 5 is now really the brightest:** more than 300 keyboards could
   go one level brighter. If yours is one of them, it does so the next time you
   save, or when a profile or a rule for a program sets it. The same goes for

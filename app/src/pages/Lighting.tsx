@@ -229,7 +229,9 @@ function Plate({
 
 function EffectsTab({ kb, canWrite, mirror }: { kb: KeyboardInfo; canWrite: boolean; mirror: ColorMap | null }) {
   const t = useT();
-  const { effect, setEffect, applyEffectDraft, answerLight, appliedEffect, savedPerKey, revertEffect } = useLighting();
+  const { effect, setEffect, applyEffectDraft, answerLight, appliedEffect, savedPerKey, revertEffect, before, goBack, stay } = useLighting();
+  // The effect from before the last save is open, not saved.
+  const back = useLighting((s) => s.back && s.draft === "effect");
   const [every, setEvery] = useState<EffectInfo[]>([]);
 
   useEffect(() => {
@@ -508,7 +510,9 @@ function EffectsTab({ kb, canWrite, mirror }: { kb: KeyboardInfo; canWrite: bool
         canSave={canWrite && !!current}
         onSave={applyEffectDraft}
         onAnswer={answerLight}
-        onRevert={appliedEffect ? revertEffect : undefined}
+        onRevert={back ? stay : appliedEffect ? revertEffect : undefined}
+        onBack={before ? goBack : undefined}
+        back={back}
         step={current && kb.moreEffects.includes(current.id) ? "moreEffects" : "effect"}
         toSee
       />
@@ -536,9 +540,14 @@ function PerKeyTab({ kb, usb, perKey }: { kb: KeyboardInfo; usb: boolean; perKey
     savePerKeyDraft,
     answerLight,
     revertPerKey,
+    before,
+    goBack,
+    stay,
     tool,
     setTool,
   } = useLighting();
+  // The design from before the last save is open, not saved.
+  const back = useLighting((s) => s.back && s.draft === "per-key");
   const keys = kb.geometry?.keys ?? NO_KEYS;
   const blocked = useWriteBlock(kb, "lighting.per-key");
   // The preview covers every other light (agents, music, the focus timer,
@@ -783,7 +792,9 @@ function PerKeyTab({ kb, usb, perKey }: { kb: KeyboardInfo; usb: boolean; perKey
         canSave={usb}
         onSave={savePerKeyDraft}
         onAnswer={answerLight}
-        onRevert={savedPerKey ? revertPerKey : undefined}
+        onRevert={back ? stay : savedPerKey ? revertPerKey : undefined}
+        onBack={before ? goBack : undefined}
+        back={back}
         step="perKey"
         toSee={!livePreview || dark}
       />

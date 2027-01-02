@@ -1,4 +1,4 @@
-import { AlertTriangle, Ban, Info, Keyboard, Lock, Mouse, RotateCcw, Usb } from "lucide-react";
+import { AlertTriangle, Ban, Info, Keyboard, Lock, Mouse, RotateCcw, Trash2, Usb } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState, type KeyboardEvent, type ReactNode } from "react";
 import type { KeyActionInfo } from "../bindings/KeyActionInfo";
 import type { KeyActionSupport } from "../bindings/KeyActionSupport";
@@ -16,6 +16,7 @@ import { KeyboardNotices } from "../components/KeyboardNotices";
 import { ActionIcon } from "../components/keyactions/ActionIcon";
 import { ActionList, actionRows, waits, type ActionRow } from "../components/keyactions/ActionList";
 import { ActionsPanel, Tiles, type ActionKind } from "../components/keyactions/ActionsPanel";
+import { AssignmentsCard } from "../components/keyactions/AssignmentsCard";
 import { NeedsCard } from "../components/keyactions/NeedsCard";
 import { PressStage, type AskedKey } from "../components/keyactions/PressStage";
 import { aaStatusOf, useWriteBlock } from "../lib/aa";
@@ -24,6 +25,7 @@ import { getKeymapCatalog, listenAgain, setActionOn } from "../lib/ipc";
 import { useAgo, useT, type MessageKey } from "../lib/i18n";
 import { F13, F24, farKey, reachNote, type ReachNote } from "../lib/keyReach";
 import { actionSays, useActions, viewOf, type KeyActionView, type NewAction } from "../lib/keyActions";
+import type { Assignment, AssignmentKind } from "../lib/assignments";
 import { changedActions, FN_USAGE, LAYERS, normalize, sameAction, usageAction, useKeymap, type LayerMap } from "../lib/keymap";
 import { actionShort, actionText, comboText, MEDIA_ICONS, MOD_TOGGLES, usageShort, type MacroNames } from "../lib/keymapLabels";
 import { dirtySlots, useMacros } from "../lib/macros";
@@ -46,6 +48,17 @@ function offered(support: KeyActionSupport, macros: boolean): Category[] {
   if (support.disabled || support.mouse) list.push("special");
   return list;
 }
+
+/** The tab a key's assignment was chosen on. */
+const TAB_OF: Record<AssignmentKind, Category> = {
+  key: "keys",
+  shortcut: "keys",
+  media: "media",
+  mouse: "mouse",
+  macro: "macro",
+  action: "actions",
+  off: "special",
+};
 
 /** Names of the macros being edited, for key legends and the panel. */
 function useMacroNames(): MacroNames {
@@ -181,6 +194,16 @@ export function Keymap({ kb }: { kb: KeyboardInfo }) {
     setKind(row.view?.job?.kind ?? null);
     setCategory("actions");
   };
+  /** A row of "Your assignments": its key, with what it does open. */
+  const openKey = (row: Assignment, what: AssignmentKind) => {
+    if (row.layer !== layer) setLayer(row.layer);
+    setFresh(null);
+    setWaiting(null);
+    select(row.led);
+    const at = { keyboard: recordId, layer: row.layer, led: row.led, saved: saved?.[row.layer][row.led] };
+    setKind(viewOf(draft[row.layer][row.led], actions, chosen, at)?.job?.kind ?? null);
+    if (!row.gone) setCategory(readyShortcut(ready, row.action) ? "actions" : TAB_OF[what]);
+  };
   const choose = (action: NewAction) => {
     setFresh(null);
     if (selectedKey) assignAction(selectedKey.led, action);
@@ -240,6 +263,7 @@ export function Keymap({ kb }: { kb: KeyboardInfo }) {
   // Only on this computer: the keyboard needs no write, nor the cable.
   const edits = changedActions({ chosen });
   const unsure = useKeymap((s) => s.unsure.base || s.unsure.fn);
+  const macroNames = useMacroNames();
   const local = changed === 0 && edits > 0 && !unsure;
   const changes = changed + edits;
   const pendingRows = rows.filter((r) => r.unsaved || (r.view?.slot != null && r.view.slot in chosen));
@@ -426,6 +450,17 @@ export function Keymap({ kb }: { kb: KeyboardInfo }) {
                 warn={shown === "actions" && layer === "base"}
                 nameOf={nameOf}
                 onFn={useFn}
+              />
+            )}
+            {!stage && (
+              <AssignmentsCard
+                keys={keys}
+                nameOf={nameOf}
+                catalog={catalog}
+                ready={ready}
+                macroNames={macroNames}
+                selected={selectedKey ? { layer, led: selectedKey.led } : null}
+                onOpen={openKey}
               />
             )}
             {shown === "actions" && !(now && readyShortcut(ready, now)) ? <NeedsCard /> : <LayerCard layer={layer} />}
@@ -1045,6 +1080,9 @@ function SelectedCard({
   const builtin = useKeymap((s) => !!keyGeo && s.builtin[layer].includes(keyGeo.led));
   // Its default never comes back: no reset.
   const pinned = useKeymap((s) => !!keyGeo && s.pinned[layer].includes(keyGeo.led));
+  // What the keyboard has for it, taken off here and not saved yet.
+  const removed = useKeymap((s) => !!keyGeo && !s.draft[layer][keyGeo.led] && !!s.saved?.[layer][keyGeo.led]);
+  const revertKey = useKeymap((s) => s.revertKey);
   const assign = useAssign(layer, keyGeo);
   const names = useMacroNames();
   const layout = useLayoutLabel();
@@ -1108,16 +1146,20 @@ function SelectedCard({
           {t("km.fnLocked")}
         </p>
       ) : (
-        action &&
+        (action || removed) &&
         !pinned && (
-          <button
-            type="button"
-            onClick={() => assign({ kind: "default" })}
-            className="flex items-center gap-1.5 self-start text-[12px] text-ink-3 hover:text-ink"
-          >
-            <RotateCcw size={12} />
-            {t("km.resetKey")}
-          </button>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+            <button
+              type="button"
+              onClick={() => (removed ? revertKey(keyGeo.led) : assign({ kind: "default" }))}
+              className="btn-secondary"
+              data-key-remove={removed ? "undo" : ""}
+            >
+              {removed ? null : <Trash2 size={15} strokeWidth={1.6} aria-hidden />}
+              {t(removed ? "unsaved.cancel" : "km.resetKey")}
+            </button>
+            {removed && <span className="text-[13px] text-ink-2">{t("km.mine.gone")}</span>}
+          </div>
         )
       )}
     </section>

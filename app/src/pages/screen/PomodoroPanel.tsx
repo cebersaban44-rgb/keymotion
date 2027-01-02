@@ -21,7 +21,6 @@ import {
   Pause,
   Play,
   Plus,
-  Radio,
   SkipForward,
   Square,
   SunDim,
@@ -43,6 +42,7 @@ import { ColorPicker, Segmented, Slider, Toggle } from "../../components/control
 import { KeyboardView } from "../../components/KeyboardView";
 import { clockTime, useT, type MessageKey } from "../../lib/i18n";
 import { fmtWait, useLive } from "../../lib/live";
+import { LiveScreenNote } from "../../components/LiveScreenNote";
 import { pomodoroCard, pomodoroWords } from "../../lib/liveCards";
 import { useApp } from "../../lib/store";
 import {
@@ -490,40 +490,15 @@ function CardWaiting({ usb }: { usb: boolean }) {
 /** What the keyboard screen gets: the cards in turn, the live mode they need,
  *  and what comes back at the end. */
 function ScreenSettings({ s, set }: { s: PomodoroState; set: (patch: Partial<PomodoroSettings>) => void }) {
-  const t = useT();
   const live = useLive((x) => x.state);
-  const configureLive = useLive((x) => x.configure);
-  const openScreen = useApp((x) => x.openScreen);
   if (!live) return null;
   return (
     <>
       <CardSample>
         <CardStrip settings={s.settings} own={live.own} />
       </CardSample>
-      {live.enabled ? (
-        <CostLine s={s} />
-      ) : (
-        <div className="flex flex-col gap-2 rounded-lg border border-warn/40 bg-warn/10 px-3.5 py-3" data-pomo-liveoff>
-          <p className="flex items-start gap-2 text-[13px] text-ink">
-            <Radio size={14} className="mt-0.5 shrink-0 text-warn" />
-            {t("pomo.screen.liveOff")}
-          </p>
-          {live.nowPlaying && <p className="text-[12px] text-ink-2">{t("pomo.screen.npToo")}</p>}
-          <div className="flex flex-wrap items-center gap-3">
-            <button
-              type="button"
-              onClick={() => configureLive({ enabled: true }).catch(console.error)}
-              className="btn-primary"
-              data-pomo-liveon
-            >
-              <Radio size={14} /> {t("pomo.screen.liveOn")}
-            </button>
-            <button type="button" onClick={() => openScreen("live")} className="text-[12px] font-medium text-signal hover:underline">
-              {t("pomo.screen.openLive")}
-            </button>
-          </div>
-        </div>
-      )}
+      <LiveScreenNote />
+      {live.enabled && <CostLine s={s} />}
       <EndChoice value={s.settings.endScreen} own={live.own} onChange={(endScreen) => set({ endScreen })} />
     </>
   );

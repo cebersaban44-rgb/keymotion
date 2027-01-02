@@ -33,7 +33,7 @@ import { ProgramIcon } from "../components/ProgramIcon";
 import { RULE_GAMES, followAuto, useAuto } from "../lib/autoprofile";
 import { GAME_KEY_SETS, SUMMARY_MIN_MS, playTime, rescanGames, tryGameLights, useGames } from "../lib/games";
 import { percent, useT, type MessageKey } from "../lib/i18n";
-import { useLive } from "../lib/live";
+import { LiveScreenNote } from "../components/LiveScreenNote";
 import { gameStartCard, gameSummaryCard, gameWords } from "../lib/liveCards";
 import { fromHex, toHex } from "../lib/pomodoroLights";
 import { profileName, useProfiles } from "../lib/profiles";
@@ -61,9 +61,6 @@ export function Games({ kb }: { kb: KeyboardInfo }) {
   const configure = useGames((x) => x.configure);
   const mark = useGames((x) => x.mark);
   const drawError = useGames((x) => x.drawError);
-  const liveOn = useLive((x) => x.state?.enabled ?? false);
-  const setPage = useApp((x) => x.setPage);
-  const setScreenTab = useApp((x) => x.setScreenTab);
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const id = window.setInterval(() => setNow(Date.now()), 15_000);
@@ -192,21 +189,6 @@ export function Games({ kb }: { kb: KeyboardInfo }) {
           </Row>
 
           {!noCards && <Row icon={Monitor} title={t("games.screen")} body={t("games.screen.body")}>
-            {!liveOn && (
-              <p className="text-[12px] text-ink-3">
-                {t("games.screen.liveOff")}{" "}
-                <button
-                  type="button"
-                  className="text-signal underline-offset-2 hover:underline"
-                  onClick={() => {
-                    setScreenTab("live");
-                    setPage("screen");
-                  }}
-                >
-                  {t("games.screen.liveOpen")}
-                </button>
-              </p>
-            )}
             <Switch label={t("games.startCard")} body={t("games.startCard.body")} on={s.settings.startCard} onChange={(startCard) => set({ startCard })} />
             <Switch
               label={t("games.summaryCard")}
@@ -214,6 +196,7 @@ export function Games({ kb }: { kb: KeyboardInfo }) {
               on={s.settings.summaryCard}
               onChange={(summaryCard) => set({ summaryCard })}
             />
+            {s.settings.enabled && (s.settings.startCard || s.settings.summaryCard) && <LiveScreenNote />}
             <CardSample>
               <CardStrip temperature={s.temperature} />
             </CardSample>

@@ -38,6 +38,12 @@ export interface LightingState {
    * lighting setup at a time, so only the most recently edited one counts.
    */
   draft: LightingDraft;
+  /** The light the keyboard had before the last save here: "Undo" brings it
+   *  back as an edit. `null` when there was none in this session, or the app
+   *  doesn't know it. */
+  before: LightSaved | null;
+  /** The draft is that, not saved yet. */
+  back: boolean;
   setTab: (t: LightingTab) => void;
   setTool: (t: PaintTool) => void;
   setEffect: (patch: Partial<EffectRequest>) => void;
@@ -69,7 +75,17 @@ export interface LightingState {
   savePerKeyDraft: () => Promise<void>;
   /** Drop unsaved edits: back to what the keyboard stores, where known. */
   discardDraft: () => void;
+  /** Open the light from before the last save, as an edit: nothing is written
+   *  until it is saved. */
+  goBack: () => void;
+  /** Not that one after all: the light the keyboard has, on its own tab. */
+  stay: () => void;
+  /** Another keyboard is there: nothing to go back to. */
+  forgetBefore: () => void;
 }
+
+/** The light in the keyboard: an effect or a design, never both. */
+export type LightSaved = Pick<LightingState, "appliedEffect" | "savedPerKey">;
 
 /**
  * Where the state lived before it moved to the backend (`lighting.json`,
@@ -225,7 +241,12 @@ export async function initLighting(): Promise<void> {
     console.error(e);
     state ??= readLegacy();
   }
-  if (state) useLighting.setState(state);
+  if (state) {
+    const { appliedEffect, savedPerKey, before } = useLighting.getState();
+    // Read again after a profile or a backup brought another light.
+    const same = sameSaved({ appliedEffect, savedPerKey }, state);
+    useLighting.setState({ ...state, before: same ? before : null, back: false });
+  }
   ready = true;
 }
 
@@ -235,13 +256,36 @@ export const useLighting = create<LightingState>((set, get) => {
     persist({ tab, effect, appliedEffect, perKey, perKeyBrightness, savedPerKey, brush, tool, livePreview, draft });
   };
   const update = (patch: Partial<LightingState>) => {
-    set(patch);
+    // Any other edit, and a save, is no longer just the light from before.
+    set("draft" in patch ? { back: false, ...patch } : patch);
     save();
+  };
+  /** A light was saved: what was there before it can be brought back. */
+  const saved = (now: LightSaved) => {
+    const { appliedEffect, savedPerKey, before } = get();
+    const last = { appliedEffect, savedPerKey };
+    const known = appliedEffect || savedPerKey ? last : null;
+    update({ ...now, draft: null, before: known && sameSaved(known, now) ? before : known });
+  };
+  /** `light` in its editor; `draft`: as an edit. */
+  const open = ({ appliedEffect, savedPerKey }: LightSaved, draft: boolean) => {
+    if (savedPerKey)
+      update({
+        perKey: { ...savedPerKey.colors },
+        perKeyBrightness: savedPerKey.brightness,
+        tab: "per-key",
+        draft: draft ? "per-key" : null,
+        back: draft,
+      });
+    else if (appliedEffect)
+      update({ effect: { ...appliedEffect }, tab: "effects", draft: draft ? "effect" : null, back: draft });
   };
   /** Notes the light last sent as the one saved. */
   let sent = () => {};
   return {
     ...defaults,
+    before: null,
+    back: false,
     setTab: (tab) => update({ tab }),
     setTool: (tool) => update({ tool }),
     // A color without a place in the keyboard's row leaves the last one's.
@@ -249,7 +293,7 @@ export const useLighting = create<LightingState>((set, get) => {
       update({ effect: { ...get().effect, ...(patch.color ? { swatch: undefined } : {}), ...patch }, draft: "effect" }),
     // The keyboard shows one lighting setup at a time: storing an effect
     // replaces the per-key design and vice versa.
-    markApplied: (appliedEffect) => update({ appliedEffect, savedPerKey: null, draft: null }),
+    markApplied: (appliedEffect) => saved({ appliedEffect, savedPerKey: null }),
     followColors: (kb) => {
       const now = followed(kb, get());
       if (now) update(now);
@@ -260,10 +304,12 @@ export const useLighting = create<LightingState>((set, get) => {
         appliedEffect: known ? { ...known } : null,
         savedPerKey: null,
         effect: known && draft !== "effect" ? { ...known } : effect,
+        before: null,
+        back: false,
       });
     },
     markPerKeySaved: (colors, brightness) =>
-      update({ savedPerKey: { colors: { ...colors }, brightness }, appliedEffect: null, draft: null }),
+      saved({ savedPerKey: { colors: { ...colors }, brightness }, appliedEffect: null }),
     revertEffect: () => {
       const { appliedEffect, draft } = get();
       if (appliedEffect) update({ effect: { ...appliedEffect }, draft: draft === "effect" ? null : draft });
@@ -309,6 +355,12 @@ export const useLighting = create<LightingState>((set, get) => {
         update({ perKey: { ...savedPerKey.colors }, perKeyBrightness: savedPerKey.brightness, draft: null });
       else update({ draft: null });
     },
+    goBack: () => {
+      const { before } = get();
+      if (before) open(before, true);
+    },
+    stay: () => open(get(), false),
+    forgetBefore: () => set({ before: null, back: false }),
   };
 });
 
@@ -371,6 +423,18 @@ export function oneMoreLevel(s: Pick<LightingState, "appliedEffect" | "savedPerK
  *  every keyboard, and one starts at 1 or stops at 4 where another has 0–5. */
 export function inRange(level: number, range: LevelRange): number {
   return Math.min(Math.max(level, range.min), range.max);
+}
+
+/** The same light in the keyboard. */
+function sameSaved(a: LightSaved, b: LightSaved): boolean {
+  if (a.savedPerKey || b.savedPerKey)
+    return (
+      !!a.savedPerKey &&
+      !!b.savedPerKey &&
+      a.savedPerKey.brightness === b.savedPerKey.brightness &&
+      sameColors(a.savedPerKey.colors, b.savedPerKey.colors)
+    );
+  return a.appliedEffect && b.appliedEffect ? sameEffect(a.appliedEffect, b.appliedEffect) : a.appliedEffect === b.appliedEffect;
 }
 
 /** Same colours on the same keys (case-insensitive hex). */

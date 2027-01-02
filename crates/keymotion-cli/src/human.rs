@@ -350,6 +350,10 @@ pub fn profile(data: &Value) -> String {
             .iter()
             .map(|p| {
                 let mut line = format!("{}  {}", text(p, "id"), text(p, "name"));
+                // The app calls it that; a command takes its name or its id.
+                if flag(p, "built_in") {
+                    line.push_str(" (the factory settings)");
+                }
                 if let Some(l) = p["lighting"].as_str() {
                     line.push_str(&format!("  lighting: {}", if l == "per_key" { "per key" } else { "effect" }));
                 }

@@ -79,6 +79,21 @@ ilgilendiren bir değişiklik bunu belirtir.
 
 ### Değişti
 
+- **Atamalarınız tek listede:** Tuş atama sayfası, iki katmanda değiştirdiğiniz
+  bütün tuşları, ne yaparsa yapsın, **Kaldır** düğmesiyle gösteriyor. Seçili
+  tuşta da artık gerçek bir düğme var: **Atamayı kaldır**.
+- **Işıklar sayfasında kaydettikten sonra da Geri al:** son kayıttan önceki
+  ışığı getirir; isterseniz onu kaydedersiniz.
+- **Profiller ne yaptığını söylüyor:** “Klavyeye yükle” ve “Şu anki ayarlarla
+  güncelle” yerine **Bu profile geç** ve **Şu anki ayarları buna kaydet** var.
+  Her satırda profilin içindekiler ve ne zaman kaydedildiği yazıyor; geçmeden
+  önceki soru nelerin değişeceğini ve şu anki ayarlarınız hiçbir profilde
+  kayıtlı değilse bunu da söylüyor. “Varsayılan”ın adı artık **Fabrika
+  ayarları**.
+- **Canlı ekran kapalıysa bunu gerektiği yerde görüyorsunuz:** Hatırlatıcılar,
+  Takvim, Oyun oturumu, Odak zamanlayıcısı ve Yapay zekâ ajanları resmin
+  gelmeyeceğini söylüyor ve canlı ekranı oradan açıyor. Hatırlatmanın Windows
+  bildirimi de resminin neden gelmediğini yazıyor.
 - **Parlaklık 5 artık gerçekten en parlak düzey:** 300'den fazla klavye bir
   düzey daha parlak yanabiliyordu. Sizinki onlardan biriyse bir sonraki
   kaydınızda ya da bir profil veya program kuralı onu ayarladığında daha
