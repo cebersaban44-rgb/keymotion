@@ -38,17 +38,15 @@ fn actor(name: &str, dir: &TempDir) -> (Actor, Sim) {
     (actor_with(board, dir), sim)
 }
 
-/// Two turns of the run loop, but for the requests.
+/// Two turns of the run loop, but for the requests. What the driver has to do
+/// at once is done then: the loop would turn without rest otherwise, and never
+/// do it.
 fn look(a: &mut Actor) {
     for _ in 0..2 {
-        a.enumerate();
-        if a.driver_due().is_some_and(|due| Instant::now() >= due) {
-            a.run_driver_due();
-        }
-        if a.hear_due().is_some_and(|due| Instant::now() >= due) {
-            a.hear();
-        }
+        a.next_enumerate = Instant::now();
+        a.pass();
     }
+    assert!(a.driver_due().is_none_or(|due| due > Instant::now()), "still due after its turn");
 }
 
 /// A minute in which nobody does anything.
