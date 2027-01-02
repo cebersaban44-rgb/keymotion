@@ -1563,6 +1563,8 @@ mod tests {
         assert_eq!(link(&["keymotion://update/install"]), Some(Link::Install { token: String::new() }));
         assert_eq!(link(&["keymotion://open"]), Some(Link::Open));
         assert_eq!(link(&["C:\\x\\keymotion.exe", "keymotion://inbox"]), Some(Link::Inbox { id: None }));
+        assert_eq!(link(&["x.exe", ADDRESS_KEYMAP]), Some(Link::Keymap));
+        assert_eq!(Link::Keymap.address().as_deref(), Some(ADDRESS_KEYMAP), "another copy opens it there too");
         assert_eq!(link(&["KEYMOTION://Inbox/"]), Some(Link::Inbox { id: None }));
         assert_eq!(link(&["C:\\x\\keymotion.exe", "keymotion://background"]), Some(Link::Background));
         assert_eq!(link(&["KEYMOTION://Background/"]), Some(Link::Background));
