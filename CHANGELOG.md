@@ -57,6 +57,8 @@ are only on GitHub. A change that concerns only one of them says so.
   own row of colors can then be changed on the Lighting page. Other brands'
   keyboards on this platform are recognized. Keymotion can't change those yet;
   the details you send help us get there.
+- On the AK820 V2, the AK980 MAX and the AK820, music, gauge, focus, game and
+  alert lights don't work yet. Their pages say so.
 - **Help with connecting the cable:** with only a 2.4 GHz receiver or
   Bluetooth connected, Keymotion shows each step and says when it found the
   keyboard. It now notices the receivers of AULA, EPOMAKER and other brands
@@ -115,9 +117,10 @@ are only on GitHub. A change that concerns only one of them says so.
   only its Fn layer stays closed, and the rest works, as on the Epomaker HE80.
   The same goes for many AULA models and for keyboards without lights or
   macros. Found and measured by nqble.
-- **A connected keyboard that doesn't answer is now shown as such,** with what
-  helps: unplug the cable, wait 10 seconds, plug it back in. Until now, a save
-  only said that something went wrong.
+- **A connected keyboard that doesn't answer is now shown as such,** with
+  what helps, on every page that saves to it: unplug the cable, wait 10
+  seconds, plug it back in. Until now, a save only said that something went
+  wrong.
 - **Saving keys while live lighting is on:** on the AK980 PRO with firmware
   1.06, key mapping could fail to save while music mode, agent lights or
   another live light was on. Keymotion now pauses the live lights for a few
@@ -138,8 +141,9 @@ are only on GitHub. A change that concerns only one of them says so.
   all the same.
 - The test guide no longer loses a step when you click through it quickly.
 - **Keyboards are no longer offered what they don't have,** such as lights on
-  models sold without them, or macros, colors and effects they lack. The keys
-  Home and End can be set on the K68, K980, SZ75 and Womier M98.
+  models sold without them, screen cards on keyboards without a screen, or
+  macros, colors and effects they lack. The keys Home and End can be set on the
+  K68, K980, SZ75 and Womier M98.
 - Pictures go to the screen in the size and the color order the keyboard
   itself asks for, and are shown in your screen's own shape.
 - A keyboard without a battery no longer shows a battery level, and one that
@@ -153,6 +157,8 @@ are only on GitHub. A change that concerns only one of them says so.
   shown as soon as Keymotion opens, and the notification comes once the window
   isn't in front. When the inbox says a new version is out, Keymotion looks
   for it right away.
+- The Tab key and screen readers no longer leave an open question for the page
+  behind it.
 - A Bluetooth mouse is no longer listed as a keyboard.
 - A version that couldn't be installed by itself is tried again a day later,
   not every hour.

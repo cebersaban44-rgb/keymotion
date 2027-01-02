@@ -37,6 +37,7 @@ import { useLive } from "../lib/live";
 import { gameStartCard, gameSummaryCard, gameWords } from "../lib/liveCards";
 import { fromHex, toHex } from "../lib/pomodoroLights";
 import { profileName, useProfiles } from "../lib/profiles";
+import { lacksCards, lacksLive } from "../lib/features";
 import { useApp } from "../lib/store";
 import { LolLights, hasSpecialLights } from "./GamesLol";
 import { Row, Switch } from "./gamesRows";
@@ -86,6 +87,9 @@ export function Games({ kb }: { kb: KeyboardInfo }) {
   const words = { hours: t("games.time.hours"), minutes: t("games.time.minutes"), less: t("games.time.less") };
   const time = (ms: number) => playTime(ms, words);
   const usb = kb.connection === "usb" && kb.hasCommandChannel;
+  // What the keyboard can't show: lights on its keys, cards.
+  const dark = lacksLive(kb);
+  const noCards = lacksCards(kb);
   const session = s.session;
   const status: MessageKey = !s.settings.enabled
     ? "games.status.off"
@@ -103,7 +107,7 @@ export function Games({ kb }: { kb: KeyboardInfo }) {
     <div className="flex flex-col gap-6" data-games>
       <header className="flex flex-col gap-2">
         <h1 className="page-title">{t("nav.games")}</h1>
-        <p className="page-desc">{t("games.body")}</p>
+        <p className="page-desc">{t(noCards ? "games.body.noScreen" : "games.body")}</p>
       </header>
       <LiveLightsNotice />
       <CoveredNote page="games" />
@@ -131,7 +135,7 @@ export function Games({ kb }: { kb: KeyboardInfo }) {
           {session && (
             <p className="text-[12px] text-ink-3" data-games-card-status={session.card}>
               {[
-                cardStatus && t(cardStatus),
+                cardStatus && !noCards && t(cardStatus),
                 session.gpuAvg != null ? `${t("games.card.gpu")} ${t("games.card.avg")} ${percent(Math.round(session.gpuAvg))}` : null,
                 session.cpuPeak != null ? `${t("games.card.cpu")} ${t("games.card.peak")} ${percent(Math.round(session.cpuPeak))}` : null,
               ]
@@ -174,7 +178,7 @@ export function Games({ kb }: { kb: KeyboardInfo }) {
             onQuiet={(g, on) =>
               set({ quietGames: on ? [...s.settings.quietGames, g.key] : s.settings.quietGames.filter((k) => k.toLowerCase() !== g.key.toLowerCase()) })
             }
-            special={(g) => (hasSpecialLights(g.key) ? <LolLights kb={kb} usb={usb} settings={s.settings} set={set} /> : null)}
+            special={(g) => (hasSpecialLights(g.key) && !dark ? <LolLights kb={kb} usb={usb} settings={s.settings} set={set} /> : null)}
           />
           <AddGame state={s} mark={(path, name, game) => mark(path, name, game).catch(console.error)} />
           <Row icon={RefreshCw} title={t("games.launchers")} body={t("games.launchers.body")} checked={s.settings.launchers} onChange={(launchers) => set({ launchers })}>
@@ -187,7 +191,7 @@ export function Games({ kb }: { kb: KeyboardInfo }) {
             )}
           </Row>
 
-          <Row icon={Monitor} title={t("games.screen")} body={t("games.screen.body")}>
+          {!noCards && <Row icon={Monitor} title={t("games.screen")} body={t("games.screen.body")}>
             {!liveOn && (
               <p className="text-[12px] text-ink-3">
                 {t("games.screen.liveOff")}{" "}
@@ -214,10 +218,13 @@ export function Games({ kb }: { kb: KeyboardInfo }) {
               <CardStrip temperature={s.temperature} />
             </CardSample>
             {drawError && <p className="text-[12px] text-danger">{t("games.drawError")}</p>}
-          </Row>
+          </Row>}
 
-          <Lights kb={kb} usb={usb} settings={s.settings} set={set} profiles={profiles} />
-
+          {dark ? (
+            <Row icon={Sparkles} title={t("games.lights")} body={t(s.settings.lights === "own" ? "lack.live.off" : "lack.live.kept")} />
+          ) : (
+            <Lights kb={kb} usb={usb} settings={s.settings} set={set} profiles={profiles} />
+          )}
 
           <Row icon={ShieldCheck} title={t("games.quiet")} body={t("games.quiet.body")} checked={s.settings.quiet} onChange={(quiet) => set({ quiet })}>
             {/* It applies to quiet mode for every game and for one game. */}
@@ -360,7 +367,7 @@ function GameList({
             <li key={g.key} className="flex flex-col gap-3 px-3 py-2 text-[13px]" data-game={g.name}>
               <div className="flex flex-wrap items-center gap-3">
               <ProgramIcon path={g.exe} fallback={Gamepad2} className="text-ink-3" />
-              <span className="flex min-w-0 flex-1 flex-col">
+              <span className="flex min-w-[140px] flex-1 flex-col">
                 <span className="truncate font-medium">{g.name}</span>
                 {profileOf(g) && (
                   <span className="truncate text-[11px] text-ink-3" data-game-profile>

@@ -22,7 +22,7 @@ import { useNow } from "../components/nowkeys/useNow";
 import { useNowPanel } from "../lib/nowPanel";
 import { useGuideInvite } from "../lib/aaGuide";
 import { guideOffered, isFamily } from "../lib/aaGuideRules";
-import { featureReason, lacks } from "../lib/features";
+import { featureReason, lacks, lacksLive, nothingOpen } from "../lib/features";
 import { hidFromCode } from "../lib/hidCodes";
 import { connectionKey, listOf, modelTitle, percent, useAgo, useT } from "../lib/i18n";
 import { useMirror } from "../lib/mirror";
@@ -179,9 +179,12 @@ export function Overview({ kb }: { kb: KeyboardInfo }) {
   const live = usb && kb.hasCommandChannel && kb.features.includes("lighting") && !!kb.geometry;
   // Sold without lights: the line under the drawing says so, and the rows
   // about its light have nothing to offer.
-  const unlit = lacks(kb, "gauges") && !isFamily(kb.modelId);
+  const unlit = lacks(kb, "lighting.effect") && !isFamily(kb.modelId);
+  // Its colors can't be read, or not before its owner tried something in the
+  // guide (device.rs `send_mirror`): the drawing is dark and says why.
+  const unread = live && (!kb.facts.colorsReadBack ? "overview.kb.unread" : nothingOpen(kb) ? "overview.kb.untried" : null);
   // One that doesn't answer isn't asked, and its last colors are not drawn.
-  const mirror = useMirror(live && !kb.stalled, kb.facts.redReadBackIsOpen);
+  const mirror = useMirror(live && !unread && !kb.stalled, kb.facts.redReadBackIsOpen);
   const now = useNow();
   const showNow = useNowPanel((s) => s.show);
   const pressed = usePressedKeys(kb.geometry ?? null);
@@ -287,10 +290,10 @@ export function Overview({ kb }: { kb: KeyboardInfo }) {
         )}
         {kb.geometry && (
           <div className="dev-live">
-            <span className="flex items-center gap-2" data-overview-live={live ? (onPress ? "on-press" : lightsOff ? "off" : "on") : "unavailable"}>
+            <span className="flex items-center gap-2" data-overview-live={live ? (unread ? "unread" : onPress ? "on-press" : lightsOff ? "off" : "on") : "unavailable"}>
               <span className={`h-[7px] w-[7px] rounded-full ${live && mirror ? "bg-ok" : "bg-ink-3"}`} aria-hidden />
-              {unlit ? t("lack.lights.title") : kb.stalled ? t("overview.kb.stalled") : !live ? t("overview.kb.usbOnly") : now && (now.main || now.over.length > 0) ? t("now.live", { name: now.said.name }) : onPress ? t("overview.kb.onPress") : lightsOff ? t("overview.kb.off") : t("overview.kb.live")}
-              {live && !kb.stalled && now && (
+              {unlit ? t("lack.lights.title") : kb.stalled ? t("overview.kb.stalled") : !live ? t("overview.kb.usbOnly") : now && (now.main || now.over.length > 0) ? t("now.live", { name: now.said.name }) : unread ? t(unread) : onPress ? t("overview.kb.onPress") : lightsOff ? t("overview.kb.off") : t("overview.kb.live")}
+              {live && !kb.stalled && now && now.away !== "lacks" && (
                 <button type="button" className="link" onClick={showNow} data-now-open data-overview-why>
                   {t("now.why")}
                 </button>
@@ -334,7 +337,7 @@ export function Overview({ kb }: { kb: KeyboardInfo }) {
           <FocusRow />
           <CalendarRow />
           <RemindersRow />
-          {!unlit && <GaugesRow geometry={kb.geometry ?? null} usb={usb && kb.hasCommandChannel} />}
+          {!lacksLive(kb) && <GaugesRow geometry={kb.geometry ?? null} usb={usb && kb.hasCommandChannel} />}
           {kb.screen && <ScreenRow cards={featureReason(kb, "screen.live") !== "unsupported"} />}
           <ProfileRow modelId={kb.modelId} />
         </Rows>

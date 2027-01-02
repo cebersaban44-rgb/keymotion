@@ -13,7 +13,7 @@ import { useLighting } from "../../lib/lighting";
 import { pictureBox } from "../../lib/screenImport";
 import { extractPalette, lightDesign, type LightMatch } from "../../lib/screenPalette";
 import { useApp } from "../../lib/store";
-import { FramePlayer, loadFrames, pickThumb, useItemName } from "./common";
+import { Ask, FramePlayer, loadFrames, pickThumb, useItemName } from "./common";
 
 const OPTIONS: { id: LightMatch; title: MessageKey; body: MessageKey }[] = [
   { id: "gradient", title: "sc.lm.gradient", body: "sc.lm.gradientBody" },
@@ -74,15 +74,7 @@ export function MatchLightsDialog({
   };
 
   return (
-    <motion.div
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
-      className="fixed inset-0 z-50 flex items-center justify-center dlg-smoke p-6"
-      role="dialog"
-      aria-modal
-      aria-labelledby="lm-title"
-    >
+    <Ask aria-labelledby="lm-title">
       <motion.div initial={{ scale: 0.97, y: 8 }} animate={{ scale: 1, y: 0 }} className="dlg flex w-[800px] max-w-[94vw] flex-col gap-4 p-6">
         <div className="flex items-start justify-between gap-4">
           <div>
@@ -173,6 +165,6 @@ export function MatchLightsDialog({
           </button>
         </div>
       </motion.div>
-    </motion.div>
+    </Ask>
   );
 }

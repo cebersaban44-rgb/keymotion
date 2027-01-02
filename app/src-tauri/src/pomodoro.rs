@@ -28,8 +28,8 @@
 
 use crate::device::{Beat, DeviceHandle, LightLayer, LiveFrame, Request};
 use crate::dto::{
-    Connection, PomodoroBlock, PomodoroCard, PomodoroCardKind, PomodoroEndScreen, PomodoroMotion, PomodoroPhase,
-    PomodoroSettings, PomodoroState, PomodoroStatus, PomodoroSummary, PomodoroTransition,
+    PomodoroBlock, PomodoroCard, PomodoroCardKind, PomodoroEndScreen, PomodoroMotion, PomodoroPhase, PomodoroSettings,
+    PomodoroState, PomodoroStatus, PomodoroSummary, PomodoroTransition,
 };
 use crate::live::{now_ms, LiveHandle};
 use crate::settings;
@@ -923,12 +923,11 @@ impl PomodoroHandle {
     /// Key layout of the keyboard on the USB cable (the only connection that
     /// takes live frames), cached per model.
     fn key_map(&self, inner: &mut Inner, device: &DeviceHandle) -> Option<KeyMap> {
-        let model_id = device.snapshot.lock().ok().and_then(|s| {
-            s.keyboards
-                .iter()
-                .find(|k| k.connection == Connection::Usb && k.has_command_channel)
-                .map(|k| k.model_id.clone())
-        })?;
+        let model_id = device
+            .snapshot
+            .lock()
+            .ok()
+            .and_then(|s| s.keyboards.iter().find(|k| k.takes_live_lights()).map(|k| k.model_id.clone()))?;
         if inner.model.as_ref().is_none_or(|(id, _)| *id != model_id) {
             let model = kb_devices::catalogue().ok()?.iter().find(|m| m.id == model_id)?;
             inner.model = Some((model_id, KeyMap::of(model)));

@@ -25,7 +25,7 @@ import { writeBlock } from "../lib/aa";
 import { guideOffered, isFamily } from "../lib/aaGuideRules";
 import { differencesOf } from "../lib/differences";
 import { isAk980 } from "../lib/panel";
-import { CONNECTIONS, connectionRows, type RowCell } from "../lib/features";
+import { CONNECTIONS, connectionRows, nothingOpen, type RowCell } from "../lib/features";
 import { connectionKey, modelTitle, percent, useAgo, useT, type MessageKey } from "../lib/i18n";
 import { unchooseKeyboard } from "../lib/ipc";
 
@@ -42,9 +42,12 @@ const CHANNEL_KEY: Record<string, string> = { "1": "Fn+Q", "2": "Fn+W" };
 export function connectionSummary(kb: KeyboardInfo): MessageKey {
   if (kb.stalled) return "conn.summary.stalled";
   if (kb.connection === "usb") {
-    if (isFamily(kb.modelId)) return "conn.summary.family";
+    if (isFamily(kb.modelId)) return nothingOpen(kb) ? "conn.summary.family.untried" : "conn.summary.family";
     if (!kb.facts.writable) return "err.noWriter";
-    return kb.trial?.standing === "untested" ? "conn.summary.untried" : "conn.summary.usb";
+    if (nothingOpen(kb)) return "conn.summary.untried";
+    // What it does otherwise, or waits for the guide, is said further down.
+    if (differencesOf(kb).length > 0) return "conn.summary.some";
+    return kb.trial?.standing === "untested" && kb.featureStates.some((f) => f.reason === "untested") ? "conn.summary.partly" : "conn.summary.usb";
   }
   if (kb.connection === "bluetooth") return "conn.summary.bluetooth";
   switch (kb.link) {
@@ -150,7 +153,8 @@ export function Connection({ kb }: { kb: KeyboardInfo }) {
       cell: (c: Conn): Cell => {
         // A keyboard that reports its battery on the cable ("AA") offers it there.
         if (r.row === "battery" && featuresOf(c).includes("battery")) return "yes";
-        return r.row === "live" && !kb.facts.liveLights ? "no" : r.cell(c);
+        // No live light without the place of its keys either.
+        return r.row === "live" && (!kb.facts.liveLights || !kb.geometry) ? "no" : r.cell(c);
       },
     })),
   ];

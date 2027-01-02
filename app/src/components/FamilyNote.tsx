@@ -10,7 +10,7 @@ import type { KeyboardInfo } from "../bindings/KeyboardInfo";
 import type { UnsupportedKeyboard } from "../bindings/UnsupportedKeyboard";
 import { isFamily } from "../lib/aaGuideRules";
 import { dismissCard, useCatch } from "../lib/catchCards";
-import { lacks } from "../lib/features";
+import { lacks, lacksLive } from "../lib/features";
 import { modelTitle, useT, type MessageKey } from "../lib/i18n";
 import { useUnsupported } from "../lib/report";
 import { useApp, type PageId } from "../lib/store";
@@ -96,14 +96,14 @@ const PAGE: Partial<Record<PageId, Missing>> = {
   screen: "screen",
 };
 
-/** Above such a page, for a keyboard without a model file, or one sold
- *  without key lights. */
+/** Above such a page, for a keyboard without a model file, one sold without
+ *  key lights, or one whose keys can't show live lights. */
 export function PageFamilyNote({ page, kb }: { page: PageId; kb: KeyboardInfo | null }) {
   const missing = PAGE[page];
-  if (kb && missing === "live" && !isFamily(kb.modelId) && lacks(kb, "gauges")) {
+  if (kb && missing === "live" && !isFamily(kb.modelId) && lacksLive(kb)) {
     return (
       <div className="mb-5">
-        <LackNote kb={kb} missing="lights" />
+        <LackNote kb={kb} missing={lacks(kb, "lighting.effect") ? "lights" : "live"} />
       </div>
     );
   }

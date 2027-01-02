@@ -22,7 +22,7 @@ import { pictureBox, uploadSeconds } from "../../lib/screenImport";
 import { useWriteBlock } from "../../lib/aa";
 import { calendarStatus } from "./CalendarPanel";
 import { useClockAsk } from "./Safety";
-import { FramePlayer, Hint, fmtSeconds, loadFrames, pickThumb, useItemName, useNow } from "./common";
+import { Ask, FramePlayer, Hint, fmtSeconds, loadFrames, pickThumb, useItemName, useNow } from "./common";
 import { errorMessage } from "../../lib/errors";
 
 const PLANS: { id: LivePlan; label: MessageKey; years: MessageKey }[] = [
@@ -470,15 +470,7 @@ function TurnOff({
     };
   }, [restore.id, restore.frames, onCancel]);
   return (
-    <motion.div
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
-      className="fixed inset-0 z-50 flex items-center justify-center dlg-smoke p-6"
-      role="dialog"
-      aria-modal
-      aria-labelledby="live-off-title"
-    >
+    <Ask aria-labelledby="live-off-title">
       <motion.div initial={{ scale: 0.97, y: 8 }} animate={{ scale: 1, y: 0 }} className="dlg flex w-[500px] max-w-full flex-col gap-4 p-6">
         <div className="flex items-start justify-between gap-3">
           <h2 id="live-off-title" className="subtitle">
@@ -526,7 +518,7 @@ function TurnOff({
           </button>
         </div>
       </motion.div>
-    </motion.div>
+    </Ask>
   );
 }
 

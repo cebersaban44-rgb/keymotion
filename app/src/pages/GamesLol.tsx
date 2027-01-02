@@ -23,6 +23,7 @@ import { gameSummaryCard, gameWords } from "../lib/liveCards";
 import { hasFRow } from "../lib/keyRows";
 import { RowsNote } from "../components/RowsNote";
 import { fromHex, toHex } from "../lib/pomodoroLights";
+import { lacksCards } from "../lib/features";
 import { useApp } from "../lib/store";
 import { Switch } from "./gamesRows";
 import { CardSample, FramePlayer } from "./screen/common";
@@ -226,9 +227,11 @@ export function LolLights({
               ))}
             </div>
           )}
-          <CardSample>
-            <LolCard />
-          </CardSample>
+          {!lacksCards(kb) && (
+            <CardSample>
+              <LolCard />
+            </CardSample>
+          )}
           <p className="text-[12px] text-ink-3">{t("games.lol.never")}</p>
         </>
       )}

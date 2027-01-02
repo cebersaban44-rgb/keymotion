@@ -3,4 +3,4 @@
 /**
  * Whether the agents' lights show as they are now, and why not.
  */
-export type AgentLights = "shown" | "noKeyboard" | "needsUsb" | "game" | "nightDim" | "nightOff";
+export type AgentLights = "shown" | "noKeyboard" | "needsUsb" | "unsupported" | "game" | "nightDim" | "nightOff";

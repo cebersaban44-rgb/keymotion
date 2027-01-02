@@ -10,6 +10,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useRef, type SyntheticEvent } from "react";
 import type { UpdateMode } from "../bindings/UpdateMode";
 import type { UpdateState } from "../bindings/UpdateState";
+import { useReturnFocus } from "../lib/focus";
 import { intlTag, useAgo, useT, type Locale, type MessageKey, type Translate } from "../lib/i18n";
 import { openLink, openWindowsPage } from "../lib/ipc";
 import { useApp } from "../lib/store";
@@ -309,6 +310,7 @@ export function UpdateDialog() {
   const primary = useRef<HTMLButtonElement>(null);
   const st = state?.status;
   const open = dialogShows(dialog, st) && !!st;
+  useReturnFocus(open);
   const version = st && "version" in st ? st.version : null;
   // The notes come with the version found; keep them while it downloads.
   const found = useRef<{ version: string; notes: string | null; dateMs: number | null } | null>(null);

@@ -56,6 +56,8 @@ ilgilendiren bir değişiklik bunu belirtir.
   renk sırası da sonra Işıklar sayfasında değiştirilebilir. Başka markaların
   bu platformdaki klavyeleri de tanınıyor. Keymotion onlarda henüz değişiklik
   yapamıyor; gönderdiğiniz bilgiler buna yardım ediyor.
+- AK820 V2, AK980 MAX ve AK820'de müzik, gösterge, odak, oyun ve uyarı
+  ışıkları henüz çalışmıyor; sayfalarında da bu yazıyor.
 - **Kabloyu takmaya yardım:** yalnız 2.4 GHz alıcı ya da Bluetooth bağlıyken
   Keymotion adımları tek tek gösterir, klavyeyi bulunca söyler. AULA, EPOMAKER
   ve başka markaların alıcılarını da artık fark eder.
@@ -112,9 +114,10 @@ ilgilendiren bir değişiklik bunu belirtir.
   çalışıyor; Epomaker HE80 böyle bir klavye. Aynısı birçok AULA modeli ile
   ışığı ya da makrosu olmayan klavyeler için de geçerli. Hatayı nqble buldu ve
   ölçtü.
-- **Bağlı olup yanıt vermeyen klavye artık öyle gösteriliyor,** işe yarayan
-  adımla birlikte: kabloyu çıkarın, 10 saniye bekleyin, yeniden takın. Şimdiye
-  kadar kaydederken yalnız işlemin tamamlanamadığı yazıyordu.
+- **Bağlı olup yanıt vermeyen klavye artık öyle gösteriliyor,** klavyeye
+  kaydeden her sayfada işe yarayan adımla birlikte: kabloyu çıkarın, 10 saniye
+  bekleyin, yeniden takın. Şimdiye kadar kaydederken yalnız işlemin
+  tamamlanamadığı yazıyordu.
 - **Canlı ışık açıkken tuş kaydetme:** klavye yazılımı 1.06 olan AK980 PRO'da
   müzik modu, ajan ışıkları ya da başka bir canlı ışık açıkken tuş ataması
   kaydedilemeyebiliyordu. Keymotion artık önce canlı ışıkları birkaç saniye
@@ -134,7 +137,8 @@ ilgilendiren bir değişiklik bunu belirtir.
   değişiminde yeniden yazılmıyor; tuşları ve makroları yine yükleniyor.
 - Deneme rehberinde hızlı ilerleyince adım artık kaybolmuyor.
 - **Klavyelere artık sahip olmadıkları bir özellik sunulmuyor:** ışıksız
-  satılan modelde ışık, klavyede olmayan makro, renk ya da efekt görünmüyor.
+  satılan modelde ışık, ekransız klavyede ekran kartı, klavyede olmayan makro,
+  renk ya da efekt görünmüyor.
   K68, K980, SZ75 ve Womier M98'de Home ve End tuşları da atanabiliyor.
 - Resimler ekrana klavyenin kendisinin istediği boyutta ve renk sırasıyla
   gidiyor, sayfada da ekranınızın biçiminde görünüyor.
@@ -149,6 +153,8 @@ ilgilendiren bir değişiklik bunu belirtir.
 - **Yeni sürüm haberi artık kaybolmuyor** (GitHub kopyası): Keymotion açılır
   açılmaz görünüyor, bildirim pencere önde değilken geliyor. Gelen kutusu yeni
   bir sürüm çıktığını söyleyince Keymotion hemen bakıyor.
+- Sekme (Tab) tuşu ve ekran okuyucular, açık bir sorudan arkasındaki sayfaya
+  artık geçmiyor.
 - Bluetooth fare artık klavye olarak listelenmiyor.
 - Kendiliğinden kurulamayan bir sürüm her saat değil, bir gün sonra yeniden
   deneniyor.

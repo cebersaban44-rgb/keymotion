@@ -1,7 +1,8 @@
 import { AlertTriangle, Loader2, Save } from "lucide-react";
-import { motion } from "motion/react";
+import { motion, useIsPresent } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import { writeBlock } from "../lib/aa";
+import { useReturnFocus } from "../lib/focus";
 import { useT } from "../lib/i18n";
 import { closeWindow } from "../lib/ipc";
 import { useActiveKeyboard } from "../lib/store";
@@ -17,6 +18,7 @@ import { ErrorText } from "./ErrorText";
  */
 export function UnsavedDialog({ items, onCancel }: { items: UnsavedItem[]; onCancel: () => void }) {
   const t = useT();
+  useReturnFocus(useIsPresent());
   const kb = useActiveKeyboard();
   const usb = kb?.connection === "usb" && kb.hasCommandChannel;
   // An "AA" keyboard that takes no writes: like no cable, with its reason.

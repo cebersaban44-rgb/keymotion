@@ -26,7 +26,6 @@
 use crate::device::{DeviceHandle, LightLayer, LiveFrame, Request};
 use crate::dto::{
     CalendarCard, CalendarEvent, CalendarProvider, CalendarSettings, CalendarSourceInfo, CalendarState, CalendarUntil,
-    Connection,
 };
 use crate::ics::{self, Occurrence};
 use crate::live::{now_ms, LiveHandle};
@@ -882,12 +881,11 @@ impl CalendarHandle {
 
     /// Key ids of the keyboard on the USB cable, cached per model.
     fn usb_keys(&self, inner: &mut Inner, device: &DeviceHandle) -> Option<Arc<HashMap<String, u8>>> {
-        let model_id = device.snapshot.lock().ok().and_then(|s| {
-            s.keyboards
-                .iter()
-                .find(|k| k.connection == Connection::Usb && k.has_command_channel)
-                .map(|k| k.model_id.clone())
-        })?;
+        let model_id = device
+            .snapshot
+            .lock()
+            .ok()
+            .and_then(|s| s.keyboards.iter().find(|k| k.takes_live_lights()).map(|k| k.model_id.clone()))?;
         if inner.model.as_ref().is_none_or(|(id, _)| *id != model_id) {
             let model = kb_devices::catalogue().ok()?.iter().find(|m| m.id == model_id)?;
             let keys = model

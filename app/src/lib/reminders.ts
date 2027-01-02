@@ -127,6 +127,13 @@ export function dayWord(ms: number, t: (k: MessageKey) => string, locale: string
   return d.toLocaleDateString(locale, { day: "numeric", month: "short" });
 }
 
+/** The same inside a sentence: "tomorrow" in small letters; a date keeps its
+ *  own ("Jan 4"). */
+export function dayInside(ms: number, t: (k: MessageKey) => string, locale: string) {
+  const day = dayWord(ms, t, locale);
+  return [t("reminder.today"), t("reminder.tomorrow")].includes(day) ? day.toLocaleLowerCase(locale) : day;
+}
+
 /** How a reminder repeats, in words. */
 export function whenText(w: ReminderWhen, t: Translate, locale: string) {
   switch (w.kind) {

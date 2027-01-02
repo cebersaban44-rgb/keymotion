@@ -25,7 +25,7 @@
 
 use crate::device::{Beat, DeviceHandle, LightLayer, LiveFrame, Request};
 use crate::dto::{
-    Connection, LedColor, MusicMode, MusicPalette, MusicRest, MusicSettings, MusicSilence, MusicState, MusicStatus,
+    KeyboardInfo, LedColor, MusicMode, MusicPalette, MusicRest, MusicSettings, MusicSilence, MusicState, MusicStatus,
 };
 use crate::games::GamesHandle;
 use crate::settings;
@@ -761,8 +761,13 @@ impl MusicHandle {
     fn tick(&self, device: &DeviceHandle, games: &GamesHandle, ears: &mut Ears) -> Duration {
         let now = mono_ms();
         let (in_front, quiet) = (games.playing_in_front(), games.quiet_now());
-        let (watched, settings, usb) = match self.inner.lock() {
-            Ok(mut i) => (i.watched, i.settings.clone(), self.usb_keys(&mut i, device)),
+        let (watched, settings, usb, drawn) = match self.inner.lock() {
+            Ok(mut i) => {
+                let usb = self.keys_of(&mut i, device, KeyboardInfo::takes_live_lights);
+                // The page's preview, on a keyboard the lights don't go to.
+                let drawn = usb.clone().or_else(|| self.keys_of(&mut i, device, |k| k.geometry.is_some()));
+                (i.watched, i.settings.clone(), usb, drawn.or_else(fallback_keys))
+            }
             Err(_) => return IDLE,
         };
         let game = (settings.pause_in_games && in_front) || quiet;
@@ -783,8 +788,7 @@ impl MusicHandle {
                 let db = (h.sound == Sound::Open && !h.muted).then_some(h.levels.db);
                 let showing = inner.silence.step(db, now);
                 let moment = inner.tracker.step(&h.levels, now / 1000.0);
-                let keys = usb.clone().or_else(fallback_keys);
-                let lights = match keys.as_deref() {
+                let lights = match drawn.as_deref() {
                     _ if game => None,
                     Some(k) if showing => Some(frame(k, &moment, &s, now / 1000.0)),
                     Some(k) => quiet_frame(k, &s),
@@ -823,15 +827,19 @@ impl MusicHandle {
         }
     }
 
-    /// Keys of the keyboard on the USB cable (the only connection that takes
-    /// live frames), cached per model.
-    fn usb_keys(&self, inner: &mut Inner, device: &DeviceHandle) -> Option<Arc<Keys>> {
-        let model_id = device.snapshot.lock().ok().and_then(|s| {
-            s.keyboards
-                .iter()
-                .find(|k| k.connection == Connection::Usb && k.has_command_channel)
-                .map(|k| k.model_id.clone())
-        })?;
+    /// Keys of the first keyboard that `which` picks, cached per model. Only
+    /// one that `takes_live_lights` gets the frames.
+    fn keys_of(
+        &self,
+        inner: &mut Inner,
+        device: &DeviceHandle,
+        which: impl Fn(&KeyboardInfo) -> bool,
+    ) -> Option<Arc<Keys>> {
+        let model_id = device
+            .snapshot
+            .lock()
+            .ok()
+            .and_then(|s| s.keyboards.iter().find(|k| which(k)).map(|k| k.model_id.clone()))?;
         if inner.model.as_ref().is_none_or(|(id, _)| *id != model_id) {
             let model = kb_devices::catalogue().ok()?.iter().find(|m| m.id == model_id)?;
             inner.model = Some((model_id, Arc::new(Keys::of(model))));
