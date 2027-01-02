@@ -431,7 +431,7 @@ fn next_wait(lib: &mut ScreenLibrary, rt: &Runtime, record: Option<&str>, takes_
         // card wake the worker.
         return IDLE;
     }
-    if rt.restore.is_some() && !elsewhere {
+    if rt.restore.is_some() && !(elsewhere && rt.restore_auto.is_some()) {
         return Duration::from_millis(rt.retry_at.map_or(0.0, |t| (t - now).max(0.0)) as u64);
     }
     let back = rt.back.as_ref().filter(|_| !elsewhere);
@@ -451,9 +451,12 @@ fn next_wait(lib: &mut ScreenLibrary, rt: &Runtime, record: Option<&str>, takes_
     if let Some(ms) = back.and_then(|b| back_wait(lib, rt, b, now)) {
         wait = wait.min(ms);
     }
-    if let Some(ms) = rt.pending.as_ref().and_then(|p| pending_wait(lib, p, now)) {
-        wait = wait.min(ms + 50.0);
-    }
+    wait = wait.min(match rt.pending.as_ref().and_then(|p| pending_wait(lib, p, now)) {
+        Some(ms) if !rt.send_now => ms + 50.0,
+        // It can go: the worker sleeps only for what holds it up
+        // ([`LiveHandle::held_up`]).
+        _ => rt.retry_at.map_or(0.0, |t| (t - now).max(0.0)),
+    });
     Duration::from_millis(wait.max(0.0) as u64)
 }
 
@@ -960,7 +963,8 @@ impl LiveHandle {
                 // Waits for the user's answer (the state says so).
                 return false;
             }
-            if record.as_deref().is_some_and(|r| lib.live_card_elsewhere(r)) {
+            // By itself only on the keyboard the card is on.
+            if rt.restore_auto.is_some() && record.as_deref().is_some_and(|r| lib.live_card_elsewhere(r)) {
                 return false;
             }
             if rt.restore.is_some() && self.waits(&mut rt, now) {
@@ -1267,6 +1271,7 @@ mod tests {
         let due = [
             ("a put-back asked for", Runtime { restore: Some("own".into()), ..Runtime::default() }),
             ("a planned return", Runtime { back: Some(back), ..Runtime::default() }),
+            ("a card", Runtime { pending: Some(card()), ..Runtime::default() }),
             (
                 "a card to be tried again",
                 Runtime { pending: Some(card()), retry_at: Some(now - 1.0), ..Runtime::default() },
@@ -1651,7 +1656,7 @@ mod tests {
         let now = now_ms();
         for rt in [
             Runtime { back: Some(LiveBack { source: "calendar".into(), at_ms: now - 1.0 }), ..Runtime::default() },
-            Runtime { restore: Some(STILL_ID.into()), ..Runtime::default() },
+            Runtime { restore: Some(STILL_ID.into()), restore_auto: Some("calendar".into()), ..Runtime::default() },
         ] {
             assert_eq!(next_wait(&mut lib, &rt, Some("m"), true, now), Duration::ZERO);
             assert_eq!(next_wait(&mut lib, &rt, Some("another"), true, now), IDLE, "not on that one");

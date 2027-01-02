@@ -49,7 +49,7 @@ impl LightFirst {
     /// For how long (ms) a light still says something, `None` when none does.
     pub fn left(&self, now: f64) -> Option<f64> {
         let last = self.0.lock().ok()?.iter().copied().fold(0.0, f64::max);
-        (last > 0.0 && now < last + LAST_FRAME).then(|| last + LAST_FRAME - now)
+        (last > 0.0 && now < last + LAST_FRAME).then_some(last + LAST_FRAME - now)
     }
 }
 
