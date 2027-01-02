@@ -23,8 +23,8 @@ The steps are the same on every keyboard Keymotion works with; sizes and limits 
 1. Open **Macros** in the sidebar and click **New macro**. The line at the top shows where you are: **Record it**, **Choose its key**, **Save to keyboard**.
 2. Click **Start recording** and press the keys one after another, with the Keymotion window in front.
 3. Click **End recording** or press the Windows key. The recording also ends when another window comes to the front.
-4. Type a name if you like, up to 40 characters. **Shorten the waits** makes the macro faster; **Bring the waits back** undoes that. Then click **Choose its key**.
-5. Click the key on the keyboard picture, on the base layer or the Fn layer. The page says what that key does now. Under **How should it run?**, choose [how the key runs the macro](#give-a-macro-to-a-key).
+4. Type a name if you like, up to 40 characters, and choose the [speed](#how-fast-a-macro-runs): **Fast**, or **As I recorded it**. Then click **Choose its key**.
+5. Click the key on the keyboard picture. **One key** is for a key on its own, **Fn + a key** for a key pressed while you hold Fn: that key keeps what it does by itself. The page says what that key does now. Under **How should it run?**, choose [how the key runs the macro](#give-a-macro-to-a-key).
 6. Click **Save to keyboard** in the bottom bar, and press the key to try it.
 
 </Steps>
@@ -35,11 +35,30 @@ When there is no room for more keys, the recording ends by itself and says so. O
 
 A macro doesn't need a key right away: click **Leave it without a key for now**, and **Choose its key** in the list later. If you leave the page during a recording, what you recorded so far is kept as a macro without a key.
 
+One key runs a macro, or Fn with a key where the keyboard's Fn layer can be changed. Ctrl, Shift or Alt with a key can't start one, because the keyboard runs the macro itself and ties it to a single key. Inside the macro you can press them together, such as Ctrl + C.
+
+## How fast a macro runs
+
+A new recording is fast by itself: the pauses you made while looking for the keys are not repeated. Under **Speed** you see how long each choice takes:
+
+- **Fast:** each key is down for about 30 ms, and the next one follows within 30 ms, so a word takes less than half a second. The order never changes, and keys that were down at the same time still are.
+- **As I recorded it:** every pause as you made it. Choose it when the macro has to wait for something, such as a window that opens, or when a game needs your exact timing.
+- **With my own waits** appears when you change a wait by hand.
+
+What you did on purpose stays the same in **Fast** too:
+
+- A key you held for half a second or longer is held just as long, with everything that happens meanwhile: walking for two seconds stays two seconds. Ctrl, Shift and Alt stay down around the keys pressed with them.
+- After a shortcut, such as Ctrl + C, the next key comes up to a tenth of a second later, so that the program can keep up.
+- Two clicks of the same mouse button keep the time between them, up to a second: a double click stays one, and two single clicks stay two.
+
+You can change the speed later: click **Edit** in the macro's row. Keymotion remembers the recorded pauses on this computer, also after you have saved the fast macro. Profiles and backups keep only the speed you saved. Macros from an older version stay as they are until you choose **Fast** for them.
+
 ## Edit a macro
 
 Click **Edit** in the macro's row.
 
 - **Keys that run this macro** lists each key with its own way to run it. **Add another key** adds one, and **Remove** gives a key back what it does by itself.
+- **Speed** makes the macro [fast, or as you recorded it](#how-fast-a-macro-runs). It isn't there when both take as long.
 - **Steps** opens the list of steps. Each line is a key that is pressed (down arrow) or released (up arrow), and the wait before the next step, in milliseconds. To change a wait, type a new value in its box, from 10 to 65535 ms.
 - Point at a step to show **Move up**, **Move down** and **Delete step**.
 - **Add keys at the end** records more keys. **Left click**, **Right click** and **Middle click** add a click of that mouse button at the end of the list, on keyboards whose macros can have them. Move it where you need it.

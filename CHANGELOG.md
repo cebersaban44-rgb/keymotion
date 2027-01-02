@@ -87,6 +87,13 @@ are only on GitHub. A change that concerns only one of them says so.
   keys can run one macro, each in its own way. A recording also ends with the
   Windows key, and is kept if you leave the page. A profile whose keys run
   macros takes the macros along.
+- **A new macro is fast by itself:** the pauses you made while looking for the
+  keys are no longer repeated, and a word takes less than half a second. A key
+  you held on purpose is still held as long. "As I recorded it" brings the
+  pauses back, also later; your earlier macros stay as they are until you
+  choose "Fast" for them.
+- **Which keys can run a macro** is said where you choose one: one key, or Fn
+  with a key, which keeps what it does by itself.
 - **Your assignments, in one list:** the Key mapping page shows every key you
   changed, on both layers and whatever it does, each with a **Remove** button.
   The selected key has a real button too: **Remove the assignment**.

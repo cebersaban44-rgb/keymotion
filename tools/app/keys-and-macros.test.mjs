@@ -83,7 +83,7 @@ const backend = {
   },
 };
 
-const app = await loadApp(["keymap.ts", "macros.ts", "keysAndMacros.ts", "beforeSave.ts", "store.ts", "jointSave.ts", "errors.ts", "keyActions.ts"], backend);
+const app = await loadApp(["keymap.ts", "macros.ts", "keysAndMacros.ts", "beforeSave.ts", "store.ts", "jointSave.ts", "errors.ts", "keyActions.ts", "recorder.ts", "macroSpeed.ts"], backend);
 after(() => app.close());
 const { useKeymap, useMacros, useSaving, useBeforeSave, useApp } = app;
 const t = (key, vars = {}) => `${key}${vars.keys ? ` ${vars.keys}` : ""}`;
@@ -389,3 +389,68 @@ test("no step back once another keyboard is there", async () => {
   await connect("aa");
   assert.equal(useBeforeSave.getState().before, null);
 });
+
+/** A, typed slowly: as the recorder hears it, and as it is fast. */
+const SLOW = [
+  { kind: "key-down", code: 4, delayMs: 300 },
+  { kind: "key-up", code: 4, delayMs: 1200 },
+  { kind: "key-down", code: 5, delayMs: 250 },
+  { kind: "key-up", code: 5, delayMs: 30 },
+];
+const waits = (m) => m.steps.map((s) => s.delayMs);
+const { useRecorder } = app;
+const recordedAs = (what, heard = SLOW) => {
+  useRecorder.getState().open(what);
+  useRecorder.getState().start();
+  useRecorder.getState().end(copy(heard));
+  return useRecorder.getState().take.steps;
+};
+
+for (const kind of KINDS) {
+  test(`${kind}: a recording is fast by itself, and its own speed outlives the save and a restart`, async () => {
+    const k = await start(kind);
+    assert.deepEqual(recordedAs({ kind: "new" }).map((s) => s.delayMs), [30, 20, 30, 30]);
+    k.give(F9, useRecorder.getState().use("", "Macro"));
+    await k.save();
+    // The keyboard gets the steps and nothing else.
+    assert.deepEqual(k.on.macros[0].steps, [30, 20, 30, 30].map((delayMs, i) => ({ ...SLOW[i], delayMs })));
+    assert.deepEqual([k.pending().macros, k.pending().keys], [0, 0]);
+
+    // The app starts again, and reads the keyboard.
+    useMacros.setState({ recordId: null, saved: null, draft: [] });
+    await app.loadKeysAndMacros(k.id);
+    const macro = k.macros().draft[0];
+    assert.equal(app.speedOf(macro.steps), "fast");
+    k.macros().setSteps(0, app.atSpeed(macro.steps, "recorded"));
+    assert.deepEqual(waits(k.macros().draft[0]), [300, 1200, 250, 30]);
+    assert.equal(k.pending().macros, 1);
+    // Taken back, or there and back: nothing is left to save.
+    k.macros().setSteps(0, app.atSpeed(k.macros().draft[0].steps, "fast"));
+    assert.equal(k.pending().macros, 0);
+    k.macros().setSteps(0, app.atSpeed(k.macros().draft[0].steps, "recorded"));
+    k.macros().discard();
+    assert.equal(app.choicesOf(k.macros().draft[0].steps, null, 10).length, 2, "the recorded one can still be chosen");
+  });
+
+  test(`${kind}: a macro from before is as it was, whatever is done with the others`, async () => {
+    const old = { name: "old", steps: copy(SLOW) };
+    const k = await start(kind, { macros: [old], base: { [F9]: run(0) } });
+    assert.deepEqual([k.pending().macros, waits(k.macros().draft[0])], [0, [300, 1200, 250, 30]]);
+    recordedAs({ kind: "new" });
+    k.give(F10, useRecorder.getState().use("", "Macro"));
+    await k.save();
+    assert.deepEqual(k.on.macros[0], old);
+    // More keys for it run at its speed; recorded again, it is fast.
+    recordedAs({ kind: "more", slot: 0 });
+    useRecorder.getState().use("", "Macro");
+    assert.deepEqual(waits(k.macros().draft[0]), [300, 1200, 250, 30, 300, 1200, 250, 30]);
+    recordedAs({ kind: "again", slot: 0 });
+    useRecorder.getState().use("", "Macro");
+    assert.deepEqual(waits(k.macros().draft[0]), [30, 20, 30, 30]);
+    // And more keys for a fast one are fast.
+    recordedAs({ kind: "more", slot: 0 });
+    useRecorder.getState().use("", "Macro");
+    assert.equal(app.speedOf(k.macros().draft[0].steps), "fast");
+    assert.equal(k.macros().draft[0].steps.length, 8);
+  });
+}

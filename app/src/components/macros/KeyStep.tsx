@@ -110,16 +110,16 @@ export function KeyStep({ kb, slot, leave, onLeave }: { kb: KeyboardInfo; slot: 
           <h2 ref={head} tabIndex={-1} className="km-title outline-none">
             {t("mc.key.title")}
           </h2>
-          <p className="text-[14px] text-ink-2">{t("mc.key.body")}</p>
+          <p className="max-w-[80ch] text-[14px] text-ink-2">{t(fnOpen ? "mc.key.body" : "mc.key.bodyNoFn")}</p>
         </div>
         {fnOpen && (
           <Tabs
-            label={t("nav.keymap")}
+            label={t("mc.key.title")}
             value={layer}
             onChange={setLayer}
             options={[
-              { value: "base", label: t("km.layer.base") },
-              { value: "fn", label: t("km.layer.fn") },
+              { value: "base", label: t("mc.key.alone") },
+              { value: "fn", label: t("mc.key.withFn") },
             ]}
           />
         )}

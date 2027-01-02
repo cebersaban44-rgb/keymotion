@@ -1,6 +1,6 @@
-// Recording a macro: start, press the keys, end. The same on Macros and on
-// Key mapping (lib/recorder.ts has the recording, lib/recording.ts its
-// rules). While it goes on every key goes to it, so it ends by a click, the
+// Recording a macro: start, press the keys, end, and say how fast it runs.
+// The same on Macros and on Key mapping (lib/recorder.ts has the recording,
+// lib/recording.ts its rules). While it goes on every key goes to it, so it ends by a click, the
 // Windows key, or another window in front.
 
 import { Circle, Square } from "lucide-react";
@@ -12,12 +12,11 @@ import { decimal, useT, type MessageKey, type Translate } from "../../lib/i18n";
 import { useCatalog } from "../../lib/keyNames";
 import { useLayoutLabel } from "../../lib/layout";
 import { useLeave } from "../../lib/leave";
-import { budgetOf, duration, longestPause, STEPS_EACH, stepsLeft, useMacros } from "../../lib/macros";
+import { budgetOf, longestPause, STEPS_EACH, stepsLeft, useMacros } from "../../lib/macros";
+import { secondsOf } from "../../lib/macroSpeed";
 import { keepRecording, listen, useRecorder } from "../../lib/recorder";
-import { pressesOf, shortWaits } from "../../lib/recording";
-
-/** "Shorten the waits": none longer than this, in ms. */
-const SHORT = 20;
+import { pressesOf } from "../../lib/recording";
+import { SpeedChoice } from "./SpeedChoice";
 
 const MOUSE: Record<number, MessageKey> = { 1: "mc.mouse.left", 2: "mc.mouse.right", 4: "mc.mouse.middle" };
 
@@ -39,7 +38,7 @@ export function useStepName(): (s: MacroStepInfo) => string {
 export const lengthText = (steps: readonly MacroStepInfo[], minDelay: number, t: Translate): string =>
   t("rec.length", {
     keys: t("mc.keys", { count: pressesOf(steps).length }),
-    s: decimal(Math.max(0.1, duration({ name: "", steps: [...steps] }, minDelay) / 1000), 1),
+    s: decimal(secondsOf(steps, minDelay), 1),
   });
 
 /** What is pressed, in order. */
@@ -89,8 +88,6 @@ export function Recorder({
   const { start, change, cancel, use: put } = useRecorder.getState();
   const macros = useMacros();
   const [name, setName] = useState("");
-  /** As they were recorded, while the waits are shortened. */
-  const [long, setLong] = useState<MacroStepInfo[] | null>(null);
   const stop = useRef<(() => void) | null>(null);
   const root = useRef<HTMLDivElement>(null);
   const head = useRef<HTMLHeadingElement>(null);
@@ -116,10 +113,8 @@ export function Recorder({
   const min = macros.limits.minDelayMs;
   const before = take.for.kind === "more" ? (macros.draft[take.for.slot]?.steps.length ?? 0) : 0;
   const maxSteps = stepsLeft(macros, rule, budgetOf(rule, macros.limits.budget, kb.device?.macroBytes), slot) - before;
-  const short = Math.max(min, SHORT);
 
   const begin = () => {
-    setLong(null);
     start();
     stop.current = listen({ minDelay: min, maxDelay: longestPause(rule), maxSteps }, hidFromCode);
   };
@@ -154,37 +149,21 @@ export function Recorder({
           {rule === "each" ? t("rec.full.each", { n: STEPS_EACH / 2 }) : t("rec.full")}
         </p>
       )}
-      {take.phase === "done" && (
-        <div className="flex flex-wrap items-center gap-3">
-          {take.for.kind === "new" && (
-            <label className="flex items-center gap-2.5 text-[14px]">
-              {t("rec.name")}
-              <input
-                value={name}
-                maxLength={macros.limits.maxName}
-                placeholder={word}
-                onChange={(e) => setName(e.target.value)}
-                className="h-9 w-[220px] rounded-lg border border-line-strong bg-bg-raise px-3 text-[14px] text-ink outline-none focus:border-signal"
-                data-recorder-name
-              />
-            </label>
-          )}
-          {(long || take.steps.some((s) => s.delayMs > short)) && (
-            <button
-              type="button"
-              className="btn-secondary"
-              onClick={() => {
-                if (long) change(long);
-                else change(shortWaits(take.steps, short));
-                setLong(long ? null : take.steps);
-              }}
-              data-recorder-short={long ? "on" : "off"}
-            >
-              {t(long ? "rec.long" : "rec.short")}
-            </button>
-          )}
-        </div>
+      {take.phase === "done" && take.for.kind === "new" && (
+        <label className="flex items-center gap-2.5 self-start text-[14px]">
+          {t("rec.name")}
+          <input
+            value={name}
+            maxLength={macros.limits.maxName}
+            placeholder={word}
+            onChange={(e) => setName(e.target.value)}
+            className="h-9 w-[220px] rounded-lg border border-line-strong bg-bg-raise px-3 text-[14px] text-ink outline-none focus:border-signal"
+            data-recorder-name
+          />
+        </label>
       )}
+      {/* Keys at the end run as fast as their macro: its own page says how. */}
+      {take.phase === "done" && take.for.kind !== "more" && <SpeedChoice steps={take.steps} minDelay={min} onChange={change} />}
       {children}
       <div className="flex flex-wrap items-center gap-2">
         {take.phase === "ready" && (
