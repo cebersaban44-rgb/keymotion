@@ -524,10 +524,6 @@ impl Unsure {
             Layer::Fn => self.fn_layer,
         }
     }
-
-    pub fn any(self) -> bool {
-        self.base || self.fn_layer || self.macros
-    }
 }
 
 /// What of a profile the keyboard on the cable doesn't have. An earlier

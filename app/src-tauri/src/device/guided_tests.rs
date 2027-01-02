@@ -1268,11 +1268,12 @@ fn lights_up(a: &mut Actor, layer: LightLayer, now: Instant) {
 }
 
 /// Each opening and each end of a live stream costs light packets: music that
-/// pauses, and everything else that stays for a while, shares one. It ends
-/// after ten minutes, or at once when its owner turns it off.
+/// pauses, and everything else that comes and goes by itself, shares one. It
+/// ends after ten minutes, after one where the keyboard doesn't say when its
+/// owner chooses another light, or at once when its owner turns it off.
 #[test]
 fn music_with_pauses_opens_one_stream() {
-    for (name, each) in [("shinetek-ak820max", 1), ("shinetek-ak108v2", 2)] {
+    for (name, each, stays) in [("shinetek-ak820max", 1, 600), ("shinetek-ak108v2", 2, 60)] {
         let dir = TempDir::new("guided-pauses");
         let (mut a, sim) = guided(name, &dir);
         worked(&mut a, &[UnlockStep::Effect, UnlockStep::Live]);
@@ -1294,10 +1295,10 @@ fn music_with_pauses_opens_one_stream() {
         turn(&mut a, at(580));
         assert!(sim.state().frames > frames && alerts(&mut a).shows);
         lights_up(&mut a, LightLayer::Alerts, at(590));
-        turn(&mut a, at(570 + 599));
+        turn(&mut a, at(570 + stays - 1));
         assert!(sim.state().live, "{name}");
-        turn(&mut a, at(570 + 601));
-        assert!(has_back(&sim, old), "{name}: ten minutes after the last one");
+        turn(&mut a, at(570 + stays + 1));
+        assert!(has_back(&sim, old), "{name}: so long after the last one");
         assert_eq!(sent(), 2 * each, "{name}");
 
         // Its owner turns it off: at once, and nothing else does that.
@@ -1342,6 +1343,77 @@ fn music_with_pauses_opens_one_stream() {
         turn(&mut a, at(4091));
         assert!(has_back(&sim, old), "{name}");
     }
+}
+
+/// A game that wants the keyboard left alone is no time for a picture that
+/// only bridges a pause. A light that shows all the same still has the stream.
+#[test]
+fn a_quiet_game_ends_what_stays_open() {
+    let dir = TempDir::new("guided-pauses-quiet");
+    let (mut a, sim) = guided("shinetek-ak820max", &dir);
+    worked(&mut a, &[UnlockStep::Effect, UnlockStep::Live]);
+    save(&mut a, 203).unwrap();
+    let old = sim.state().light;
+    for plays_on in [false, true] {
+        let now = Instant::now();
+        lights_up(&mut a, LightLayer::Music, now);
+        if plays_on {
+            a.handle(lit(LightLayer::Music));
+            turn(&mut a, now);
+        }
+        assert!(sim.state().live);
+        a.handle(Request::SetQuiet(Quiet::All));
+        turn(&mut a, now);
+        assert!(has_back(&sim, old), "plays on {plays_on}");
+        let frames = sim.state().frames;
+        turn(&mut a, now);
+        assert_eq!(sim.state().frames, frames);
+        a.handle(Request::SetLayer(LightLayer::Music, None));
+        a.handle(Request::SetQuiet(Quiet::Off));
+        turn(&mut a, now);
+        assert!(has_back(&sim, old), "and it doesn't come back with the end of the game");
+    }
+    let now = Instant::now();
+    lights_up(&mut a, LightLayer::Music, now);
+    a.handle(lit(LightLayer::Reminders));
+    a.handle(Request::SetQuiet(Quiet::ButReminders));
+    turn(&mut a, now);
+    assert!(sim.state().live, "a reminder shows");
+    a.handle(Request::SetLayer(LightLayer::Reminders, None));
+    turn(&mut a, now);
+    assert!(has_back(&sim, old));
+}
+
+/// The still picture goes once a second and not twenty times: enough to hear a
+/// light chosen on the keyboard, and the music doesn't wait for it.
+#[test]
+fn the_still_picture_goes_once_a_second() {
+    let dir = TempDir::new("guided-still");
+    let (mut a, sim) = guided("shinetek-ak820max", &dir);
+    worked(&mut a, &[UnlockStep::Effect, UnlockStep::Live]);
+    save(&mut a, 203).unwrap();
+    let wait = |a: &Actor| a.next_live.saturating_duration_since(Instant::now());
+    a.handle(lit(LightLayer::Music));
+    a.live_pass();
+    a.follow_lights(Instant::now());
+    assert!(sim.state().live && wait(&a) <= LIVE_EVERY);
+    a.handle(Request::SetLayer(LightLayer::Music, None));
+    a.follow_lights(Instant::now());
+    assert!(wait(&a) <= LIVE_EVERY, "the first one at once");
+    a.live_pass();
+    assert!(wait(&a) > STILL_EVERY / 2);
+    a.handle(lit(LightLayer::Music));
+    assert!(wait(&a) <= LIVE_EVERY, "nor does the music wait");
+    a.handle(Request::SetLayer(LightLayer::Music, None));
+    let theirs = Light { effect: 8, brightness: 2, speed: 3, reversed: false, color: 1 };
+    sim.state().press_light_keys(theirs);
+    for _ in 0..2 {
+        if a.streaming() {
+            a.live_pass();
+        }
+        a.follow_lights(Instant::now());
+    }
+    assert!(!a.streaming() && has_back(&sim, theirs));
 }
 
 /// What a page shows its owner ends with their own hand: the light is back at

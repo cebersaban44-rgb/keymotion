@@ -23,7 +23,7 @@
 //!   can show what the lights would look like; the sound is read then too.
 //! * 20 frames a second, the rate measured to be safe (plan §7).
 
-use crate::device::{Beat, DeviceHandle, LightLayer, LiveFrame, Request};
+use crate::device::{Beat, ByHand, DeviceHandle, LightLayer, LiveFrame, Request};
 use crate::dto::{
     Connection, LedColor, MusicMode, MusicPalette, MusicRest, MusicSettings, MusicSilence, MusicState, MusicStatus,
 };
@@ -629,8 +629,7 @@ struct Inner {
     status: MusicStatus,
     /// Last frame handed to the device, to send only changes.
     sent: Frame,
-    /// Music mode was on then: the device hears when its owner turns it off.
-    was_on: bool,
+    by_hand: ByHand,
     /// The frame for the page.
     shown: Vec<LedColor>,
     next_emit: f64,
@@ -672,7 +671,7 @@ impl MusicHandle {
             watched: false,
             status: MusicStatus::Off,
             sent: None,
-            was_on: false,
+            by_hand: ByHand::default(),
             shown: Vec::new(),
             next_emit: 0.0,
             model: None,
@@ -814,7 +813,7 @@ impl MusicHandle {
             ));
             inner.sent = send;
         }
-        if std::mem::replace(&mut inner.was_on, s.enabled) && !s.enabled {
+        if inner.by_hand.ended(s.enabled, false, inner.sent.is_some()) {
             let _ = device.send(Request::TurnedOff(LightLayer::Music.feature()));
         }
         let changed = (inner.status, inner.sent.is_some()) != before;

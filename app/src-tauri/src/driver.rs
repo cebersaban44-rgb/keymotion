@@ -687,6 +687,15 @@ impl<C: FeaturePort> Driver<C> {
         }
     }
 
+    /// It says by itself when another light is chosen on it, where nothing
+    /// else tells.
+    pub fn tells_its_light(&self) -> bool {
+        match self {
+            Self::Ff13(_) | Self::Aa(_) | Self::Spark(_) => false,
+            Self::St(d) => d.tells_its_light(),
+        }
+    }
+
     /// The keyboard's own light as one frame, as near as can be.
     pub fn own_light_frame(&self) -> Vec<(u8, Rgb)> {
         match self {

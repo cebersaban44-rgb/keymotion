@@ -1253,8 +1253,10 @@ impl autoprofile::Host for AutoHost {
         })
     }
 
-    fn unsure(&self) -> bool {
-        usb_model(&self.app).is_some_and(|m| profile_current(&self.app, &m).is_ok_and(|c| c.unsure.any()))
+    fn cut_saves(&self) -> u32 {
+        let device = self.app.state::<Arc<DeviceHandle>>();
+        let snap = device.snapshot.lock();
+        snap.map(|s| s.cut_saves).unwrap_or_default()
     }
 
     fn kept(&self) -> profiles::KeptOnKeyboard {

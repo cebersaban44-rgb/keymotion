@@ -470,6 +470,12 @@ const STREAM_RESTS: Duration = Duration::from_secs(1);
 /// open for so long after the last light that stays ([`LightLayer::brief`])
 /// went: music with pauses opens it six times an hour at most.
 const STREAM_STAYS: Duration = Duration::from_secs(10 * 60);
+/// The same on a keyboard that doesn't say when its owner chooses another
+/// light on it: that one would be written over at the end.
+const STREAM_STAYS_UNTOLD: Duration = Duration::from_secs(60);
+/// The keyboard's own light goes out this often while a stream stays open: a
+/// still picture, and often enough to hear a light chosen on the keyboard.
+const STILL_EVERY: Duration = Duration::from_secs(1);
 /// Automatic clock sync runs at most this often. Every clock packet also
 /// switches the screen to its clock page, so it should not run on every
 /// reconnect.
@@ -539,8 +545,9 @@ pub enum Request {
     /// One background light layer (see [`LightLayer`]): streamed while no
     /// UI preview (`SetLive`) is set. `None` takes the layer away.
     SetLayer(LightLayer, Option<LiveFrame>),
-    /// Its owner turned this feature off, or stopped it: no live stream stays
-    /// open for its lights ([`STREAM_STAYS`]). After the `SetLayer` that takes them away.
+    /// Its owner turned this feature off, stopped it or only tried it
+    /// ([`ByHand`]): no live stream stays open for its lights
+    /// ([`STREAM_STAYS`]). After the `SetLayer` that takes them away.
     TurnedOff(FeatureId),
     /// A game wants the keyboard left alone (see `Actor::quiet`).
     SetQuiet(Quiet),
@@ -981,6 +988,27 @@ struct StreamStays {
     of: Vec<FeatureId>,
 }
 
+/// Whether the lights a feature puts on the keys end by their owner's own
+/// hand, and not by themselves ([`Request::TurnedOff`]). Its worker asks on
+/// each pass, after what it sent.
+#[derive(Debug, Default)]
+pub(crate) struct ByHand {
+    on: bool,
+    tried: bool,
+    shows: bool,
+}
+
+impl ByHand {
+    /// `on`: the feature is, and wasn't stopped; `tried`: what is on the keys
+    /// is only tried; `shows`: something is. True when it was just turned
+    /// off, and when a light goes while it is off or only tried.
+    pub fn ended(&mut self, on: bool, tried: bool, shows: bool) -> bool {
+        let before = std::mem::replace(self, Self { on, tried, shows });
+        let gone = before.shows && !shows;
+        (before.on && !on) || (gone && (before.tried || !on))
+    }
+}
+
 /// A game wants the keyboard left alone (the game session's quiet mode).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Quiet {
@@ -1243,6 +1271,9 @@ pub struct Snapshot {
     pub keymaps: Keymaps,
     /// What the app last wrote to each model's macro memory.
     pub macros: MacroRecord,
+    /// How many saves of keys or macros were cut off since the app started
+    /// (settings.rs `StoredLayer::unsure`).
+    pub cut_saves: u32,
     /// What the app last wrote to each keyboard's settings page.
     pub keyboard_settings: KeyboardSettingsRecord,
     /// The untested firmware version ("1.07") the clock sync on connect
@@ -1631,13 +1662,17 @@ impl FlashState {
 
     /// A write starts; it ends when the guard drops. The event goes out
     /// before the flag is set: a close request that sees the flag finds the
-    /// UI already told.
+    /// UI already told. One that starts within another is a part of it, and
+    /// ends nothing.
     fn begin(&self, kind: FlashWrite) -> FlashWriteGuard {
+        if self.current().is_some() {
+            return FlashWriteGuard(None);
+        }
         let _ = self.app.emit(EVENT_FLASH_WRITE, Some(kind));
         self.kind.store(if kind == FlashWrite::Screen { 1 } else { 2 }, Ordering::SeqCst);
         let reason = self.reason.lock().map(|r| r.clone()).unwrap_or_else(|_| WRITE_REASON.into());
         self.hold_shutdown(Some(reason));
-        FlashWriteGuard(self.clone())
+        FlashWriteGuard(Some(self.clone()))
     }
 
     fn end(&self) {
@@ -1653,12 +1688,15 @@ impl FlashState {
     }
 }
 
-/// Ends the flash write when dropped (also on an early return).
-struct FlashWriteGuard(FlashState);
+/// Ends the flash write when dropped (also on an early return); `None`: it is
+/// a part of one that goes on.
+struct FlashWriteGuard(Option<FlashState>);
 
 impl Drop for FlashWriteGuard {
     fn drop(&mut self) {
-        self.0.end();
+        if let Some(state) = &self.0 {
+            state.end();
+        }
     }
 }
 
@@ -2340,10 +2378,7 @@ impl Actor {
             self.follow_alerts(Instant::now());
             self.follow_lights(Instant::now());
             if self.streaming() && now >= self.next_live {
-                let start = Instant::now();
-                self.send_live();
-                self.next_live = live_turn(self.next_live, start, Instant::now(), self.live_failures > 0);
-                self.last_turn = Some(self.next_live);
+                self.live_pass();
             } else if !self.streaming() {
                 self.end_live();
             }
@@ -3404,6 +3439,7 @@ impl Actor {
                 tracing::warn!(%record, "the macros were cut off; what the keyboard has of them is unsure");
                 self.macros.models.entry(record.clone()).or_default().unsure = true;
                 self.keep_macros();
+                self.count_cut();
                 let _ = self.app.emit(EVENT_RECORDS_CHANGED, record);
             }
             return Err(e);
@@ -3413,6 +3449,13 @@ impl Actor {
         self.macros.models.insert(record, stored.clone());
         self.keep_macros();
         Ok(stored)
+    }
+
+    /// A save of keys or macros was cut off: for who asked for it.
+    fn count_cut(&self) {
+        if let Ok(mut s) = self.shared.lock() {
+            s.cut_saves += 1;
+        }
     }
 
     /// The macro records changed: for the pages, and on disk.
@@ -3513,6 +3556,7 @@ impl Actor {
                     let stored = self.keymaps.models.entry(usb.record_id.clone()).or_default();
                     stored.layer_mut(layer).unsure = true;
                     self.keep_keymaps();
+                    self.count_cut();
                     let _ = self.app.emit(EVENT_RECORDS_CHANGED, usb.record_id);
                 }
             }
@@ -4261,16 +4305,21 @@ impl Actor {
     /// A stream that costs writes doesn't end with the last light that stays
     /// (music in a pause, a game that is over): it goes on for
     /// [`STREAM_STAYS`] with the keyboard's own light, unless something else
-    /// has ended it.
+    /// has ended it. Not into a game that wants the keyboard left alone.
     fn follow_lights(&mut self, now: Instant) {
         let costs = self.facts().is_some_and(|f| !f.brief_lights);
-        if !costs || !self.command.as_ref().is_some_and(|c| c.driver.live_open()) {
+        let driver = self.command.as_ref().map(|c| &c.driver).filter(|d| costs && d.live_open());
+        let Some(tells) = driver.map(Driver::tells_its_light) else {
             self.stream_stays = None;
             return;
-        }
-        let of: Vec<FeatureId> = self.showing().into_iter().filter(|l| !l.brief()).map(LightLayer::feature).collect();
+        };
+        let showing = self.showing();
+        let of: Vec<FeatureId> = showing.iter().filter(|l| !l.brief()).map(|l| l.feature()).collect();
         if !of.is_empty() {
-            self.stream_stays = Some(StreamStays { until: now + STREAM_STAYS, of });
+            let stays = if tells { STREAM_STAYS } else { STREAM_STAYS_UNTOLD };
+            self.stream_stays = Some(StreamStays { until: now + stays, of });
+        } else if self.quiet != Quiet::Off && showing.is_empty() {
+            self.stream_stays = None;
         } else if self.stream_stays.as_ref().is_some_and(|stays| now >= stays.until) {
             tracing::debug!("no light for a while; the live stream ends");
             self.stream_stays = None;
@@ -4341,6 +4390,17 @@ impl Actor {
 
     fn has_layer(&self) -> bool {
         shows_a_layer(&self.layers, self.quiet, self.game_tried, self.agent_in_quiet)
+    }
+
+    /// A live frame, and when the next one goes.
+    fn live_pass(&mut self) {
+        let start = Instant::now();
+        self.send_live();
+        let turn = live_turn(self.next_live, start, Instant::now(), self.live_failures > 0);
+        self.last_turn = Some(turn);
+        // A light that comes meanwhile doesn't wait for that ([`live_due`]).
+        let still = self.live.is_none() && !self.has_layer();
+        self.next_live = if still { turn.max(start + STILL_EVERY) } else { turn };
     }
 
     fn send_live(&mut self) {
@@ -6637,6 +6697,40 @@ mod tests {
     }
 
     #[test]
+    fn a_light_ends_by_hand_when_it_is_off_stopped_or_only_tried() {
+        // It is on and comes and goes: by itself.
+        let mut by = ByHand::default();
+        for shows in [false, true, false, true] {
+            assert!(!by.ended(true, false, shows));
+        }
+        // Turned off or stopped: then, and once more when its last blink goes.
+        assert!(by.ended(false, false, true));
+        assert!(!by.ended(false, false, true));
+        assert!(by.ended(false, false, false));
+        assert!(!by.ended(false, false, false));
+        // Only tried, with the feature off and with it on.
+        for on in [false, true] {
+            assert!(!by.ended(on, true, true));
+            assert!(by.ended(on, false, false), "on {on}");
+            assert!(!by.ended(on, false, false));
+        }
+        // A try over which the game's own light follows: that one goes on.
+        assert!(!by.ended(true, true, true) && !by.ended(true, false, true) && !by.ended(true, false, false));
+    }
+
+    #[test]
+    fn a_write_within_another_ends_nothing() {
+        let flash = FlashState::new(Ui(None));
+        let outer = flash.begin(FlashWrite::Settings);
+        drop(flash.begin(FlashWrite::Settings));
+        assert_eq!(flash.current(), Some(FlashWrite::Settings));
+        drop(outer);
+        assert_eq!(flash.current(), None);
+        drop(flash.begin(FlashWrite::Screen));
+        assert_eq!(flash.current(), None);
+    }
+
+    #[test]
     fn only_ff13_saves_wait_after_a_live_stream() {
         use kb_devices::Protocol;
         assert!(Protocol::SonixFf13.facts().rest_after_live.is_some());
@@ -7712,18 +7806,28 @@ mod tests {
                 ..crate::profiles::default_profile()
             };
             let game = Profile { keymap: Some(ProfileKeymap::default()), macros: Some(Vec::new()), ..own.clone() };
-            assert!(own.on_keyboard(&before) && !before.unsure.any());
+            assert!(own.on_keyboard(&before) && before.unsure == Unsure::default());
+            let cuts = |a: &Actor| a.shared.lock().unwrap().cut_saves;
             // It can't even begin: the keyboard is as it was.
             sim.state().busy = true;
             load(&mut a, &game, ProfilePart::Keymap).unwrap_err();
             assert!(own.on_keyboard(&current(&a.keymaps, &a.macros)));
             sim.state().busy = false;
 
+            assert_eq!(cuts(&a), 0);
+
             sim.state().garbles = true;
             for part in PARTS {
                 load(&mut a, &game, part).unwrap_err();
             }
             sim.state().garbles = false;
+            assert_eq!(cuts(&a), 2);
+            // One that fails before anything went is none, though the mark of
+            // those stands.
+            sim.state().busy = true;
+            load(&mut a, &game, ProfilePart::Keymap).unwrap_err();
+            sim.state().busy = false;
+            assert_eq!(cuts(&a), 2);
             let cut = current(&a.keymaps, &a.macros);
             assert_eq!((&cut.keymap, &cut.macros), (&before.keymap, &before.macros), "the record of old");
             assert!(cut.unsure.base && cut.unsure.macros && !cut.unsure.fn_layer);

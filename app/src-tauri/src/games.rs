@@ -26,7 +26,7 @@
 //!   busy, and is neither a game nor a known non-game, is offered as
 //!   "Is this a game?". It never becomes one by itself.
 
-use crate::device::{Beat, DeviceHandle, LightLayer, LiveFrame, Quiet, Request};
+use crate::device::{Beat, ByHand, DeviceHandle, LightLayer, LiveFrame, Quiet, Request};
 use crate::dto::{
     Connection, GameCard, GameCardKind, GameCardStatus, GameEntry, GameLights, GameMark, GameRecord, GameRest,
     GameSessionInfo, GameSource, GameSuggestion, GamesSettings, GamesState, LolScene,
@@ -505,9 +505,7 @@ struct Inner {
     next_emit: f64,
     /// The last game layer handed to the device.
     sent: Frame,
-    /// Game sessions were on then: the device hears when their owner turns
-    /// them off.
-    was_on: bool,
+    by_hand: ByHand,
     /// The device was told the game layer is the user's own try.
     tried_sent: bool,
     trying_until: Option<f64>,
@@ -594,7 +592,7 @@ impl GamesHandle {
             next_alive: 0.0,
             next_emit: 0.0,
             sent: None,
-            was_on: false,
+            by_hand: ByHand::default(),
             tried_sent: false,
             trying_until: None,
             trying_lol: None,
@@ -1248,8 +1246,7 @@ impl GamesHandle {
             (Some(k), _, false, Some((_, d, b))) if !trying => Some((profile_frame(k, d), *b)),
             _ => None,
         };
-        Self::send_layer(inner, device, frame, trying || trying_lol);
-        inner.was_on = true;
+        Self::send_layer(inner, device, frame, trying || trying_lol, true);
 
         if in_session && now >= inner.next_emit {
             inner.dirty = true;
@@ -1299,8 +1296,9 @@ impl GamesHandle {
     }
 
     /// Hand the game layer to the device when it changed. `tried`: it is the
-    /// user's own try, which shows even while a game wants quiet.
-    fn send_layer(inner: &mut Inner, device: &DeviceHandle, frame: Frame, tried: bool) {
+    /// user's own try, which shows even while a game wants quiet. `on`: game
+    /// sessions are.
+    fn send_layer(inner: &mut Inner, device: &DeviceHandle, frame: Frame, tried: bool, on: bool) {
         if inner.tried_sent != tried {
             inner.tried_sent = tried;
             let _ = device.send(Request::SetGameTried(tried));
@@ -1315,6 +1313,9 @@ impl GamesHandle {
                 frame.clone().map(|(colors, b)| LiveFrame { colors, level: level_factor(b) }),
             ));
             inner.sent = frame;
+        }
+        if inner.by_hand.ended(on, tried, inner.sent.is_some()) {
+            let _ = device.send(Request::TurnedOff(LightLayer::Game.feature()));
         }
     }
 
@@ -1356,10 +1357,7 @@ impl GamesHandle {
             inner.trying_until = None;
             None
         };
-        Self::send_layer(inner, device, frame, trying || trying_lol);
-        if std::mem::take(&mut inner.was_on) {
-            let _ = device.send(Request::TurnedOff(LightLayer::Game.feature()));
-        }
+        Self::send_layer(inner, device, frame, trying || trying_lol, false);
         let dirty = std::mem::take(&mut inner.dirty);
         drop(guard);
         self.live.set_hold(SOURCE, false);

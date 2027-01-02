@@ -78,10 +78,10 @@ pub trait Host: Send + Sync {
     /// The lighting, key mapping and macros of the keyboard on the cable, as
     /// this computer recorded them.
     fn keyboard(&self) -> Option<Profile>;
-    /// A save was cut off, and nobody knows what the keyboard has of it. Never
-    /// by default.
-    fn unsure(&self) -> bool {
-        false
+    /// How many saves were cut off so far: what the keyboard has of one nobody
+    /// knows, and the record alone doesn't show it. None by default.
+    fn cut_saves(&self) -> u32 {
+        0
     }
     /// What of its keys and macros no write changes, and what its keys do
     /// from the factory.
@@ -211,14 +211,15 @@ fn check_copy(stored: Option<Back>, keyboard: &Profile, kept: &KeptOnKeyboard) -
 /// The copy to keep after a written switch, and whether it counts towards
 /// the day's limit. `copy`: the valid stored one; `before`, `after`: the
 /// keyboard read before and after the write; `result`: `None` when nothing
-/// was written; `stay`: "Leave as it is", read after the write (it may have
-/// been chosen meanwhile).
+/// was written; `cut`: a save of this switch was cut off; `stay`: "Leave as
+/// it is", read after the write (it may have been chosen meanwhile).
 fn settle(
     what: &Write,
     stay: bool,
     copy: Option<Back>,
     before: &Profile,
     result: Option<&Result<u32, String>>,
+    cut: bool,
     after: Option<Profile>,
 ) -> (Option<Back>, bool) {
     let counted = match result {
@@ -226,7 +227,7 @@ fn settle(
         Some(Ok(parts)) => *parts > 0,
         // Some parts may have gone before the failure: it counts when the
         // keyboard changed, or when that can't be told.
-        Some(Err(_)) => after.as_ref().is_none_or(|a| !same_keyboard(a, before)),
+        Some(Err(_)) => cut || after.as_ref().is_none_or(|a| !same_keyboard(a, before)),
     };
     let back = match (what, result) {
         _ if stay => None,
@@ -744,10 +745,10 @@ impl AutoProfiles {
             }
             (_, p, _) => (p, None),
         };
+        let cut_saves = host.cut_saves();
         let result = profile.as_ref().map(|p| host.write(p));
+        let cut = host.cut_saves() != cut_saves;
         let after = if result.is_some() { host.keyboard() } else { None };
-        // Cut off, it went out in part: the record alone doesn't show that.
-        let cut = matches!(result, Some(Err(_))) && host.unsure();
         if result.is_some() {
             // The pages show the keyboard's lighting, key mapping and macros
             // again: their records changed (some, even when it failed).
@@ -774,9 +775,9 @@ impl AutoProfiles {
             None => {}
         }
         let stay = inner.stored.settings.back == AutoBack::Stay;
-        let (back, counted) = settle(&what, stay, copy, &keyboard, result.as_ref(), after);
+        let (back, counted) = settle(&what, stay, copy, &keyboard, result.as_ref(), cut, after);
         inner.stored.back = back;
-        if counted || cut {
+        if counted {
             inner.stored.writes += 1;
         }
         if let Err(e) = self.save(&inner.stored) {
@@ -1060,7 +1061,7 @@ mod tests {
         let ok = |parts: u32| -> Option<Result<u32, String>> { Some(Ok(parts)) };
         let failed: Option<Result<u32, String>> = Some(Err("unplugged".into()));
         let settle_racing = |copy, before: usize, result: &Option<Result<u32, String>>, after: Option<usize>| {
-            settle(&racing, false, copy, &kb(before), result.as_ref(), after.map(kb))
+            settle(&racing, false, copy, &kb(before), result.as_ref(), false, after.map(kb))
         };
         // The first switch keeps the keyboard as it was, and counts.
         assert_eq!(settle_racing(None, 0, &ok(3), Some(1)), (Some(back(0, Some(1))), true));
@@ -1075,10 +1076,16 @@ mod tests {
         assert_eq!(settle_racing(None, 0, &failed, Some(0)), (Some(back(0, Some(0))), false));
         assert!(settle_racing(None, 0, &failed, Some(1)).1);
         assert!(settle_racing(None, 0, &failed, None).1);
+        // Cut off, the record is as before and a part of it went out all the
+        // same: that switch counts.
+        for cut in [true, false] {
+            let after = Some(kb(0));
+            assert_eq!(settle(&racing, false, None, &kb(0), failed.as_ref(), cut, after).1, cut);
+        }
         // The profile is gone, or made for another model: nothing written.
         assert_eq!(settle_racing(Some(back(0, Some(1))), 1, &None, None), (Some(back(0, Some(1))), false));
         // "Leave as it is", even when chosen during the write: no copy.
-        let stay = settle(&racing, true, Some(back(0, Some(1))), &kb(1), ok(2).as_ref(), Some(kb(2)));
+        let stay = settle(&racing, true, Some(back(0, Some(1))), &kb(1), ok(2).as_ref(), false, Some(kb(2)));
         assert_eq!(stay, (None, true));
     }
 
@@ -1088,7 +1095,7 @@ mod tests {
         let failed: Option<Result<u32, String>> = Some(Err("unplugged".into()));
         let copy = Some(back(0, Some(1)));
         let going_back = |copy, result: &Option<Result<u32, String>>, after: Option<usize>| {
-            settle(&Write::Back, false, copy, &kb(1), result.as_ref(), after.map(kb))
+            settle(&Write::Back, false, copy, &kb(1), result.as_ref(), false, after.map(kb))
         };
         assert_eq!(going_back(copy.clone(), &ok, Some(0)), (None, true));
         // A failed write back tries again with the next program, from where
