@@ -534,8 +534,18 @@ export const SCENARIOS = [
       await settles(h, `document.querySelector('[data-macro-pick="1"]')?.getAttribute("aria-pressed") ?? null`, "true", "the key has the new macro");
       await save({ macros: [[0x0b, 0x2b, 0x0c], [0x12, 0x0e]], f9: 0, f10: 1 }, "and saved from there, both are on the keyboard");
 
-      // Deleted: its key goes back first. One step back brings both.
+      // Deleted, and "Cancel" on its key: the macro comes back with it.
       await tap('[data-nav="macros"]');
+      await tap('[data-macro="0"] [data-macro-open]');
+      await tap("[data-macro-delete]");
+      await tap("[data-macro-delete-yes]");
+      await tap('[data-nav="keymap"]');
+      await tap('[data-assignment-remove="undo"]');
+      await settles(h, `document.querySelector('[data-infobar="action"] [data-action-save]').disabled`, true, "nothing is left to save: the key and its macro are as they were");
+      await tap('[data-nav="macros"]');
+      await h.until(`!!document.querySelector('[data-macro="0"]')`, "the macro in the list again");
+
+      // Deleted: its key goes back first. One step back brings both.
       await tap('[data-macro="0"] [data-macro-open]');
       await tap("[data-macro-delete]");
       await tap("[data-macro-delete-yes]");

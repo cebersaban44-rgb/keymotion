@@ -132,6 +132,7 @@ const RULES: Rule[] = [
   [/cannot repeat while the key is held/i, "err.aa.holdMacro"],
   [/macros with \d+ steps take \d+ bytes; the keyboard takes/i, "err.aa.macroMemory", (raw) => macroBytes(raw) ?? undefined],
   [/not supported on this keyboard/i, "err.aa.unsupported"],
+  [/another keyboard was connected during the save/i, "err.otherKeyboard"],
   // A save made against keys or macros changed in another program meanwhile
   // (aa.rs `ERR_KEYS_CHANGED`, `ERR_MACROS_CHANGED`), one that would replace
   // a macro made there, and a per-app profile whose macros would.

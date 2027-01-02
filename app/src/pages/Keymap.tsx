@@ -29,7 +29,7 @@ import type { Assignment, AssignmentKind } from "../lib/assignments";
 import { changedActions, FN_USAGE, LAYERS, normalize, sameAction, usageAction, useKeymap, type LayerMap } from "../lib/keymap";
 import { actionText, comboText, MEDIA_ICONS, MOD_TOGGLES, usageShort } from "../lib/keymapLabels";
 import { isEveryday, NO_KEYS, typesSomething, useCatalog, useKeyName, useMacroNames } from "../lib/keyNames";
-import type { KeyAt } from "../lib/keysAndMacros";
+import { takeBack, type KeyAt } from "../lib/keysAndMacros";
 import { useMacroFlow } from "../lib/macroFlow";
 import { useRecorder } from "../lib/recorder";
 import { readyShortcut, useReadyShortcuts, type ReadyShortcut } from "../lib/windowsShortcuts";
@@ -98,7 +98,7 @@ export function Keymap({ kb }: { kb: KeyboardInfo }) {
   // ------------------------------------------------------- quick actions
   const draft = useKeymap((s) => s.draft);
   const chosen = useKeymap((s) => s.chosen);
-  const { assign, assignAction, revertKey } = useKeymap.getState();
+  const { assign, assignAction } = useKeymap.getState();
   const actions = useActions((s) => s.state);
   const rows = useMemo(
     () =>
@@ -194,7 +194,7 @@ export function Keymap({ kb }: { kb: KeyboardInfo }) {
     if (next === "focus") choose({ name: t("act.focus"), job: { kind: "focus" } });
   };
   const cancel = () => {
-    if (selectedKey) revertKey(selectedKey.led);
+    if (selectedKey) takeBack(at(selectedKey.led));
     setWaiting(null);
     setKind(null);
     select(null);
@@ -301,7 +301,7 @@ export function Keymap({ kb }: { kb: KeyboardInfo }) {
         kind={kind}
         onKind={chooseKind}
         onChoose={choose}
-        onUndo={() => (selectedKey ? revertKey(selectedKey.led) : setWaiting(null))}
+        onUndo={() => (selectedKey ? takeBack(at(selectedKey.led)) : setWaiting(null))}
         onCancel={cancel}
         disabled={!loaded || locked}
         shortcuts={shortcuts}
@@ -314,7 +314,7 @@ export function Keymap({ kb }: { kb: KeyboardInfo }) {
           const led = selectedKey.led;
           if (view?.job && view.slot === null) assignAction(led, { name: view.name, job: view.job }, "fn");
           else if (now && !view && !sameAction(now, saved?.base[led])) assign(led, now, "fn");
-          revertKey(led, "base");
+          takeBack({ layer: "base", led });
           setLayer("fn");
           select(led);
         };
@@ -420,7 +420,8 @@ export function Keymap({ kb }: { kb: KeyboardInfo }) {
               )}
             </div>
           )}
-          <div className="flex flex-col gap-5 @4xl:sticky @4xl:top-4">
+          {/* While a macro is recorded for a key, nothing else is changed. */}
+          <div className={`flex flex-col gap-5 @4xl:sticky @4xl:top-4 ${recording ? "opacity-45" : ""}`} inert={recording}>
             {!stage && (
               <SelectedCard
                 kb={kb}
@@ -810,7 +811,6 @@ function SelectedCard({
   const pinned = useKeymap((s) => !!keyGeo && s.pinned[layer].includes(keyGeo.led));
   // What the keyboard has for it, taken off here and not saved yet.
   const removed = useKeymap((s) => !!keyGeo && !s.draft[layer][keyGeo.led] && !!s.saved?.[layer][keyGeo.led]);
-  const revertKey = useKeymap((s) => s.revertKey);
   const assign = useAssign(layer, keyGeo);
   const names = useMacroNames();
   const layout = useLayoutLabel();
@@ -879,7 +879,7 @@ function SelectedCard({
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
             <button
               type="button"
-              onClick={() => (removed ? revertKey(keyGeo.led) : assign({ kind: "default" }))}
+              onClick={() => (removed ? takeBack({ layer, led: keyGeo.led }) : assign({ kind: "default" }))}
               className="btn-secondary"
               data-key-remove={removed ? "undo" : ""}
             >

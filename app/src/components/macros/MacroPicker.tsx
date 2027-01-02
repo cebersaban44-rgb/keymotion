@@ -6,9 +6,9 @@ import { AlertTriangle, Pencil, Plus } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { KeyActionInfo } from "../../bindings/KeyActionInfo";
 import type { KeyboardInfo } from "../../bindings/KeyboardInfo";
-import { useT } from "../../lib/i18n";
+import { listOf, useT } from "../../lib/i18n";
 import { useKeymap } from "../../lib/keymap";
-import { keysOf, macrosShut, playOn, type KeyAt } from "../../lib/keysAndMacros";
+import { giveMacro, keysOf, macrosShut, playOn, wayOf, type KeyAt } from "../../lib/keysAndMacros";
 import { useMacroFlow } from "../../lib/macroFlow";
 import { budgetOf, dirtySlots, oneWay, roomForOne, useMacros } from "../../lib/macros";
 import { useRecorder } from "../../lib/recorder";
@@ -37,6 +37,7 @@ export function MacroPicker({
   const macros = useMacros();
   const keys = useKeymap((s) => s.draft);
   const setPage = useApp((s) => s.setPage);
+  const locale = useApp((s) => s.locale);
   const take = useRecorder((s) => s.take);
   const openRecorder = useRecorder((s) => s.open);
   const openView = useMacroFlow((s) => s.open);
@@ -70,7 +71,7 @@ export function MacroPicker({
         title={t("rec.for", { key: capOf(target) })}
         use={t("rec.use")}
         onUsed={(slot) => {
-          playOn(target, playing(slot, play), kb);
+          giveMacro(target, playing(slot, play), kb);
           setTarget(null);
           setUsed((n) => n + 1);
         }}
@@ -82,6 +83,11 @@ export function MacroPicker({
   const list = macros.draft.flatMap((m, slot) => (m ? [{ m, slot }] : []));
   const dirty = dirtySlots(macros);
   const held = off || !!shut;
+  const choose = (key: KeyAt, slot: number) => {
+    const action = wayOf(key, playing(slot, play), kb);
+    giveMacro(key, action, kb);
+    setPlay({ mode: action.mode, count: action.mode === "times" ? action.count : play.count });
+  };
   const change = (next: Play) => {
     setPlay(next);
     if (at && current && !held) playOn(at, playing(current.slot, next), kb);
@@ -94,14 +100,14 @@ export function MacroPicker({
         <div className="grid grid-cols-1 gap-2 @2xl:grid-cols-2" role="group" aria-label={t("km.cat.macro")}>
           {list.map(({ m, slot }) => {
             const here = current?.slot === slot;
-            const also = keysOf(kb, keys, slot).filter((k) => k.layer !== at?.layer || k.led !== at.led);
+            const on = keysOf(kb, keys, slot);
             return (
               <button
                 key={slot}
                 type="button"
                 disabled={held || m.steps.length === 0}
                 aria-pressed={here}
-                onClick={() => at && playOn(at, playing(slot, play), kb)}
+                onClick={() => at && choose(at, slot)}
                 className={`${chip(here)} h-auto min-h-[52px] justify-start py-1.5 text-left`}
                 data-macro-pick={slot}
               >
@@ -109,7 +115,8 @@ export function MacroPicker({
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-[14px] text-ink">{m.name || t("mc.unnamed")}</span>
                   <span className="block truncate text-[12px] text-ink-2">
-                    {[t("mc.keys", { count: pressesOf(m.steps).length }), ...also.map(capOf)].join(" · ")}
+                    {t("mc.keys", { count: pressesOf(m.steps).length })}
+                    {on.length > 0 && ` · ${t("mc.runs", { keys: listOf(on.map(capOf), locale) })}`}
                   </span>
                 </span>
                 {dirty.includes(slot) && <span className="text-[12px] text-signal">{t("km.macro.unsaved")}</span>}
@@ -150,7 +157,7 @@ export function MacroPicker({
       {!room && !shut && <p className="text-[13px] text-ink-2">{t("mc.full")}</p>}
       {current && (
         <div className="flex flex-col gap-2 border-t border-line pt-4">
-          <h3 ref={how} tabIndex={-1} className="text-[14px] font-semibold outline-none focus-visible:outline-none">
+          <h3 ref={how} tabIndex={-1} className="text-[14px] font-semibold !outline-none">
             {t("km.play")}
           </h3>
           <PlayMode value={play} onChange={change} support={kb.limits.keyActions} label={t("km.play")} disabled={held} />

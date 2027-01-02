@@ -45,7 +45,7 @@ import { keepRecording, useRecorder } from "./lib/recorder";
 import { useUnsaved } from "./lib/unsaved";
 import { connectionKey, modelNames, tNow, useT, type MessageKey } from "./lib/i18n";
 import { useActions } from "./lib/keyActions";
-import { useKeymap } from "./lib/keymap";
+import { loadKeysAndMacros } from "./lib/keysAndMacros";
 import { useLayout } from "./lib/layout";
 import { startAgentCards } from "./lib/agentCards";
 import { startLive } from "./lib/live";
@@ -73,7 +73,6 @@ import { startReminders } from "./lib/reminders";
 import { startUpdates, useUpdates } from "./lib/updates";
 import { dialogShows } from "./lib/updateRules";
 import { UpdateDialog, UpdateStrip } from "./components/Updates";
-import { useMacros } from "./lib/macros";
 import { useLighting } from "./lib/lighting";
 import { defaultKeepsLight, followAutoWrites, followKeyboardRecords, useProfiles } from "./lib/profiles";
 import { useScreen } from "./lib/screen";
@@ -167,8 +166,7 @@ function useKeyboardRecords() {
   const screen = kb?.screen && `${kb.screen.width}x${kb.screen.height}`;
   useEffect(() => {
     if (!recordId) return;
-    useKeymap.getState().load(recordId).catch(console.error);
-    useMacros.getState().load(recordId).catch(console.error);
+    loadKeysAndMacros(recordId).catch(console.error);
   }, [recordId]);
   // Its size too: a keyboard may say that its screen stands the other way
   // round, and pictures are made for the screen as it stands.

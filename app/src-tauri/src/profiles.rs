@@ -684,6 +684,15 @@ impl KeptOnKeyboard {
     }
 }
 
+/// Keys of a layer as loading a profile leaves them ([`Profile::keys_after`]).
+struct KeysAfter {
+    keys: BTreeMap<String, String>,
+    /// Those the keyboard keeps.
+    kept: usize,
+    /// Those with no macro left to run.
+    no_macro: usize,
+}
+
 /// The built-in profile (see the module docs).
 pub fn default_profile() -> Profile {
     Profile {
@@ -746,6 +755,45 @@ impl Profile {
         }
     }
 
+    /// Place `slot` holds a macro once the profile is loaded. Nothing is known
+    /// against one on a keyboard whose macros were cut off.
+    fn leaves_macro(&self, slot: u8, current: &Current) -> bool {
+        let brings = self.macros.as_ref().filter(|m| !current.lacks.macros && current.kept.macro_clash(m).is_none());
+        let slots = brings.unwrap_or(&current.macros);
+        slots.get(usize::from(slot)).is_some_and(Option::is_some)
+            || current.kept.macros.contains(&slot)
+            || (brings.is_none() && current.unsure.macros)
+    }
+
+    /// `layer` of `k` (the profile's keys, or those the keyboard has) as it is
+    /// once the profile is loaded: no key is put, or left, on a place without
+    /// a macro. A profile an earlier version made without its macros has such
+    /// keys; one with macros and no keys takes them from the keyboard's.
+    fn keys_after(&self, k: &ProfileKeymap, layer: Layer, current: &Current) -> KeysAfter {
+        let (mut keys, kept) = current.kept.keys(k, layer);
+        let actions = StoredLayer { entries: keys.clone(), ..Default::default() }.actions();
+        let before = keys.len();
+        keys.retain(|led, _| match led.parse::<u8>().ok().and_then(|l| actions.get(&l)) {
+            Some(KeyAction::Macro { slot, .. }) => self.leaves_macro(*slot, current),
+            _ => true,
+        });
+        KeysAfter { no_macro: before - keys.len(), keys, kept }
+    }
+
+    /// The layers of the keyboard's own keys that lose a macro to this
+    /// profile, as they are then. None when it brings keys: those go by
+    /// themselves.
+    fn keys_freed(&self, current: &Current) -> Vec<(Layer, KeysAfter)> {
+        if self.macros.is_none() || (self.keymap.is_some() && !current.lacks.keymap) {
+            return Vec::new();
+        }
+        [Layer::Base, Layer::Fn]
+            .into_iter()
+            .map(|l| (l, self.keys_after(&current.keymap, l, current)))
+            .filter(|(_, k)| k.no_macro > 0)
+            .collect()
+    }
+
     /// `part` equals what the keyboard has (a part not in the profile does).
     pub fn part_matches(&self, part: ProfilePart, current: &Current) -> bool {
         match part {
@@ -754,7 +802,7 @@ impl Profile {
             }
             ProfilePart::Keymap => self.keymap.as_ref().is_none_or(|k| {
                 [Layer::Base, Layer::Fn].into_iter().all(|l| {
-                    let (keys, _) = current.kept.keys(k, l);
+                    let KeysAfter { keys, .. } = self.keys_after(k, l, current);
                     !current.unsure.layer(l) && current.kept.comparable(current.keymap.layer(l), &keys, l).0 == keys
                 })
             }),
@@ -886,6 +934,9 @@ pub struct ProfileInfo {
     pub macros: Option<u32>,
     /// Macros on the keyboard that loading deletes: they aren't in it.
     pub macros_gone: u32,
+    /// Keys that would have no macro to run once it is loaded: they go back
+    /// to what they do by themselves.
+    pub keys_without_macro: u32,
     pub screen: Option<ProfileScreenInfo>,
     /// Every part it holds is on the keyboard.
     pub on_keyboard: bool,
@@ -1005,6 +1056,13 @@ pub fn info(
     } else {
         0
     };
+    let keys_without_macro: usize = match &p.keymap {
+        Some(k) if to_write.contains(&ProfilePart::Keymap) => {
+            [Layer::Base, Layer::Fn].into_iter().map(|l| p.keys_after(k, l, current).no_macro).sum()
+        }
+        _ if to_write.contains(&ProfilePart::Macros) => p.keys_freed(current).iter().map(|(_, k)| k.no_macro).sum(),
+        _ => 0,
+    };
     ProfileInfo {
         id: p.id.clone(),
         name: if built_in { String::new() } else { p.name.clone() },
@@ -1025,6 +1083,7 @@ pub fn info(
         keymap: p.keymap.as_ref().map(|k| k.changes() as u32),
         macros: p.macros.as_ref().map(|m| m.iter().flatten().count() as u32),
         macros_gone,
+        keys_without_macro: keys_without_macro as u32,
         screen,
         on_keyboard: p.on_keyboard(current),
         to_write,
@@ -1330,7 +1389,10 @@ pub fn load_part(
             // Keys the keyboard keeps ("AA") are left out: never written over.
             let mut left = 0;
             for layer in [Layer::Base, Layer::Fn] {
-                let (keys, out) = current.kept.keys(k, layer);
+                let KeysAfter { keys, kept: out, no_macro } = profile.keys_after(k, layer, current);
+                if no_macro > 0 {
+                    tracing::info!(no_macro, "profile keys left out: the macro they run isn't there");
+                }
                 let (now, pinned) = current.kept.comparable(current.keymap.layer(layer), &keys, layer);
                 left += out + pinned;
                 if keys != now || current.unsure.layer(layer) {
@@ -1350,6 +1412,12 @@ pub fn load_part(
             if let Some(slot) = current.kept.macro_clash(m) {
                 tracing::info!(slot, "profile macros not loaded: a macro made in another program is in their slot");
                 return Ok(PartLoaded::Skipped);
+            }
+            // Keys before macros, as everywhere: none is left on an empty place.
+            for (layer, KeysAfter { keys, no_macro, .. }) in profile.keys_freed(current) {
+                tracing::info!(no_macro, "keys freed: the macro they run goes with this profile");
+                let actions = StoredLayer { entries: keys, ..Default::default() }.actions().into_iter().collect();
+                w.keymap(layer, actions).map_err(|e| part_failed(part, e))?;
             }
             w.macros(m.clone()).map_err(|e| part_failed(part, e))?;
         }
@@ -1945,6 +2013,54 @@ mod tests {
         assert_eq!(gone(cur.macros.clone()), 0, "the same");
         assert_eq!(gone(vec![Some(other(6)), Some(other(7)), Some(other(4))]), 2, "one is in it, in another place");
         assert_eq!(gone(Vec::new()), 0);
+    }
+
+    /// Versions before this one made profiles of keys without the macros they
+    /// run.
+    #[test]
+    fn no_key_is_loaded_onto_a_place_without_a_macro() {
+        let run = |slot| KeyAction::Macro { slot, play: MacroPlay::Once };
+        let three = LayerMap::from([(33, run(0)), (34, run(5)), (35, KeyAction::key(0x04))]);
+        let old = Profile {
+            id: "p1".into(),
+            name: "Eski".into(),
+            model_id: MODEL.into(),
+            lighting: None,
+            keymap: Some(ProfileKeymap { base: StoredLayer::new(&three, 1).entries, fn_layer: BTreeMap::new() }),
+            macros: None,
+            ..default_profile()
+        };
+        let cur = Current { keymap: ProfileKeymap::default(), ..current() };
+        // The keyboard has a macro in the first place, and none in the sixth.
+        let about = |p: &Profile, c: &Current| {
+            let i = info(p, false, c, &|_| None);
+            (i.keys_without_macro, i.to_write, i.on_keyboard)
+        };
+        assert_eq!(about(&old, &cur), (1, vec![ProfilePart::Keymap], false));
+        let mut kb = FakeKeyboard::default();
+        assert_eq!(load_part(&old, ProfilePart::Keymap, &cur, &mut kb), Ok(PartLoaded::Written));
+        assert_eq!(kb.writes, ["keymap Base 2"]);
+        // Then it is there, as far as it can be.
+        let two = LayerMap::from([(33, run(0)), (35, KeyAction::key(0x04))]);
+        let base = StoredLayer::new(&two, 1).entries;
+        let after = Current { keymap: ProfileKeymap { base, fn_layer: BTreeMap::new() }, ..cur.clone() };
+        assert_eq!(about(&old, &after), (0, vec![], true));
+        // A macro of another program is in that place, or the record isn't sure.
+        let theirs = KeptOnKeyboard { macros: vec![5], ..Default::default() };
+        assert_eq!(about(&old, &Current { kept: theirs, ..cur.clone() }).0, 0);
+        let cut = Unsure { macros: true, ..Unsure::default() };
+        assert_eq!(about(&old, &Current { unsure: cut, ..cur.clone() }).0, 0);
+
+        // Macros without keys: the keyboard's key that runs one that goes is
+        // freed before it goes.
+        let macros = Profile { keymap: None, macros: Some(vec![None, Some(a_macro("x"))]), ..old.clone() };
+        assert_eq!(about(&macros, &after), (1, vec![ProfilePart::Macros], false));
+        let mut kb = FakeKeyboard::default();
+        assert_eq!(load_part(&macros, ProfilePart::Macros, &after, &mut kb), Ok(PartLoaded::Written));
+        assert_eq!(kb.writes, ["keymap Base 1", "macros 2"]);
+        // With both parts, the keys go by the macros it brings.
+        let whole = Profile { macros: Some(vec![Some(a_macro("y"))]), ..old.clone() };
+        assert_eq!(about(&whole, &cur), (1, vec![ProfilePart::Keymap, ProfilePart::Macros], false));
     }
 
     #[test]

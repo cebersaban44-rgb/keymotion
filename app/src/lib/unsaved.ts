@@ -71,7 +71,7 @@ function useKeysAndMacros(): { kb: KeyboardInfo; t: Translate; pending: Pending;
 type KeysAndMacros = ReturnType<typeof useKeysAndMacros>;
 
 const savedTogether = (x: NonNullable<KeysAndMacros>) => ({
-  needsUsb: !x.pending.local,
+  needsUsb: x.pending.cable,
   // The second of the two finds nothing left to save.
   save: () => saveKeysAndMacros(x.kb, x.t),
   ...(x.pending.blocked && { blocked: x.pending.blocked }),

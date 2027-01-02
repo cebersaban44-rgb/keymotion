@@ -6,7 +6,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { deletedSlots, PartlySaved, playedSlots, saveParts, savePlan } from "../app/src/lib/jointSave.ts";
+import { deletedSlots, keysAfter, PartlySaved, playedSlots, saveParts, savePlan, slotsAfter } from "../app/src/lib/jointSave.ts";
 
 const macro = (code) => ({
   name: "",
@@ -18,6 +18,7 @@ const macro = (code) => ({
 const run = (slot, mode = "once") => ({ kind: "macro", slot, mode, count: 1 });
 const A = { kind: "key", modifiers: 0, code: 4 };
 const copy = (x) => JSON.parse(JSON.stringify(x));
+const still = () => {};
 const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 const layers = (base = {}, fn = {}) => ({ base, fn });
 
@@ -71,11 +72,11 @@ function board(kind, start) {
         .map((led) => ({ layer, led: Number(led) })),
     );
     return {
-      macros: { saved: saved.macros, draft: draft.macros, dirty, unsure: false, blocked: blocked.macros ?? null },
+      macros: { saved: saved.macros, draft: draft.macros, fixed: start.fixed ?? [], dirty, unsure: false, blocked: blocked.macros ?? null },
       keys: { saved: saved.keys, draft: draft.keys, pending: keys.length > 0, dirty: keys, blocked: blocked.keys ?? null },
     };
   };
-  return { on, log, fail, page, state, save: (blocked) => saveParts(savePlan(state(blocked)).parts, writers) };
+  return { on, log, fail, page, state, save: (blocked) => saveParts(savePlan(state(blocked)).parts, writers, still) };
 }
 
 const KINDS = ["04 xx", "aa", "shinetek", "sparklink"];
@@ -143,7 +144,7 @@ test("sparklink: the second part is refused without reading the record again", a
   b.page.draft.keys.base[9] = run(0);
   const { parts } = savePlan(b.state());
   const writers = { macros: { again: async () => {}, write: async () => {} }, keys: { again: async () => {}, write: async () => {} } };
-  await saveParts(parts, writers);
+  await saveParts(parts, writers, still);
   await b.save();
   assert.deepEqual(b.on, b.page.draft);
   // The mark is the other part's by now.
@@ -173,23 +174,23 @@ test("locked macros don't hold a plain key back", () => {
   const b = board("aa", { macros: [null], keys: layers() });
   b.page.draft.macros[0] = macro(4);
   b.page.draft.keys.base[3] = A;
-  assert.deepEqual(savePlan(b.state({ macros: "locked" })), { parts: ["keys"], blocked: null });
+  assert.deepEqual(savePlan(b.state({ macros: "locked" })), { parts: ["keys"], blocked: null, lost: [] });
   // But a key that needs the macro does.
   b.page.draft.keys.base[9] = run(0);
-  assert.deepEqual(savePlan(b.state({ macros: "locked" })), { parts: [], blocked: "locked" });
+  assert.deepEqual(savePlan(b.state({ macros: "locked" })), { parts: [], blocked: "locked", lost: [] });
 });
 
 test("locked keys: a macro a key still runs can't be deleted", () => {
   const b = board("aa", { macros: [macro(4), null], keys: layers({ 9: run(0) }) });
   b.page.draft = { macros: [null, null], keys: layers() };
-  assert.deepEqual(savePlan(b.state({ keys: "locked" })), { parts: [], blocked: "locked" });
+  assert.deepEqual(savePlan(b.state({ keys: "locked" })), { parts: [], blocked: "locked", lost: [] });
   b.page.draft = { macros: [macro(4), macro(5)], keys: layers({ 9: run(0), 3: A }) };
-  assert.deepEqual(savePlan(b.state({ keys: "locked" })), { parts: ["macros"], blocked: null });
+  assert.deepEqual(savePlan(b.state({ keys: "locked" })), { parts: ["macros"], blocked: null, lost: [] });
 });
 
 test("nothing pending: nothing to save", () => {
   const b = board("aa", { macros: [macro(4)], keys: layers({ 9: run(0) }) });
-  assert.deepEqual(savePlan(b.state({ macros: "locked", keys: "locked" })), { parts: [], blocked: null });
+  assert.deepEqual(savePlan(b.state({ macros: "locked", keys: "locked" })), { parts: [], blocked: null, lost: [] });
 });
 
 test("a cut-off write is sent again although nothing differs", () => {
@@ -197,4 +198,52 @@ test("a cut-off write is sent again although nothing differs", () => {
   const s = b.state();
   s.macros.unsure = true;
   assert.deepEqual(savePlan(s).parts, ["macros"]);
+});
+
+test("nothing goes that would leave a key without a macro", () => {
+  const lost = (holds, draft, blocked) => {
+    const b = board("aa", holds);
+    b.page.draft = { ...copy(holds), ...draft };
+    const plan = savePlan(b.state(blocked));
+    assert.equal(plan.parts.length === 0, plan.lost.length > 0);
+    return plan.lost.map((k) => `${k.layer}:${k.led}`);
+  };
+  const M = [macro(4), macro(5)];
+  // A changed key on an empty place; a key whose macro goes, on either layer.
+  assert.deepEqual(lost({ macros: M, keys: layers() }, { keys: layers({ 9: run(7) }) }), ["base:9"]);
+  assert.deepEqual(lost({ macros: M, keys: layers({ 9: run(1) }, { 10: run(0) }) }, { macros: [null, macro(5)] }), ["fn:10"]);
+  // Not when the key gets something else with it, or the macro is there.
+  assert.deepEqual(lost({ macros: M, keys: layers({ 9: run(0) }) }, { macros: [null, macro(5)], keys: layers({ 9: run(1) }) }), []);
+  // Another program's macro isn't in the list, but it is there.
+  assert.deepEqual(lost({ macros: [null, macro(5)], keys: layers(), fixed: [0] }, { keys: layers({ 9: run(0) }) }), []);
+  // A key that had none before, and isn't changed, doesn't hold the rest back.
+  assert.deepEqual(lost({ macros: M, keys: layers({ 9: run(7) }) }, { keys: layers({ 9: run(7), 3: A }) }), []);
+});
+
+test("another keyboard: stopped before the next write, and before reading for it", async () => {
+  const log = [];
+  let here = true;
+  const writer = (name) => ({
+    write: async () => {
+      log.push(name);
+      here = false;
+    },
+    again: async () => void log.push(`read ${name}`),
+  });
+  const gone = () => {
+    if (!here) throw new Error("another keyboard");
+  };
+  await assert.rejects(saveParts(["macros", "keys"], { macros: writer("macros"), keys: writer("keys") }, gone), (e) => e instanceof PartlySaved && e.done === "macros");
+  assert.deepEqual(log, ["macros"]);
+  await assert.rejects(saveParts(["keys"], { keys: writer("keys") }, gone), (e) => !(e instanceof PartlySaved));
+  assert.deepEqual(log, ["macros"]);
+});
+
+test("after a save: what was edited meanwhile, the rest as the keyboard has it", () => {
+  const eq = (a, b) => a === b;
+  // Sent a and b; b came back as B; meanwhile a was changed and c added.
+  assert.deepEqual(slotsAfter(["x", "b", "c"], ["a", "b"], ["a", "B"], eq), ["x", "B", "c"]);
+  assert.deepEqual(slotsAfter([null, "b"], ["a", "b"], ["a", "b"], eq), [null, "b"], "deleted meanwhile");
+  assert.deepEqual(keysAfter({ 1: "x", 3: "c" }, { 1: "a", 2: "b" }, { 1: "a", 2: "b" }, eq), { 1: "x", 3: "c" }, "2 was taken off");
+  assert.deepEqual(keysAfter({ 1: "a" }, { 1: "a" }, { 1: "A" }, eq), { 1: "A" });
 });

@@ -14,6 +14,7 @@ import { useT, type MessageKey } from "../../lib/i18n";
 import { onActionPressed } from "../../lib/ipc";
 import { slotOf, useActions, viewOf } from "../../lib/keyActions";
 import { useKeymap } from "../../lib/keymap";
+import { saveKeysAndMacros, takeBack } from "../../lib/keysAndMacros";
 import { useReport } from "../../lib/report";
 import { ErrorText } from "../ErrorText";
 import { ActionIcon } from "./ActionIcon";
@@ -125,11 +126,11 @@ export function PressStage({
     setBusy(true);
     try {
       change();
-      await useKeymap.getState().save();
+      await saveKeysAndMacros(kb, t);
       return true;
     } catch (e) {
       // Nothing half done: the draft is what the keyboard has.
-      useKeymap.getState().revertKey(led, layer);
+      takeBack({ layer, led });
       setError(inlineError(e, t));
       return false;
     } finally {

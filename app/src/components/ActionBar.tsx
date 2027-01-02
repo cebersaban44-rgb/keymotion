@@ -6,7 +6,7 @@
 // (the navigation pane's dot is the other, app-wide).
 
 import { Info, Loader2, Undo2 } from "lucide-react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 import { useFacts } from "../lib/aa";
 import { useGuide } from "../lib/aaGuide";
 import { explainError, type InlineError, type SaveOptions } from "../lib/errors";
@@ -54,6 +54,8 @@ export function ActionBar({
   local = false,
   quiet = false,
   saved,
+  running = false,
+  failed = null,
 }: {
   /** Optional control on the left, such as "Klavyede önizle". */
   left?: ReactNode;
@@ -92,10 +94,14 @@ export function ActionBar({
   quiet?: boolean;
   /** After a save, what to do now ("Press Num * to try it"). */
   saved?: string | null;
+  /** The same save runs, started here or elsewhere. */
+  running?: boolean;
+  /** Why it failed, also when it was started elsewhere. */
+  failed?: unknown;
 }) {
   const t = useT();
   const [status, setStatus] = useState<Status>({ kind: "idle" });
-  const busy = status.kind === "busy";
+  const busy = status.kind === "busy" || running;
   const kb = useActiveKeyboard();
   const openReport = useReport((s) => s.openReport);
   // It doesn't answer a save: the bar can say only that it was sent.
@@ -129,6 +135,19 @@ export function ActionBar({
     if (changes !== null) setStatus((s) => (s.kind === "busy" || s.kind === "answering" ? s : { kind: "idle" }));
   }, [changes]);
 
+  // A save started elsewhere ended.
+  const ran = useRef(running);
+  const ended = useEffectEvent(() => {
+    if (failed) setStatus(statusOf(failed));
+    else if (ran.current && !running) setStatus((s) => (s.kind === "idle" ? { kind: "ok" } : s));
+    ran.current = running;
+  });
+  useEffect(() => ended(), [running, failed]);
+
+  const statusOf = (e: unknown): Status => {
+    const { message, raw, key } = explainError(e, t);
+    return key === "err.stuckKey" ? { kind: "held", message } : { kind: "error", message, report: reportText(raw) };
+  };
   const save = async (opts?: SaveOptions) => {
     setStatus({ kind: "busy" });
     setSavedLocal(local);
@@ -137,12 +156,8 @@ export function ActionBar({
       setStatus({ kind: "ok" });
       ratingSaved();
     } catch (e) {
-      const { message, raw, key } = explainError(e, t);
-      if (key === "err.oddLight" && onAnswer) {
-        setStatus({ kind: "asks", raw });
-        return;
-      }
-      setStatus(key === "err.stuckKey" ? { kind: "held", message } : { kind: "error", message, report: reportText(raw) });
+      const { raw, key } = explainError(e, t);
+      setStatus(key === "err.oddLight" && onAnswer ? { kind: "asks", raw } : statusOf(e));
     }
   };
 
