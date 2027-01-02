@@ -1098,7 +1098,11 @@ export const SCENARIOS = [
         const r = await h.cli(...args);
         h.check(r.code === 77 && r.error.code === "permission_off", `its switch is off: ${args[1]}`);
       }
-      const tap = tapper(h);
+      const click = tapper(h);
+      const tap = async (selector) => {
+        await h.until(`!!document.querySelector(${JSON.stringify(`${selector}:not([disabled])`)})`, `${selector} to be there`);
+        await click(selector);
+      };
       await tap('[data-nav="agents"]');
       await tap('[data-row="may-propose-keys"] [role="switch"]');
       await h.until(`document.querySelector('[data-row="may-propose-keys"] [role="switch"]').getAttribute("aria-checked") === "true"`, "the switch on");
