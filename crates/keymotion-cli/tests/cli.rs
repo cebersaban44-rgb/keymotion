@@ -100,6 +100,13 @@ fn fake_app(pipe: &str) -> (PipeServer, Arc<Fake>) {
             json!({"id": id, "shown": true, "lit": true, "expires_in_ms": ms, "replaced": false, "evicted": [], "coalesced": false, "hidden": null})
         };
         match command {
+            // As the app: until the user turns access on, only that it is off.
+            Command::Status(_) if !access => Ok(json!({
+                "app": {"running": true, "version": env!("CARGO_PKG_VERSION"), "channel": "dev", "protocol": call.peer.protocol},
+                "agents": {"enabled": false},
+            })),
+            _ if !access => Err(AgentError::new(ErrorCode::AgentAccessOff, "Agent access is off in Keymotion.")
+                .with_hint("The user can turn it on in Keymotion › Tools › AI agents.")),
             Command::Status(_) => Ok(json!({
                 "app": {"running": true, "version": env!("CARGO_PKG_VERSION"), "channel": "dev", "protocol": call.peer.protocol},
                 "agents": {"enabled": access, "screen": false, "focus": false, "profiles": false, "agents_may_edit": true, "hide_in_game": true},
@@ -118,8 +125,6 @@ fn fake_app(pipe: &str) -> (PipeServer, Arc<Fake>) {
                 a.validate()?;
                 Ok(json!({"settings": {"signals.done.color": "#00ff00"}, "agents_may_edit": true, "user_only": ["enabled"]}))
             }
-            _ if !access => Err(AgentError::new(ErrorCode::AgentAccessOff, "Agent access is off in Keymotion.")
-                .with_hint("The user can turn it on in Keymotion › Tools › AI agents.")),
             Command::Focus(a) if a.action == "status" => {
                 a.validate()?;
                 Ok(json!({"focus": null}))
@@ -146,7 +151,7 @@ fn fake_app(pipe: &str) -> (PipeServer, Arc<Fake>) {
             Command::Calendar(_) => Ok(json!({
                 "now": "2027-01-02T14:05+01:00", "until": "2027-01-03T14:05+01:00",
                 "meetings": [{"start": "2027-01-02T15:00+01:00", "end": "2027-01-02T15:30+01:00", "now": false}],
-                "calendars": 2, "not_read": 1, "read_at": "2027-01-02T14:00+01:00",
+                "incomplete": true, "calendars": 2, "not_read": 1, "read_at": "2027-01-02T14:00+01:00",
             })),
             Command::Focus(a) => {
                 let f = a.validate()?;
@@ -356,7 +361,7 @@ fn reminders_and_meetings_reach_the_app() {
     assert_eq!(run(&pipe, &["remind", "list"]).stdout, "No reminder set by an agent is waiting.\n");
     assert_eq!(run(&pipe, &["remind", "cancel", "a19f0"]).stdout, "Reminder a19f0 is gone.\n");
     let r = run(&pipe, &["calendar"]);
-    assert_eq!(r.stdout, "Meetings in the next 24 hours:\n  2027-01-02 15:00 - 15:30\n", "{r:?}");
+    assert_eq!(r.stdout, "Meetings known in the next 24 hours:\n  2027-01-02 15:00 - 15:30\n", "{r:?}");
     assert!(r.stderr.contains("1 of 2 calendars could not be read"), "{r:?}");
     let before = fake.seen.lock().unwrap().len();
     for (args, code) in [
@@ -691,7 +696,7 @@ fn human_output_is_short_and_errors_go_to_stderr() {
 }
 
 #[test]
-fn access_off_refuses_lights_with_77_but_reading_works() {
+fn access_off_answers_77_to_all_but_status() {
     let pipe = unique_pipe();
     let (_server, _fake) = fake_app(&pipe);
     for args in [
@@ -702,6 +707,9 @@ fn access_off_refuses_lights_with_77_but_reading_works() {
         &["remind", "list", "--json"],
         &["calendar", "--json"],
         &["keymap", "list", "--json"],
+        &["keys", "--json"],
+        &["log", "--json"],
+        &["settings", "get", "--json"],
     ] {
         let r = run(&pipe, args);
         assert_eq!(r.code, 77, "{args:?}: {r:?}");
@@ -715,7 +723,8 @@ fn access_off_refuses_lights_with_77_but_reading_works() {
     let v = r.json();
     assert_eq!(v["data"]["agents"]["enabled"], json!(false));
     assert!(v["warnings"][0].as_str().is_some_and(|w| w.contains("Agent access is off")), "{v}");
-    assert_eq!(run(&pipe, &["keys", "--json"]).code, 0);
+    let r = run(&pipe, &["status"]);
+    assert!(r.stdout.ends_with("Agent access: off\n") && !r.stdout.contains("Keyboard"), "{r:?}");
 }
 
 #[test]

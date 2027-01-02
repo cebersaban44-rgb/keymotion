@@ -436,9 +436,14 @@ impl Engine {
     ) -> (Result<Value, AgentError>, Effects) {
         let name = command.name();
         match command {
-            Command::Log(args) => (args.validate().map(|limit| self.log_view(limit)), Effects::default()),
+            // What others asked for, and how the user has it, is theirs to show.
+            Command::Log(args) => {
+                let log = self.allowed().and_then(|()| args.validate()).map(|limit| self.log_view(limit));
+                (log, Effects::default())
+            }
             Command::SettingsGet(args) => {
-                (args.validate().and_then(|key| self.settings_get(key.as_deref())), Effects::default())
+                let key = self.allowed().and_then(|()| args.validate());
+                (key.and_then(|key| self.settings_get(key.as_deref())), Effects::default())
             }
             Command::Hello(_) | Command::Status(_) | Command::Keys(_) => (
                 Err(AgentError::new(ErrorCode::Internal, format!("{name} is answered elsewhere."))),
@@ -2058,9 +2063,11 @@ mod tests {
         assert!(!e.busy());
         assert_eq!(e.log_entries().len(), 5, "a second apart, each refusal is logged");
         assert!(e.log_entries().iter().all(|l| l.error.as_deref() == Some("agent_access_off")));
-        // Reading still works.
-        assert!(run(&mut e, "cli", Command::Log(LogArgs::default()), 0).is_ok());
-        assert!(run(&mut e, "cli", Command::SettingsGet(Default::default()), 0).is_ok());
+        // Nor does it tell what it knows; that isn't an entry of its own.
+        for read in [Command::Log(LogArgs::default()), Command::SettingsGet(Default::default())] {
+            assert_eq!(run(&mut e, "cli", read, 9000).unwrap_err().code, ErrorCode::AgentAccessOff);
+        }
+        assert_eq!(e.log_entries().len(), 5);
     }
 
     #[test]

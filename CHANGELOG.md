@@ -159,8 +159,9 @@ are only on GitHub. A change that concerns only one of them says so.
 - A new backup of a keyboard with magnetic switches also keeps what those are
   set to; one you already have stays as it is. Keymotion doesn't change these
   settings or put them back yet.
-- With **Agents may use the keyboard** off, agents no longer get the names of
-  your profiles or whether the focus timer runs. If Codex is open while
+- With **Agents may use the keyboard** off, agents only learn that it's off: no
+  longer your keyboard, your profiles' names, whether the focus timer runs or
+  what other agents did. If Codex is open while
   Keymotion updates, restart Codex once.
 
 ### Fixed

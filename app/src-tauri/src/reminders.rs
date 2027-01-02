@@ -109,6 +109,9 @@ const TICK_WAVE: Duration = Duration::from_millis(33);
 const MAX_REMINDERS: usize = 20;
 /// Reminders of agents that may wait at a time, all agents together.
 pub const AGENT_WAITING: usize = 5;
+/// Agents' reminders nobody was there for stay in the list; of more than so
+/// many the oldest go.
+const AGENT_MISSED: usize = 10;
 /// The colour of their wave.
 const AGENT_COLOR: Rgb = [255, 176, 32];
 const MAX_TITLE: usize = 40;
@@ -219,11 +222,12 @@ fn add_of_agent(stored: &mut Stored, title: &str, at: f64, agent: &str, now: f64
     Some(AgentReminder { id, title: title.to_string(), at_ms: at, agent: agent.to_string() })
 }
 
-/// Take an agent's reminder out of `stored`: whether it was there. One of the
-/// user's own is not there for an agent.
+/// Take an agent's reminder that waits out of `stored`: whether it was there.
+/// One of the user's own, or one they have changed, is not there for an agent;
+/// nor is one that was missed, which only the user has not seen yet.
 fn cancel_of_agent(stored: &mut Stored, id: &str) -> bool {
     let before = stored.reminders.len();
-    stored.reminders.retain(|r| r.by.is_none() || r.id != id);
+    stored.reminders.retain(|r| r.by.is_none() || !r.enabled || r.id != id);
     let gone = stored.reminders.len() < before;
     if gone {
         stored.fired.remove(id);
@@ -231,17 +235,50 @@ fn cancel_of_agent(stored: &mut Stored, id: &str) -> bool {
     gone
 }
 
-/// Agents' reminders whose time has gone by leave the list: nobody would tidy
-/// it up after them.
-fn drop_done_of_agents(stored: &mut Stored) {
+/// Agents' reminders that `came` leave the list: nobody would tidy it up after
+/// them. One that was missed (the PC asleep, Keymotion closed) stays there, as
+/// the user's own does: it is how they learn of it.
+fn drop_done_of_agents(stored: &mut Stored, came: &[String]) {
     let Stored { reminders, fired, .. } = stored;
+    let at = |r: &Reminder| if let ReminderWhen::Once { at } = r.when { at } else { 0.0 };
+    let mut missed: Vec<(f64, String)> = reminders
+        .iter()
+        .filter(|r| r.by.is_some() && !r.enabled && !came.contains(&r.id))
+        .map(|r| (at(r), r.id.clone()))
+        .collect();
+    missed.sort_by(|a, b| b.0.total_cmp(&a.0));
+    missed.truncate(AGENT_MISSED);
     reminders.retain(|r| {
-        let done = r.by.is_some() && !r.enabled;
-        if done {
+        let keep = r.by.is_none() || r.enabled || missed.iter().any(|(_, id)| *id == r.id);
+        if !keep {
             fired.remove(&r.id);
         }
-        !done
+        keep
     });
+}
+
+/// The user's own reminders go (a backup brings others); what agents set
+/// stays.
+fn drop_own(stored: &mut Stored) {
+    let Stored { reminders, fired, .. } = stored;
+    reminders.retain(|r| r.by.is_some());
+    fired.retain(|id, _| reminders.iter().any(|r| r.id == *id));
+}
+
+/// A reminder's title where it stands alone (the menu beside the clock, the
+/// lights on the keys), with the agent that set it.
+pub fn title_of(words: &crate::dto::AgentWords, title: &str, by: Option<&str>) -> String {
+    match by {
+        Some(agent) => format!("{}: {title}", crate::alert_lights::agent_name(words, agent)),
+        None => title.to_string(),
+    }
+}
+
+/// The line under an agent's reminder in its notification: the words above it
+/// are an agent's, not Keymotion's.
+fn agent_line(texts: &crate::dto::TrayTexts, agent: &str) -> String {
+    let agent = crate::alert_lights::agent_name(&texts.agent_words, agent);
+    crate::i18n::fill(&texts.locale, &texts.reminder_by_agent, &[("agent", agent)])
 }
 
 /// When the clock shows `minute` (after midnight) today, or on `date`; `None`
@@ -632,6 +669,24 @@ impl RemindersHandle {
         Ok(true)
     }
 
+    /// The user's own go, for those of a backup to come.
+    pub fn remove_own(&self) -> Result<(), String> {
+        let stored = {
+            let mut guard = self.inner.lock().map_err(|_| "reminders unavailable")?;
+            let inner = &mut *guard;
+            drop_own(&mut inner.stored);
+            let left = &inner.stored.reminders;
+            inner.anchors.retain(|id, _| left.iter().any(|r| r.id == *id));
+            inner.card_skip = None;
+            inner.stored.clone()
+        };
+        tracing::info!("the user's own reminders removed");
+        self.save(&stored)?;
+        self.wake();
+        self.emit();
+        Ok(())
+    }
+
     pub fn remove(&self, id: &str) -> Result<ReminderState, String> {
         let stored = {
             let mut inner = self.inner.lock().map_err(|_| "reminders unavailable")?;
@@ -676,6 +731,9 @@ impl RemindersHandle {
         let now = now_ms();
         let live_on = self.live.enabled();
         let idle = kb_winsys::idle_ms();
+        // How bright an agent's wave may be: as its other lights, which a game
+        // or the night can hide.
+        let agents = self.app.try_state::<Arc<crate::agent::AgentHandle>>().map_or(1.0, |a| a.light_level());
         let Ok(mut guard) = self.inner.lock() else { return TICK };
         let inner = &mut *guard;
         let s = inner.stored.settings.clone();
@@ -729,7 +787,11 @@ impl RemindersHandle {
             }
         }
         if changed {
-            drop_done_of_agents(&mut inner.stored);
+            // Nobody reads one whose notification Windows doesn't show: it
+            // stays in the list.
+            let told = fired.iter().any(|(r, _)| r.by.is_some()) && !notify::blocked(&self.app_id);
+            let came: Vec<String> = fired.iter().filter(|_| told).map(|(r, _)| r.id.clone()).collect();
+            drop_done_of_agents(&mut inner.stored, &came);
             let stored = inner.stored.clone();
             if let Err(e) = self.save(&stored) {
                 tracing::warn!("reminders not saved: {e}");
@@ -748,12 +810,13 @@ impl RemindersHandle {
         let notify = s.notify || map.is_none() || full;
         // An agent's takes none of the lights that are counted.
         let counted = lights_are_counted(device);
-        let waves = |r: &Reminder| r.by.is_none() || !counted;
+        let waves = |r: &Reminder| r.by.is_none() || (!counted && agents > 0.0);
         // Before the card is asked for: it waits for the wave.
         if let (Some((r, _)), Some(_)) = (fired.iter().rev().find(|(r, _)| waves(r)), &map) {
             let wave = Moment::new(now, PASS_MS * PASSES);
             device.lights.says(LightLayer::Nudges, wave.until());
-            inner.wave = Some((r.color, wave));
+            let color = if r.by.is_some() { scale(r.color, agents) } else { r.color };
+            inner.wave = Some((color, wave));
         }
         // The last one with a card is the one shown.
         let with_card = fired.iter().rev().find(|(r, _)| r.card);
@@ -770,7 +833,9 @@ impl RemindersHandle {
         for (r, t) in &fired {
             tracing::info!(id = %r.id, card = r.card, sound = r.sound, notify, late_s = ((now - t) / 1000.0).round(), "reminder went off");
             if waves(r) {
-                let _ = device.send(Request::LightAbout(LightLayer::Nudges, Some(r.title.clone())));
+                let words = self.app.try_state::<Arc<crate::tray::Background>>().map(|b| b.texts().agent_words);
+                let about = title_of(&words.unwrap_or_default(), &r.title, r.by.as_deref());
+                let _ = device.send(Request::LightAbout(LightLayer::Nudges, Some(about)));
             }
             if r.sound {
                 play_sound();
@@ -862,11 +927,7 @@ impl RemindersHandle {
                 && app.try_state::<Arc<DeviceHandle>>().and_then(|d| d.call(Request::AlertsFull).ok()).unwrap_or(false);
             let texts = app.try_state::<Arc<crate::tray::Background>>().map(|b| b.texts()).unwrap_or_default();
             let why = no_picture.and_then(|reason| texts.card_skip_words.why(reason));
-            // Who reminds: the words are an agent's, not Keymotion's.
-            let note = by.map_or(note, |agent| {
-                let agent = crate::alert_lights::agent_name(&texts.agent_words, &agent);
-                crate::i18n::fill(&texts.locale, &texts.reminder_by_agent, &[("agent", agent)])
-            });
+            let note = by.map_or(note, |agent| agent_line(&texts, &agent));
             let body = notice_body(&note, first.then_some(texts.alerts_full.as_str()), why);
             if let Err(e) = notify::show(&app_id, &title, &body) {
                 tracing::warn!(%id, "reminder notification not shown: {e}");
@@ -1105,10 +1166,65 @@ mod tests {
         for r in &mut stored.reminders {
             r.enabled &= r.id != "r1" && r.id != sooner.id;
         }
-        drop_done_of_agents(&mut stored);
+        drop_done_of_agents(&mut stored, std::slice::from_ref(&sooner.id));
         assert!(stored.reminders.iter().any(|r| r.id == "r1"));
         assert!(!stored.reminders.iter().any(|r| r.id == sooner.id) && !stored.fired.contains_key(&sooner.id));
         assert_eq!(of_agents(&stored.reminders, now).len(), AGENT_WAITING - 2);
+        // One the user has changed is theirs: no agent sees it or takes it away.
+        let theirs = of_agents(&stored.reminders, now)[0].id.clone();
+        for r in stored.reminders.iter_mut().filter(|r| r.id == theirs) {
+            r.by = None;
+        }
+        assert!(!cancel_of_agent(&mut stored, &theirs) && stored.reminders.iter().any(|r| r.id == theirs));
+        assert_eq!(of_agents(&stored.reminders, now).len(), AGENT_WAITING - 3);
+    }
+
+    /// The PC was asleep when it was due: the user finds it in the list, and no
+    /// agent can tidy it away.
+    #[test]
+    fn a_missed_one_of_an_agent_stays_for_the_user() {
+        let now = at(11, 12, 0);
+        let mut stored = Stored::default();
+        let mut ids = Vec::new();
+        for n in 0..AGENT_MISSED + 2 {
+            let due = now + (1.0 + n as f64) * MINUTE_MS;
+            ids.push(add_of_agent(&mut stored, &format!("{n}"), due, "codex", now).unwrap().id);
+            let r = stored.reminders.last_mut().unwrap();
+            let late = check(&r.when, &ist(), due + GRACE_MS + 1.0, now, now);
+            assert_eq!(late, Check::Missed(due));
+            r.enabled = false;
+            drop_done_of_agents(&mut stored, &[]);
+        }
+        let left: Vec<&str> = stored.reminders.iter().map(|r| r.id.as_str()).collect();
+        assert_eq!(left, ids[2..].iter().map(String::as_str).collect::<Vec<_>>(), "the last ones");
+        assert!(stored.reminders.iter().all(|r| r.by.as_deref() == Some("codex")));
+        assert_eq!((stored.fired.len(), of_agents(&stored.reminders, now).len()), (AGENT_MISSED, 0));
+        assert!(!cancel_of_agent(&mut stored, &ids[3]));
+        // They take no agent's place.
+        assert!(add_of_agent(&mut stored, "next", now + MINUTE_MS, "codex", now).is_some());
+    }
+
+    #[test]
+    fn a_backup_brings_and_replaces_only_the_users_own() {
+        let now = at(11, 12, 0);
+        let own = Reminder { id: "r1".into(), title: "Doctor".into(), ..Reminder::default() };
+        let mut stored = Stored { reminders: vec![own], ..Stored::default() };
+        stored.fired.insert("r1".into(), now);
+        let set = add_of_agent(&mut stored, "Tests", now + 5.0 * MINUTE_MS, "codex", now).unwrap();
+        drop_own(&mut stored);
+        assert_eq!(of_agents(&stored.reminders, now), std::slice::from_ref(&set));
+        assert_eq!((stored.reminders.len(), stored.fired.keys().collect::<Vec<_>>()), (1, vec![&set.id]));
+    }
+
+    #[test]
+    fn it_says_that_an_agent_set_it() {
+        let texts = crate::dto::TrayTexts::default();
+        assert_eq!(agent_line(&texts, "codex"), "A reminder from an AI agent: Codex");
+        assert_eq!(agent_line(&texts, "my-script"), "A reminder from an AI agent: my-script");
+        let body = notice_body(&agent_line(&texts, "claude-code"), None, None);
+        assert_eq!(body, "A reminder from an AI agent: Claude Code");
+        assert_eq!(title_of(&texts.agent_words, "Tests", Some("claude-code")), "Claude Code: Tests");
+        assert_eq!(title_of(&texts.agent_words, "Doctor", None), "Doctor");
     }
 
     #[test]

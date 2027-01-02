@@ -351,7 +351,7 @@ pub struct BudgetNow {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct LightsToday {
     pub left: u32,
-    /// 0: the user has not turned lights that come by themselves on here.
+    /// 0: lights that come by themselves are not on here now.
     pub of: u32,
     /// A light that stays is on: they show over it, and aren't counted.
     #[serde(skip)]
@@ -771,6 +771,15 @@ impl Core {
         AgentLights::Shown
     }
 
+    /// [`AgentHandle::light_level`]: by the user's settings, on any keyboard.
+    fn light_level(&self) -> f32 {
+        match self.lights_now(&self.settings()) {
+            AgentLights::Game | AgentLights::NightOff => 0.0,
+            AgentLights::NightDim => NIGHT_DIM,
+            _ => 1.0,
+        }
+    }
+
     // ------------------------------------------------------------ the pipe
 
     /// Answer one request from the pipe (after `hello`).
@@ -782,7 +791,7 @@ impl Core {
         };
         let result = match command {
             Command::Status(_) => Ok(self.status(call.peer.protocol)),
-            Command::Keys(_) => self.keys(),
+            Command::Keys(_) => self.may_read().and_then(|()| self.keys()),
             Command::Hello(_) => Err(AgentError::new(ErrorCode::Internal, "hello was not answered by the session.")),
             Command::Focus(args) => self.focus(call, &args),
             Command::Profile(args) => self.profile(call, &args),
@@ -1157,10 +1166,10 @@ impl Core {
                 Remind::Add { title, when } => {
                     if !on {
                         return Err(AgentError::new(
-                            ErrorCode::PermissionOff,
-                            "The user has turned reminders off in Keymotion, so none would come.",
+                            ErrorCode::RemindersOff,
+                            "The user has turned all reminders off in Keymotion, their own too: none would come.",
                         )
-                        .with_hint("Only the user can turn them on, in Keymotion › Tools › Reminders. Tell them; do not retry."));
+                        .with_hint("Only the user can turn them on, in Keymotion › Tools › Reminders (not AI agents). Tell them; do not retry."));
                     }
                     let at = Self::reminder_time(when, &tz, wall)?;
                     let agent = agent_of(call.source.as_str()).to_string();
@@ -1170,7 +1179,7 @@ impl Core {
                                 ErrorCode::NotNow,
                                 format!("{AGENT_WAITING} reminders of agents wait already; no more than that."),
                             )
-                            .with_hint("keymotion-cli remind list shows them; remind cancel ID makes room.")
+                            .with_hint("Tell the user which ones wait (keymotion-cli remind list) and let them choose: cancel only one you set yourself, or one they name. The others may be what they asked another session for.")
                         })
                     })?;
                     Ok(shown(&set))
@@ -1252,6 +1261,7 @@ impl Core {
                 "now": at(now),
                 "until": at(now + DAY_MS as f64),
                 "meetings": meetings,
+                "incomplete": busy.incomplete,
                 "calendars": busy.calendars,
                 "not_read": busy.not_read,
                 "read_at": busy.read_ms.map(at),
@@ -1502,7 +1512,7 @@ impl Core {
         answer["hidden"] = match (self.lights_now(settings), today) {
             (AgentLights::Game, _) => json!("game"),
             (AgentLights::NightOff, _) => json!("night"),
-            (_, Some(LightsToday { of: 0, over: false, .. })) => json!("turned_off"),
+            (_, Some(LightsToday { of: 0, over: false, .. })) => json!("not_on"),
             (_, Some(LightsToday { left: 0, over: false, .. })) => json!("day_limit"),
             _ => Value::Null,
         };
@@ -1969,6 +1979,12 @@ impl Core {
     fn status(&self, protocol: u32) -> Value {
         let now = self.now();
         let s = self.settings();
+        let app = json!({ "running": true, "version": self.info.version, "channel": self.info.channel, "protocol": protocol });
+        // Enough to ask the user to turn it on, and no more: what is connected,
+        // on or played here is theirs until then.
+        if !s.enabled {
+            return json!({ "app": app, "agents": { "enabled": false } });
+        }
         let keyboards: Vec<Value> = self
             .host
             .keyboards()
@@ -2033,7 +2049,7 @@ impl Core {
             (signals, sessions)
         };
         json!({
-            "app": { "running": true, "version": self.info.version, "channel": self.info.channel, "protocol": protocol },
+            "app": app,
             "agents": {
                 "enabled": s.enabled,
                 "screen": s.screen,
@@ -2049,8 +2065,7 @@ impl Core {
             "lights": lights_name(self.lights_now(&s)),
             "lights_today": self.host.lights_today(),
             "quiet": quiet,
-            // What the user is at, not how the keyboard stands.
-            "focus": self.host.focus().filter(|_| s.enabled),
+            "focus": self.host.focus(),
             "signals": signals,
             "sessions": sessions,
             "screen_budget": self.host.screen_budget(),
@@ -2870,6 +2885,12 @@ impl AgentHandle {
         self.core.state()
     }
 
+    /// How bright a light an agent asked for may be now, 0 to 1: a game or the
+    /// night hides or dims them.
+    pub fn light_level(&self) -> f32 {
+        self.core.light_level()
+    }
+
     pub fn save(&self, settings: AgentSettings) -> Result<AgentsState, String> {
         self.core.save(settings)
     }
@@ -3363,22 +3384,25 @@ mod tests {
         let (fake, core, _server, name) = setup(AgentSettings::default());
         let mut cli = client(&name, "tests");
 
-        // Access off: reading works, lighting is refused with 77.
+        // Access off: only that, and the version, is told.
         let status = cli.call(&Command::Status(StatusArgs {})).unwrap();
         assert_eq!(status["app"]["channel"], "dev");
         assert_eq!(status["app"]["protocol"], 1);
-        assert_eq!(status["agents"]["enabled"], false);
-        assert_eq!(status["lights"], "shown");
-        let e = cli.call(&signal("done")).unwrap_err();
-        assert_eq!((e.code, e.exit_code()), (ErrorCode::AgentAccessOff, 77));
-        let keys = cli.call(&Command::Keys(Default::default())).unwrap();
-        assert_eq!(keys["model"], "ajazz-ak980-pro");
-        assert!(keys["keys"].as_array().unwrap().len() > 90);
-        assert_eq!(cli.call(&Command::Log(Default::default())).unwrap()["entries"][0]["result"], "agent_access_off");
+        assert_eq!(status["agents"], json!({"enabled": false}));
+        assert_eq!(status.as_object().unwrap().len(), 2, "{status}");
+        for ask in [signal("done"), Command::Keys(Default::default()), Command::Log(Default::default())] {
+            let e = cli.call(&ask).unwrap_err();
+            assert_eq!((e.code, e.exit_code()), (ErrorCode::AgentAccessOff, 77), "{}", ask.name());
+        }
 
         // The user turns access on: the signal shows on the keys.
         core.save(AgentSettings { enabled: true, ..AgentSettings::default() }).unwrap();
         assert!(lock(&fake.saved).last().unwrap().enabled);
+        assert_eq!(cli.call(&Command::Status(StatusArgs {})).unwrap()["lights"], "shown");
+        let keys = cli.call(&Command::Keys(Default::default())).unwrap();
+        assert_eq!(keys["model"], "ajazz-ak980-pro");
+        assert!(keys["keys"].as_array().unwrap().len() > 90);
+        assert_eq!(cli.call(&Command::Log(Default::default())).unwrap()["entries"][0]["result"], "agent_access_off");
         let answer = cli.call(&signal("done")).unwrap();
         assert_eq!(answer["id"], "tests:done");
         assert_eq!((answer["shown"].clone(), answer["hidden"].clone()), (json!(true), Value::Null));
@@ -3663,7 +3687,8 @@ mod tests {
             assert_eq!((e.code, e.exit_code()), (ErrorCode::AgentAccessOff, 77), "{name}");
             assert!(e.hint.unwrap().contains("do not look for another way"), "{name}");
         }
-        assert_eq!(call(&core, "tests", Command::Status(StatusArgs {})).unwrap()["focus"], Value::Null);
+        let off = call(&core, "tests", Command::Status(StatusArgs {})).unwrap();
+        assert!(off.get("focus").is_none() && off.get("keyboards").is_none(), "{off}");
         core.save(AgentSettings { enabled: true, ..all }).unwrap();
         for ask in asks {
             let name = ask.name();
@@ -3935,7 +3960,9 @@ mod tests {
 
         // Reminders are off altogether: none is set that would not come.
         fake.reminders_on.store(false, Ordering::SeqCst);
-        assert_eq!(call(&core, "codex", remind("add", Some("x"))).unwrap_err().exit_code(), 77);
+        let e = call(&core, "codex", remind("add", Some("x"))).unwrap_err();
+        assert_eq!((e.code, e.exit_code()), (ErrorCode::RemindersOff, 77));
+        assert!(e.hint.unwrap().contains("Tools › Reminders"), "the page that turns them on");
         fake.reminders_on.store(true, Ordering::SeqCst);
         // One that could not be kept counts for nothing, and its error names no file.
         fake.save_fails.store(true, Ordering::SeqCst);
@@ -3949,6 +3976,16 @@ mod tests {
         }
         let e = call(&core, "another", remind("add", Some("x"))).unwrap_err();
         assert_eq!((e.code, e.exit_code()), (ErrorCode::NotNow, 75), "no more may wait");
+        let hint = e.hint.unwrap();
+        assert!(hint.contains("let them choose") && hint.contains("another session"), "{hint}");
+        // The user turns the permission off: no agent sees or cancels them any
+        // more, and what they are waiting for still comes.
+        core.save(AgentSettings { enabled: true, ..AgentSettings::default() }).unwrap();
+        for ask in [remind("list", None), remind("add", Some("x"))] {
+            assert_eq!(call(&core, "codex", ask).unwrap_err().code, ErrorCode::PermissionOff);
+        }
+        assert_eq!(lock(&fake.reminders).len(), AGENT_WAITING);
+        core.save(AgentSettings { enabled: true, reminders: true, ..AgentSettings::default() }).unwrap();
         lock(&fake.reminders).clear();
         call(&core, "codex", remind("add", Some("9"))).unwrap();
         call(&core, "codex", remind("add", Some("10"))).unwrap();
@@ -3980,6 +4017,7 @@ mod tests {
             calendars: 2,
             not_read: 1,
             read_ms: Some(now - hour),
+            incomplete: true,
         };
         let busy = ask().unwrap();
         assert_eq!(
@@ -3991,6 +4029,7 @@ mod tests {
                     {"start": "2027-01-15T08:00+01:00", "end": "2027-01-15T10:00+01:00", "now": true},
                     {"start": "2027-01-15T11:00+01:00", "end": "2027-01-15T11:30+01:00", "now": false},
                 ],
+                "incomplete": true,
                 "calendars": 2,
                 "not_read": 1,
                 "read_at": "2027-01-15T08:00+01:00",
@@ -4020,7 +4059,7 @@ mod tests {
         let spell = Command::Spell(SpellArgs { text: "ok".into(), ..Default::default() });
         assert_eq!(call(&core, "tests", spell).unwrap()["hidden"], "day_limit");
         today(0, 0, false);
-        assert_eq!(light()["hidden"], "turned_off");
+        assert_eq!(light()["hidden"], "not_on");
         // Over a light that stays they show, and cost nothing.
         today(0, 10, true);
         assert!(light()["hidden"].is_null());

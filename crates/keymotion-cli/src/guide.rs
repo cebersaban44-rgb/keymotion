@@ -86,19 +86,26 @@ Remind the user of something later
       after your session ended, while Keymotion runs on this computer.
       The title is one line, at most 40 characters. The user sees it with your
       name on it, so write it in their language.
+      Was the computer asleep or Keymotion closed then, it does not come late:
+      it stays on the user's Reminders page, marked as passed. Say so if it
+      matters, and do not promise that it will reach them.
   keymotion-cli remind list
       what agents set and has not come yet, with ids. Not the user's own.
   keymotion-cli remind cancel a19f0c2d
+      only one you set yourself, or one the user names: another session may have
+      set the others for them.
 When: 1 minute to 7 days from now, by the user's clock. All agents together:
-5 waiting, 10 a day. Tell the user the time from the answer ("at"). Only when
-they asked for it, or agreed.
+5 waiting, 10 a day. If five wait already, tell the user which and let them
+choose. Tell the user the time from the answer ("at"). Only when they asked for
+it, or agreed.
 
 When are they busy
   keymotion-cli calendar --json
       "meetings": [{"start","end","now"}] in the next 24 hours. Times only: what
-      a meeting is called stays with the user, and all-day entries are left out.
-      "calendars": 0 or "not_read" above 0: you do not know everything; do not
-      say that they are free.
+      a meeting is called stays with the user; all-day entries and free time are
+      left out. "incomplete": true means that a calendar or an entry could not be
+      read, or there is none: you do not know everything, so do not say that they
+      are free.
   A meeting soon? Start long work after it, or remind them before it.
 
 Quotes: in PowerShell put the title in single quotes ('It''s done'); in Bash in

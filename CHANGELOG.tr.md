@@ -159,8 +159,9 @@ ilgilendiren bir değişiklik bunu belirtir.
 - Tuşları manyetik olan bir klavyenin yeni alınan yedeğinde bu tuşların ayarları
   da tutuluyor; elinizdeki yedek olduğu gibi kalıyor. Keymotion bu ayarları
   değiştirmiyor ve şimdilik geri yüklemiyor.
-- **Ajanlar klavyeyi kullanabilsin** kapalıyken ajanlar artık profillerinizin
-  adlarını ve odak zamanlayıcısının çalışıp çalışmadığını öğrenemez. Keymotion
+- **Ajanlar klavyeyi kullanabilsin** kapalıyken ajanlar yalnızca kapalı
+  olduğunu öğrenir: artık klavyenizi, profillerinizin adlarını, odak
+  zamanlayıcısının çalışıp çalışmadığını ve öteki ajanların yaptıklarını göremez. Keymotion
   güncellenirken Codex açıksa Codex'i bir kez kapatıp açın.
 
 ### Düzeltildi

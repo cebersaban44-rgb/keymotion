@@ -1139,6 +1139,7 @@ const ERROR_CODES = new Set([
   "bad_response",
   "agent_access_off",
   "permission_off",
+  "reminders_off",
   "write_flash_flag_missing",
   "write_blocked",
 ]);
