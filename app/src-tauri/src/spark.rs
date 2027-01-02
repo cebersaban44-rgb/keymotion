@@ -21,6 +21,7 @@ use crate::aa::{ConflictWatch, ReadOnly, ERRORS_KEPT, REREAD_EVERY};
 use crate::driver::Error;
 use crate::dto::{AaReadBack, AaStatus, ReadOnlyReason};
 use crate::keyboard_backups::{self as backups, now_ms, Target};
+use crate::logging::Repeats;
 use kb_core::aa::UsbIdentity;
 use kb_core::spark::macros::held_in;
 use kb_core::spark::{check, paint, Halfway, Proof, Read, Restored, Spark, SparkError, SparkSnapshot};
@@ -54,6 +55,8 @@ pub struct SparkDriver {
     reopen: Option<SparkError>,
     conflict: ConflictWatch,
     errors: VecDeque<(u64, String)>,
+    /// Why it wasn't read, for the log.
+    failures: Repeats,
     read_back: AaReadBack,
     /// What the test guide changed, and its backup, as they are on disk.
     notes: Notes,
@@ -136,6 +139,7 @@ impl SparkDriver {
             reopen: None,
             conflict,
             errors: VecDeque::new(),
+            failures: Repeats::default(),
             read_back: AaReadBack::default(),
             notes,
             tried: Vec::new(),
@@ -182,7 +186,9 @@ impl SparkDriver {
                 self.prove();
             }
             Err(e) => {
-                tracing::warn!("SparkLink keyboard not read: {e}");
+                if let Some(more) = self.failures.say(&e.to_string(), Instant::now()) {
+                    tracing::warn!(more, "SparkLink keyboard not read: {e}");
+                }
                 self.note_error(&e.to_string());
                 self.read = LastRead::Failed(e.to_string());
                 if e.needs_reopen() {

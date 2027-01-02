@@ -14,8 +14,8 @@ import { aaStatusOf, useWriteBlock } from "../lib/aa";
 import { hidFromCode } from "../lib/hidCodes";
 import { getKeymapCatalog } from "../lib/ipc";
 import { decimal, percent, useAgo, useT, type MessageKey } from "../lib/i18n";
-import { useKeymap } from "../lib/keymap";
-import { budgetOf, budgetUsed, dirtySlots, duration, longestPause, slotsOf, STEPS_EACH, useMacros } from "../lib/macros";
+import { useKeymap, type Layers } from "../lib/keymap";
+import { budgetOf, budgetUsed, dirtySlots, duration, longestPause, slotsOf, STEPS_EACH, useMacros, type Slots } from "../lib/macros";
 import { useLayoutLabel } from "../lib/layout";
 import { useApp } from "../lib/store";
 
@@ -63,6 +63,10 @@ function useBoundKeys(kb: KeyboardInfo, slot: number | null): { layer: KeymapLay
   }, [draft, kb.geometry, slot]);
 }
 
+/** Whether a key of `saved` plays macro `slot`. */
+const playsMacro = (saved: Layers, slot: number) =>
+  Object.values(saved).some((keys) => Object.values(keys).some((a) => a.kind === "macro" && a.slot === slot));
+
 export function Macros({ kb }: { kb: KeyboardInfo }) {
   const t = useT();
   const usb = kb.connection === "usb" && kb.hasCommandChannel && kb.features.includes("macros");
@@ -75,10 +79,16 @@ export function Macros({ kb }: { kb: KeyboardInfo }) {
   const used = budgetUsed(draft, rule, fixed);
   const budget = budgetOf(rule, limits.budget, kb.device?.macroBytes);
   const full = draft.filter(Boolean).length + fixed.length >= slotsOf(rule, limits.maxSlots);
-  const changed = useMacros((s) => dirtySlots(s).length);
+  const changed = dirtySlots({ saved, draft });
   const unsure = useMacros((s) => s.unsure);
   const closed = aaStatusOf(kb)?.macrosClosed ?? false;
   const readOnly = useWriteBlock(kb, "macros") ?? (closed ? t("mc.closed.title") : null);
+  // "each": a macro goes out with the keys that play it, so what no key has
+  // yet, or a new name, stays on this computer.
+  const keys = useKeymap((s) => (s.recordId === kb.recordId ? s.saved : null));
+  const steps = (slots: Slots | null, slot: number) => JSON.stringify(slots?.[slot]?.steps);
+  const goes = changed.length ? changed.filter((slot) => steps(saved, slot) !== steps(draft, slot)) : draft.map((_, slot) => slot);
+  const local = rule === "each" && !unsure && !!keys && !goes.some((slot) => playsMacro(keys, slot));
 
   return (
     <div className="@container flex flex-col gap-6">
@@ -127,13 +137,14 @@ export function Macros({ kb }: { kb: KeyboardInfo }) {
       </div>
 
       <ActionBar
-        changes={changed > 0 ? t("bar.macrosChanged", { count: changed }) : null}
+        changes={changed.length > 0 ? t("bar.macrosChanged", { count: changed.length }) : null}
         unsure={unsure}
         blocked={readOnly ?? (used <= budget ? null : rule === "each" ? t("err.st.macroSteps", { n: STEPS_EACH }) : t("mc.overBudget"))}
         canSave={usb && loaded}
         onSave={save}
         onRevert={discard}
         step="macros"
+        local={local}
       />
     </div>
   );

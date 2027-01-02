@@ -30,6 +30,8 @@ test("who shows, over what, and who waits", () => {
   assert.deepEqual(on([light("music", quiet), light("gauges", quiet)]), { main: null, over: [], waiting: ["music", "gauges"], stop: "game" });
   assert.deepEqual(on([light("nudges", { full: true }), light("music", quiet)]), { main: "nudges", over: [], waiting: ["music"], stop: null });
   assert.equal(on([light("music", { hidden: { by: "preview" } })], "lighting.preview").stop, "preview");
+  // On a keyboard where it doesn't come on by itself: the keyboard's own light.
+  assert.deepEqual(on([light("profile", { hidden: { by: "alone" } })]), { main: null, over: [], waiting: ["profile"], stop: null });
 });
 
 test("a move keeps the others in their order", () => {

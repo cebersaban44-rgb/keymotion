@@ -633,9 +633,7 @@ impl AutoProfiles {
         let want = match &look {
             Some(front) if !front.is_shell() && front.pid != std::process::id() => {
                 if let Some(path) = &front.path {
-                    inner.recent.retain(|p| !crate::games::same_path(&p.path, path));
-                    inner.recent.insert(0, AutoProgram { path: path.clone(), name: stem(&front.name) });
-                    inner.recent.truncate(RECENT_MAX);
+                    inner.dirty |= used(&mut inner.recent, AutoProgram { path: path.clone(), name: stem(&front.name) });
                 }
                 let game = host.game(front);
                 let quiet_game = game.as_deref().is_some_and(|g| host.quiet_game(g));
@@ -808,6 +806,18 @@ impl AutoProfiles {
         }
         wait
     }
+}
+
+/// `program` came to the front: it goes first in the list the page offers.
+/// Whether it wasn't there yet: the page is told then, and not at every
+/// switch between two programs it has.
+fn used(recent: &mut Vec<AutoProgram>, program: AutoProgram) -> bool {
+    let before = recent.len();
+    recent.retain(|p| !crate::games::same_path(&p.path, &program.path));
+    let new = recent.len() == before;
+    recent.insert(0, program);
+    recent.truncate(RECENT_MAX);
+    new
 }
 
 /// A program's file name without its extension.
@@ -1156,6 +1166,21 @@ mod tests {
         let quiet = program_target(&rules, &racer, Some("racer".into()), true, 0.0, true);
         assert_eq!(quiet.rule, None, "no light");
         assert_eq!(to_write(&quiet, &s, true, None), None, "no write, not even going back");
+    }
+
+    #[test]
+    fn a_program_new_in_front_is_told_and_one_that_comes_again_is_not() {
+        let program = |path: &str| AutoProgram { path: path.into(), name: "x".into() };
+        let mut recent = Vec::new();
+        assert!(used(&mut recent, program(r"C:\a.exe")));
+        assert!(used(&mut recent, program(r"C:\b.exe")), "the second one too");
+        assert!(!used(&mut recent, program(r"C:\A.exe")), "there already");
+        assert_eq!(recent, [program(r"C:\A.exe"), program(r"C:\b.exe")]);
+        for n in 0..RECENT_MAX {
+            assert!(used(&mut recent, program(&format!(r"C:\{n}.exe"))));
+        }
+        assert_eq!(recent.len(), RECENT_MAX);
+        assert!(used(&mut recent, program(r"C:\b.exe")), "it had gone from the list");
     }
 
     #[test]

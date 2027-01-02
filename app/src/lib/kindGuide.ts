@@ -236,7 +236,8 @@ async function ask(actions: readonly GuideAction[]): Promise<GuideAnswer | null>
 function heard(a: GuideAction, answer: GuideAnswer) {
   if (a.do === "ask") {
     set({ asked: true });
-    const { unread } = answer;
+    const { unread, firmware } = answer;
+    if (firmware) updateKind((p) => ({ ...p, firmware }));
     if (unread) updateKind((p) => ({ ...p, unread }));
   }
   if (a.do === "macro-put" || a.do === "macro-back" || a.do === "key-anew") set({ pageDown: answer.pageDown ?? null });

@@ -56,7 +56,8 @@ export const followOnKeys = (): (() => void) =>
 // The browser stand-in: `?keys=music` (the music over the gauges), `=nudge`
 // (a reminder's wave comes now and then), `=agent` (an agent's light on every
 // key), `=few` (a meeting's key over the music), `=timer`, `=missed`,
-// `=preview`, `=game` (a game wants quiet), `=none`. The music's and the
+// `=preview`, `=game` (a game wants quiet), `=alone` (a rule's light with
+// nothing to show over, lib/autoprofile.ts), `=none`. The music's and the
 // gauges' switches change it; without `keys` they and the focus timer are all
 // there is.
 const MOCK_ORDER: LightLayer[] = [...DEFAULT_ORDER];
@@ -74,6 +75,10 @@ function mockStart() {
   mock.started = true;
   const p = new URLSearchParams(location.search).get("keys");
   if (p === "none") return;
+  if (p === "alone") {
+    mock.on.add("profile");
+    return;
+  }
   if (p === null) {
     void mockSwitches(false);
     return;
@@ -167,6 +172,7 @@ function mockState(): OnKeys {
       let hidden: HiddenBy | null = null;
       if (p === "preview") hidden = { by: "preview" };
       else if (p === "game") hidden = { by: "game" };
+      else if (p === "alone") hidden = { by: "alone" };
       else if (cover) hidden = { by: "light", light: cover };
       else if (isWhole(light)) cover = light;
       return { light, full: light !== "reminders" && light !== "alerts", hidden };
@@ -179,7 +185,7 @@ function mockState(): OnKeys {
     lights,
     preview: p === "preview" ? "lighting.preview" : null,
     recent:
-      p === "none" || p === null
+      p === "none" || p === null || p === "alone"
         ? []
         : [
             ...(mock.on.has("nudges") ? [{ light: "nudges" as const, about: "Drink water", fromMs: now, untilMs: null, missed: null }] : []),

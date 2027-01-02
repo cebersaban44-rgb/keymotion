@@ -1181,7 +1181,7 @@ impl ProfileStore {
         self.change(|list| {
             let mut skipped = 0;
             for p in profiles {
-                if let Some(pos) = list.iter().position(|q| q.id == p.id && p.id != DEFAULT_ID) {
+                if let Some(pos) = replaced_by(list, &p) {
                     let others: Vec<Profile> = list.iter().filter(|q| q.id != p.id).cloned().collect();
                     list[pos] = Profile { name: unique_name(&others, &p.name), ..p };
                 } else if list.len() >= MAX_PROFILES {
@@ -1195,6 +1195,17 @@ impl ProfileStore {
             Ok(skipped)
         })
     }
+}
+
+/// The profile in `list` that one from a backup takes the place of.
+fn replaced_by(list: &[Profile], p: &Profile) -> Option<usize> {
+    list.iter().position(|q| q.id == p.id && p.id != DEFAULT_ID)
+}
+
+/// Whether one from a backup replaces one of this computer's
+/// ([`ProfileStore::merge`]); else it is added.
+pub fn replaces_one(list: &[Profile], p: &Profile) -> bool {
+    replaced_by(list, p).is_some()
 }
 
 fn find<'a>(list: &'a mut [Profile], id: &str) -> Result<&'a mut Profile, String> {

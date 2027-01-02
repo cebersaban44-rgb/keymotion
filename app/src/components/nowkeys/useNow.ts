@@ -10,6 +10,7 @@ import type { RecentLight } from "../../bindings/RecentLight";
 import { isFamily } from "../../lib/aaGuideRules";
 import { agentName } from "../../lib/agents";
 import { hhmm, useCalendar } from "../../lib/calendar";
+import { waveShows } from "../../lib/differences";
 import { featureReason, lacksLive } from "../../lib/features";
 import { intlTag, listOf, useT, type Locale, type MessageKey, type Translate } from "../../lib/i18n";
 import { singleKey } from "../../lib/keyRows";
@@ -162,6 +163,9 @@ export interface Now {
    *  show it. */
   main: LightLayer | null;
   over: LightLayer[];
+  /** On, with nothing on that they could show over (on_keys.rs
+   *  `HiddenBy::Alone`). */
+  alone: LightLayer[];
   stop: "preview" | "game" | null;
   said: Said;
   /** What lit up a moment ago and wasn't looked at yet, newest first. */
@@ -178,6 +182,10 @@ export function useNow(ticking = false): Now | null {
   const state = useOnKeys((s) => s.state);
   const seenMs = useNowPanel((s) => s.seenMs);
   const away = useAway();
+  // A reminder that comes now lights no key: nothing is on to show it over,
+  // and it isn't let come by itself, or not any more today.
+  const kb = useActiveKeyboard();
+  const unlit = !!kb && !away && !waveShows(kb);
   const timer = usePomodoro((s) => s.state);
   const reminders = useReminders((s) => s.state);
   const switches = useLightSwitches();
@@ -225,8 +233,10 @@ export function useNow(ticking = false): Now | null {
     // still be let through: those are over the keyboard's own light.
     const over = away ? [] : shown.over;
     const stop = away ? null : shown.stop;
-    // Nothing waits for a cable that is in already.
-    const waiting = away === "lacks" ? [] : away ? state.lights.map((l) => l.light) : shown.waiting;
+    const alone = away ? [] : state.lights.filter((l) => l.hidden?.by === "alone").map((l) => l.light);
+    // Nothing waits for a cable that is in already, and what needs another
+    // light isn't next when this one ends.
+    const waiting = away === "lacks" ? [] : away ? state.lights.map((l) => l.light) : shown.waiting.filter((l) => !alone.includes(l));
     const about = (l: LightLayer) => aboutNow(state.recent, l);
     // With "Dim color" or "Dark" for silence, the music keeps the keys.
     const endOf = (l: LightLayer): MessageKey => (l === "music" && keepsKeys ? "now.ends.music.off" : ENDS[l]);
@@ -252,7 +262,7 @@ export function useNow(ticking = false): Now | null {
     else if (stop === "game")
       said = { name: own, sub: t("now.quiet.sub"), say: t("now.quiet.say"), more: t("now.quiet.more"), icon: Gamepad2, color: null, look: "own", off: null, page: page("games", "nav.games") };
     else if (!main)
-      said = { name: own, sub: t("now.own.sub"), say: t("now.own.say"), more: over.length ? null : t(anyOn ? "now.own.idle" : "now.own.off"), icon: Keyboard, color: null, look: "own", off: null, page: page("lighting", "nav.lighting") };
+      said = { name: own, sub: t("now.own.sub"), say: t("now.own.say"), more: over.length ? null : alone.length ? t("now.alone", { names: shortNamesOf(alone, t) }) : t(anyOn ? "now.own.idle" : "now.own.off"), icon: Keyboard, color: null, look: "own", off: null, page: page("lighting", "nav.lighting") };
     else {
       const what = about(main);
       const agent = main === "agent" ? agentSays(what, t) : null;
@@ -339,8 +349,12 @@ export function useNow(ticking = false): Now | null {
         light: "nudges",
         when: t("now.at", { time: hhmm(due.nextMs!) }),
         what: t("now.log.titled", { name: t("now.one.nudges"), title: due.reminder.title }),
-        why: by.length ? t("now.soon.hidden", { names: namesOf(by, t) }) : t("now.soon.why", { name: lastingOne ? nameOf(lastingOne, t) : own }),
-        warn: by.length > 0,
+        why: by.length
+          ? t("now.soon.hidden", { names: namesOf(by, t) })
+          : unlit
+            ? t("now.st.alone")
+            : t("now.soon.why", { name: lastingOne ? nameOf(lastingOne, t) : own }),
+        warn: by.length > 0 || unlit,
         front: by[0] ? movedAbove(state.order, "nudges", by[0]) : null,
       };
     }
@@ -368,8 +382,8 @@ export function useNow(ticking = false): Now | null {
     if (said.look !== "own" && away !== "none" && away !== "unknown")
       next.push({ key: "own", light: null, when: t("now.last"), what: own, why: t("now.last.why"), warn: false, front: null });
 
-    return { state, away, main, over, stop, said, past: just.map(past), log: log.map(past), next };
-  }, [state, away, phase, left, sound, keepsKeys, label, reminders, anyOn, clock, seenMs, t, locale]);
+    return { state, away, main, over, alone, stop, said, past: just.map(past), log: log.map(past), next };
+  }, [state, away, unlit, phase, left, sound, keepsKeys, label, reminders, anyOn, clock, seenMs, t, locale]);
 }
 
 /** The lights of the whole keyboard that hide `light` now, for its page. */

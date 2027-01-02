@@ -196,10 +196,13 @@ export function KindCard({ kb }: { kb: KeyboardInfo }) {
   return kb.facts.writable ? <GuideCard kb={kb} /> : <KnownKindCard kb={kb} />;
 }
 
-/** Once on the Overview, until the guide was begun or the card put away. */
+/** On the Overview until the guide is finished or the card put away: what it
+ *  is, and once it was begun that it goes on. */
 function GuideCard({ kb }: { kb: KeyboardInfo }) {
   const t = useT();
   const shown = useKindInvite(kb);
+  const book = useKindGuide((s) => s.book);
+  const begun = kindState(progressOf(book, kb)) === "partial";
   const [after, setAfter] = useState(false);
   const focusLine = useFocusOnMount<HTMLParagraphElement>();
   if (after) {
@@ -209,24 +212,29 @@ function GuideCard({ kb }: { kb: KeyboardInfo }) {
       </p>
     );
   }
-  if (!shown) return null;
+  // Nothing of it goes on while nothing may be written: the notice says why.
+  if (!shown || (begun && kb.aaStatus?.readOnly)) return null;
   return (
-    <section className="infobar !items-start" data-infobar="trial-card" data-trial-card="kind" aria-labelledby="kind-card-title">
+    <section className="infobar !items-start" data-infobar="trial-card" data-trial-card={begun ? "kind-begun" : "kind"} aria-labelledby="kind-card-title">
       <span className="flex shrink-0 pt-0.5 text-signal" aria-hidden>
         <FlaskConical size={20} strokeWidth={1.6} />
       </span>
       <div className="flex min-w-0 flex-1 flex-col gap-1">
         <h2 id="kind-card-title" className="text-[14px] font-semibold">
-          {t("kg.card.title")}
+          {t(begun ? "guide.title" : "kg.card.title")}
         </h2>
         <p className="max-w-[80ch] text-[13px] text-ink-2" data-trial-card-body>
-          {t("kg.card.body", { model: modelTitle(t, kb.modelId, kb.modelName) })}
+          {begun ? t("kg.state.partial") : t("kg.card.body", { model: modelTitle(t, kb.modelId, kb.modelName) })}
         </p>
-        <p className="max-w-[80ch] text-[13px] text-ink-2">{t("kg.card.other")}</p>
-        <MakersPage kb={kb} />
+        {!begun && (
+          <>
+            <p className="max-w-[80ch] text-[13px] text-ink-2">{t("kg.card.other")}</p>
+            <MakersPage kb={kb} />
+          </>
+        )}
         <div className="mt-2 flex flex-wrap gap-2">
           <button type="button" className="btn-primary" onClick={() => openKindGuide(kb)} data-guide-start>
-            {t("kg.card.look")}
+            {t(begun ? "kg.card.goOn" : "kg.card.look")}
           </button>
           <button
             type="button"
@@ -324,7 +332,13 @@ function Panel() {
         <span className="text-[13px] font-semibold text-ink-2">{t("guide.title")}</span>
       </header>
       <p className="-mt-1 truncate pr-5 pb-2 pl-11 text-[12px] text-ink-3" data-guide-keyboard>
-        {p.model} · {t("conn.firmware")} <span className="num">{p.firmware ?? "?"}</span>
+        {p.model}
+        {p.firmware && (
+          <>
+            {" "}
+            · {t("conn.firmware")} <span className="num">{p.firmware}</span>
+          </>
+        )}
       </p>
       {stopped ? <Stopped p={p} stop={stopped} /> : p.at === "done" ? <Done p={p} /> : <Step key={`${p.at}:${away}`} p={p} away={away} />}
     </motion.aside>
@@ -543,7 +557,7 @@ function Read({ p }: { p: KindProgress }) {
       <p className={`${BODY} !mt-4`}>{t("kg.read.choice")}</p>
       <Hint data="close">{t("kg.read.close")}</Hint>
       <label className="mt-3 flex cursor-pointer items-start gap-2.5 rounded-md border border-line px-3 py-2.5 text-[13px]">
-        <input type="checkbox" className="mt-0.5" checked={p.accepted} onChange={(e) => updateKind((now) => ({ ...now, accepted: e.target.checked }))} data-kind-accept />
+        <input type="checkbox" className="mt-0.5" checked={p.accepted} onChange={(e) => updateKind((now) => ({ ...now, accepted: e.target.checked, later: false }))} data-kind-accept />
         <span>{t("kg.read.accept")}</span>
       </label>
     </>

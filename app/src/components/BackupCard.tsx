@@ -12,7 +12,7 @@ import { inlineError, unplacedError, type InlineError } from "../lib/errors";
 import { useHoldPage, useReturnFocus } from "../lib/focus";
 import { useGauges } from "../lib/gauges";
 import { useMusic } from "../lib/music";
-import { intlTag, useT, type MessageKey, type Translate } from "../lib/i18n";
+import { intlTag, useT, type Locale, type MessageKey, type Translate } from "../lib/i18n";
 import { cancelImport, exportBackup, importBackup, inspectBackup, logUiError, revealExport } from "../lib/ipc";
 import { stageKeymapImport } from "../lib/keymap";
 import { initLighting } from "../lib/lighting";
@@ -25,6 +25,7 @@ import { useScreen } from "../lib/screen";
 import { useApp } from "../lib/store";
 import { Toggle } from "./controls";
 import { ErrorText } from "./ErrorText";
+import { sentences } from "./nowkeys/useNow";
 
 /** Larger files are not read (backup.rs MAX_BYTES). */
 const MAX_FILE_BYTES = 256 * 1024 * 1024;
@@ -85,7 +86,7 @@ function importError(e: unknown, t: Translate): InlineError {
 }
 
 /** What a section of the file holds and what restoring it does. */
-function sectionHint(info: BackupSectionInfo, screenNew: number, t: Translate) {
+function sectionHint(info: BackupSectionInfo, { screenNew, profilesNew }: BackupSummary, t: Translate, locale: Locale) {
   const count = info.count;
   switch (info.section) {
     case "lighting":
@@ -100,7 +101,8 @@ function sectionHint(info: BackupSectionInfo, screenNew: number, t: Translate) {
     case "calendar":
       return count > 0 ? t("data.section.calendar.with", { count }) : t("data.section.calendar.settings");
     case "profiles":
-      return t("data.section.profiles", { count });
+      if (profilesNew === 0) return t("data.section.profiles.none");
+      return sentences([t("data.section.profiles", { count: profilesNew }), count > profilesNew ? t("data.section.profiles.rest") : null], locale);
     case "trials":
       return t("data.section.trials.hint", { count });
     case "keyboard-settings":
@@ -384,7 +386,7 @@ function ImportDialog({
                   />
                   <span className="flex flex-col gap-0.5">
                     <span className="text-[13.5px]">{t(SECTION_LABEL[info.section])}</span>
-                    <span className="text-[12.5px] text-ink-2">{sectionHint(info, summary.screenNew, t)}</span>
+                    <span className="text-[12.5px] text-ink-2">{sectionHint(info, summary, t, locale)}</span>
                   </span>
                 </label>
               </li>

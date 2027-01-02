@@ -4,4 +4,4 @@ import type { LightLayer } from "./LightLayer";
 /**
  * Why a light that is on doesn't show.
  */
-export type HiddenBy = { "by": "light", light: LightLayer, } | { "by": "preview" } | { "by": "game" };
+export type HiddenBy = { "by": "light", light: LightLayer, } | { "by": "preview" } | { "by": "game" } | { "by": "alone" };

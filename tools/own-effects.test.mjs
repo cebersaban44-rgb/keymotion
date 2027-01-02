@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { previewOf, hasPicture } from "../app/src/lib/effectPictures.ts";
 import { choosing, effectsOf, followed, sameEffect, sameOwnLight, standsStill, swatchAt, swatchesOf, withChange } from "../app/src/lib/effects.ts";
-import { briefLights, differencesOf } from "../app/src/lib/differences.ts";
+import { briefLights, differencesOf, ruleLights } from "../app/src/lib/differences.ts";
 import { MODEL_FILES } from "../app/src/lib/mockBoard.ts";
 
 const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8");
@@ -120,4 +120,8 @@ test("what is different is said with its reason, in every language", () => {
       for (const key of [d.title, d.body]) for (const text of LANGUAGES) assert.ok(text.includes(`"${key}": "`), key);
   const shows = Object.fromEntries(Object.entries(facts).map(([f, known]) => [f, briefLights({ facts: known })]));
   assert.deepEqual(shows, { "sonix-ff13": "always", "ajazz-aa": "always", "shinetek-ff02": "over", "shinetek-ff01": "none", sparklink: "none" });
+  // A rule's light never comes by itself there, whatever its owner allowed
+  // the alerts.
+  const allowed = { facts: facts["shinetek-ff02"], alertLights: { state: "on", limit: null } };
+  assert.deepEqual([briefLights(allowed), ruleLights(allowed), ruleLights(null)], ["always", "over", "always"]);
 });

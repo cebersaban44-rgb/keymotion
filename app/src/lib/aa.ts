@@ -60,7 +60,7 @@ export function writeBlock(kb: KeyboardInfo | null | undefined, t: Translate, fe
   if (kb && !kb.facts.writable) return t("err.noWriter");
   if (kb?.stalled) return t("stalled.title");
   const r = aaStatusOf(kb)?.readOnly;
-  if (r) return t(READ_ONLY_SHORT[r.kind]);
+  if (r) return t(r.kind === "not-sane" && r.readFailed ? "aa.ro.notSane.unread" : READ_ONLY_SHORT[r.kind]);
   return feature && featureUntested(kb, feature) ? t("trial.lock.short") : null;
 }
 

@@ -774,6 +774,9 @@ pub struct KeyboardFacts {
     pub own_effects: bool,
     /// The keyboard says that a save arrived; else the page says it was sent.
     pub confirms_saves: bool,
+    /// The version its USB descriptor gives (`KeyboardInfo.firmware`) isn't
+    /// its firmware's, which it tells otherwise: the pages leave it out.
+    pub tells_firmware: bool,
     /// The saved lighting comes back some seconds after a preview, and the
     /// page says so.
     pub says_light_lingers: bool,
@@ -813,6 +816,7 @@ impl From<&kb_devices::Facts> for KeyboardFacts {
             colors_read_back: f.colors_read_back,
             own_effects: f.own_effects,
             confirms_saves: f.confirms_saves,
+            tells_firmware: f.tells_firmware,
             says_light_lingers: f.says_light_lingers,
             red_read_back_is_open: f.red_read_back_is_open,
             clock_turns_the_screen: f.clock_turns_the_screen,
@@ -991,8 +995,8 @@ pub enum ChargeState {
 pub enum ReadOnlyReason {
     /// Its answers did not look as expected, or the full read did not
     /// finish (`reasons`: English, for the diagnostics report;
-    /// `readFailed`: the read did not finish, which the background tries
-    /// again, rather than data that failed the check).
+    /// `readFailed`: a new read may clear it, which the background tries,
+    /// rather than data that failed the check).
     NotSane {
         reasons: Vec<String>,
         #[serde(rename = "readFailed")]
@@ -1796,6 +1800,7 @@ mod tests {
                     "colorsReadBack": ff13 || aa || spark,
                     "ownEffects": !ff13 && !aa,
                     "confirmsSaves": ff13 || aa || spark,
+                    "tellsFirmware": spark,
                     "saysLightLingers": aa,
                     "redReadBackIsOpen": ff13,
                     "clockTurnsTheScreen": ff13,

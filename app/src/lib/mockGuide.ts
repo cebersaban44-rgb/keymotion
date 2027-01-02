@@ -151,7 +151,7 @@ export async function step(a: GuideAction): Promise<GuideAnswer> {
       state.asked = true;
       if (kind === "v2") state.old = shows(own);
       return done({
-        firmware: { max: "0.37", v108: "0.29", v2: "1.00", old: "0.08" }[kind],
+        firmware: { max: "0.37", v108: "0.29", v2: "1.2.0.1", old: "0.08" }[kind],
         battery: kind === "max" ? 94 : undefined,
         unread: ({ max: ["colors", "keys"], v108: ["light", "colors", "keys"], old: ["light", "all-keys"] } as Record<string, Unread[]>)[kind],
         light: state.old ?? undefined,

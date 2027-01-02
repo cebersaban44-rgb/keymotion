@@ -46,6 +46,7 @@ use crate::guide::{
     KEPT_WAIT, LISTEN_EVERY, LISTEN_SLICE,
 };
 use crate::keyboard_backups::{self, Held, KeyboardBackup};
+use crate::logging::Repeats;
 use crate::on_keys::{self, Board, LightOrder, OnKeys, EVENT_ON_KEYS};
 use crate::settings::{
     self, ClockSettings, FixedMacro, KeyboardSettingsRecord, Keymaps, MacroRecord, StoredKeymap, StoredLayer,
@@ -2148,6 +2149,8 @@ struct Actor {
     board: Board,
     /// Live frames that failed in a row.
     live_failures: u32,
+    /// What failed on the command channel, for the log.
+    failures: Repeats,
     /// When the last live frame went.
     last_live_frame: Option<Instant>,
     /// Until when the keyboard may still be in its live state if nothing more
@@ -2334,6 +2337,7 @@ impl Actor {
             layers: Layers::default(),
             board: Board::new(LightOrder::default()),
             live_failures: 0,
+            failures: Repeats::default(),
             last_live_frame: None,
             live_state_until: None,
             stream_rests_until: None,
@@ -2460,12 +2464,14 @@ impl Actor {
 
     /// Tell the UI who is on the keys, when that changed.
     fn tell_on_keys(&mut self) {
+        let stream = self.keeps_a_stream() || self.opens_a_stream();
         let now = on_keys::Now {
             layers: &self.layers,
             preview: self.live.as_ref().map(|_| self.live_by),
             quiet: self.quiet,
             game_tried: self.game_tried,
             agent_in_quiet: self.agent_in_quiet,
+            stream,
             ms: crate::live::now_ms(),
         };
         let Some(state) = self.board.update(now) else { return };
@@ -3976,13 +3982,13 @@ impl Actor {
                 // The keyboard now and then refuses one real-time frame
                 // (`FF`, about 1 in 100); the next one goes 50 ms later.
                 // `send_live` warns when they keep failing.
+                let text = e.to_string();
                 if e.is_noise() {
-                    tracing::debug!("command failed: {e}");
-                } else {
-                    tracing::warn!(last_live_ms, "command failed: {e}");
+                    tracing::debug!("command failed: {text}");
+                } else if let Some(more) = self.failures.say(&text, Instant::now()) {
+                    tracing::warn!(last_live_ms, more, "command failed: {text}");
                 }
                 self.went_out |= self.write_step.is_some() && sent;
-                let text = e.to_string();
                 if e.is_transport() {
                     let first = e.is_stalled() && !self.is_stalled();
                     if self.command.take().is_some_and(|c| c.driver.gave_up()) {
@@ -4203,10 +4209,14 @@ impl Actor {
 
     /// A live frame is being streamed (preview or background layer).
     fn streaming(&self) -> bool {
-        let shows = self.has_layer() && self.opens_a_stream();
-        let kept = self.alerts.session.is_some() || self.stream_stays.is_some();
-        let wanted = self.live.is_some() || shows || kept;
+        let wanted = self.keeps_a_stream() || (self.has_layer() && self.opens_a_stream());
         wanted && self.facts().is_none_or(|f| f.live_lights) && !self.guide_holds()
+    }
+
+    /// Something else than a layer keeps the live stream: a preview, or one
+    /// that goes on a little after its last light.
+    fn keeps_a_stream(&self) -> bool {
+        self.live.is_some() || self.alerts.session.is_some() || self.stream_stays.is_some()
     }
 
     /// The layers that show now.
@@ -4507,7 +4517,7 @@ impl Actor {
             }
             Err(e) => {
                 self.live_failures += 1;
-                if self.live_failures == LIVE_FAILURES_WARN {
+                if self.live_failures == LIVE_FAILURES_WARN && !self.failures.knows(&e) {
                     tracing::warn!(in_a_row = self.live_failures, "live frames keep failing: {e}");
                 } else {
                     tracing::debug!("live frame skipped: {e}");

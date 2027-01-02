@@ -21,7 +21,7 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 /// Daily log files kept.
 pub const KEEP_FILES: usize = 7;
@@ -481,9 +481,66 @@ pub fn file_lines(f: impl FnOnce()) -> String {
     String::from_utf8(bytes).unwrap()
 }
 
+/// How long what goes wrong the same way again and again is not said again.
+const SAME_AGAIN: Duration = Duration::from_secs(60);
+
+/// What went wrong a moment ago. A keyboard that stops answering fails with
+/// every live frame, some five times a second: the log says it once a minute,
+/// with how often it came meanwhile.
+#[derive(Debug, Default)]
+pub struct Repeats(Vec<Repeat>);
+
+#[derive(Debug)]
+struct Repeat {
+    what: String,
+    said: Instant,
+    more: u32,
+}
+
+impl Repeats {
+    /// Whether `what` is to be said at `now`, and how often it came since it
+    /// last was.
+    pub fn say(&mut self, what: &str, now: Instant) -> Option<u32> {
+        let old = |r: &Repeat| now.saturating_duration_since(r.said) >= SAME_AGAIN;
+        if let Some(r) = self.0.iter_mut().find(|r| r.what == what) {
+            if !old(r) {
+                r.more += 1;
+                return None;
+            }
+            r.said = now;
+            return Some(std::mem::take(&mut r.more));
+        }
+        self.0.retain(|r| !old(r));
+        self.0.push(Repeat { what: what.into(), said: now, more: 0 });
+        Some(0)
+    }
+
+    /// Whether `what` was said, and nothing else went wrong long after.
+    pub fn knows(&self, what: &str) -> bool {
+        self.0.iter().any(|r| r.what == what)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_same_failure_is_said_once_a_minute() {
+        let start = Instant::now();
+        let at = |ms| start + Duration::from_millis(ms);
+        let mut r = Repeats::default();
+        // Every live frame, for two minutes.
+        let said: Vec<_> = (0..600).filter_map(|n| r.say("no answer to command 0x32", at(n * 200))).collect();
+        assert_eq!(said, [0, 299]);
+        // Another one is said at once.
+        assert_eq!(r.say("no answer to command 0x23", at(120_000)), Some(0));
+        assert_eq!(r.say("no answer to command 0x23", at(120_100)), None);
+        assert!(r.knows("no answer to command 0x23") && !r.knows("no answer to command 0x10"));
+        // Much later nothing of it is kept.
+        assert_eq!(r.say("busy", at(900_000)), Some(0));
+        assert_eq!(r.0.len(), 1);
+    }
 
     fn temp_dir(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("klavye-logging-{name}-{}", std::process::id()));
