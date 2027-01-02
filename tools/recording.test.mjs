@@ -5,9 +5,9 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { pressesOf, roomFor, shortWaits, Take } from "../app/src/lib/recording.ts";
+import { pressesOf, roomFor, Take } from "../app/src/lib/recording.ts";
 
-const rules = { minDelay: 10, maxDelay: 5000, maxSteps: 60 };
+const rules = { minDelay: 10, maxDelay: 5000, maxSteps: 60, end: 30 };
 const said = (steps) => steps.map((s) => `${s.kind} ${s.code} ${s.delayMs}`);
 
 test("a step waits until the next one, within the keyboard's limits", () => {
@@ -16,7 +16,7 @@ test("a step waits until the next one, within the keyboard's limits", () => {
   take.up(4, 1002);
   take.down(5, 1400);
   take.up(5, 99000);
-  assert.deepEqual(said(take.all), ["key-down 4 10", "key-up 4 398", "key-down 5 5000", "key-up 5 10"]);
+  assert.deepEqual(said(take.all), ["key-down 4 10", "key-up 4 398", "key-down 5 5000", "key-up 5 30"]);
   assert.equal(pressesOf(take.all).length, 2);
 });
 
@@ -25,7 +25,7 @@ test("keys still held at the end are let go", () => {
   take.down(0xe0, 0);
   take.down(6, 50);
   take.up(6, 90);
-  assert.deepEqual(said(take.all), ["key-down 224 50", "key-down 6 40", "key-up 6 10", "key-up 224 10"]);
+  assert.deepEqual(said(take.all), ["key-down 224 50", "key-down 6 40", "key-up 6 10", "key-up 224 30"]);
 });
 
 test("a held key that repeats counts once, and a let-go without a press doesn't", () => {
@@ -47,15 +47,6 @@ test("30 keys on a keyboard with 60 steps a macro, never half a key", () => {
   assert.equal(take.down(6, 610), false);
   assert.equal(take.all.length, 60);
   assert.equal(pressesOf(take.all).length, 30);
-});
-
-test("shorter waits leave the short ones and the keys", () => {
-  const steps = [
-    { kind: "key-down", code: 4, delayMs: 10 },
-    { kind: "key-up", code: 4, delayMs: 900 },
-  ];
-  assert.deepEqual(said(shortWaits(steps, 20)), ["key-down 4 10", "key-up 4 20"]);
-  assert.equal(steps[1].delayMs, 900);
 });
 
 test("room for one macro, by each keyboard's own count", () => {

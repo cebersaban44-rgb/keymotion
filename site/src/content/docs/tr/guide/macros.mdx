@@ -23,8 +23,8 @@ Adımlar Keymotion'ın çalıştığı her klavyede aynıdır; burada geçen boy
 1. Kenar çubuğunda **Makrolar**'ı açın ve **Yeni makro**'ya tıklayın. Üstteki satır nerede olduğunuzu gösterir: **Kaydı al**, **Tuşu seç**, **Klavyeye kaydet**.
 2. **Kayda başla**'ya tıklayın ve Keymotion penceresi öndeyken tuşlara sırayla basın.
 3. **Kaydı bitir**'e tıklayın ya da Windows tuşuna basın. Başka bir pencere öne gelince de kayıt biter.
-4. İsterseniz en çok 40 karakterlik bir ad yazın. **Beklemeleri kısalt** makroyu hızlandırır, **Beklemeleri geri getir** bunu geri alır. Sonra **Tuşu seç**'e tıklayın.
-5. Klavye resminde, temel katmanda ya da Fn katmanında tuşa tıklayın. Sayfa o tuşun şu an ne yaptığını söyler. **Nasıl çalışsın?** altında [tuşun makroyu nasıl çalıştıracağını](#makroyu-bir-tuşa-atama) seçin.
+4. İsterseniz en çok 40 karakterlik bir ad yazın ve [hızını](#makronun-hızı) seçin: **Hızlı** ya da **Kaydettiğim hızda**. Sonra **Tuşu seç**'e tıklayın.
+5. Klavye resminde tuşa tıklayın. **Tek tuş**, tek başına basılan bir tuş içindir; **Fn + tuş** ise Fn basılıyken basılan bir tuş için: o tuş kendi işini yapmaya devam eder. Sayfa o tuşun şu an ne yaptığını söyler. **Nasıl çalışsın?** altında [tuşun makroyu nasıl çalıştıracağını](#makroyu-bir-tuşa-atama) seçin.
 6. Alttaki çubukta **Klavyeye kaydet**'e tıklayın ve tuşa basıp deneyin.
 
 </Steps>
@@ -35,11 +35,30 @@ Başka tuşa yer kalmayınca kayıt kendiliğinden biter ve sayfa bunu söyler. 
 
 Makronun hemen bir tuşu olması gerekmez: **Şimdilik tuşsuz bırak**'a tıklayın, sonra listede **Tuşu seç**'i kullanın. Kayıt sırasında sayfadan ayrılırsanız o ana kadar kaydedilenler tuşsuz bir makro olarak kalır.
 
+Bir makroyu tek bir tuş çalıştırır; klavyenin Fn katmanı değiştirilebiliyorsa Fn ile birlikte bir tuş da çalıştırabilir. Ctrl, Shift ya da Alt ile birlikte bir tuş makroyu başlatamaz, çünkü makroyu klavyenin kendisi çalıştırır ve onu tek bir tuşa bağlar. Makronun içinde bu tuşlara birlikte basabilirsiniz, örneğin Ctrl + C.
+
+## Makronun hızı
+
+Yeni bir kayıt kendiliğinden hızlıdır: tuşları ararken verdiğiniz aralar tekrarlanmaz. **Hızı** altında her seçeneğin ne kadar sürdüğünü görürsünüz:
+
+- **Hızlı:** Her tuş yaklaşık 30 ms basılı kalır, sonraki tuş en geç 30 ms sonra gelir; bir kelime yarım saniyeden kısa sürer. Sıra hiç değişmez, aynı anda basılı olan tuşlar yine aynı anda basılı olur.
+- **Kaydettiğim hızda:** Bütün aralar sizin verdiğiniz gibi kalır. Makronun bir şeyi, örneğin bir pencerenin açılmasını beklemesi gerekiyorsa ya da bir oyunda tam sizin zamanlamanız gerekiyorsa bunu seçin.
+- **Kendi beklemelerimle**, bir beklemeyi elle değiştirince çıkar.
+
+Bilerek yaptıklarınız **Hızlı**'da da aynı kalır:
+
+- Yarım saniye ve daha uzun basılı tuttuğunuz tuş, o sırada olan her şeyle birlikte yine o kadar basılı kalır: iki saniyelik yürüyüş iki saniye sürer. Ctrl, Shift ve Alt, onlarla birlikte basılan tuşlar boyunca basılı kalır.
+- Ctrl + C gibi bir kısayoldan sonra program yetişebilsin diye sonraki tuş en çok saniyenin onda biri kadar sonra gelir.
+- Aynı fare düğmesinin iki tıklaması arasındaki süre bir saniyeye kadar korunur: çift tıklama çift tıklama, iki ayrı tıklama iki ayrı tıklama olarak kalır.
+
+Hızı sonra da değiştirebilirsiniz: makronun satırında **Düzenle**'ye tıklayın. Keymotion kayıttaki araları bu bilgisayarda hatırlar, makroyu hızlı hâliyle kaydettikten sonra da. Profiller ve yedekler yalnız kaydettiğiniz hızı tutar. Eski bir sürümde yaptığınız makrolar, siz **Hızlı**'yı seçene kadar olduğu gibi kalır.
+
 ## Makroyu düzenleme
 
 Makronun satırında **Düzenle**'ye tıklayın.
 
 - **Bu makroyu çalıştıran tuşlar**, her tuşu kendi çalıştırma biçimiyle listeler. **Başka tuş ekle** bir tuş daha ekler, **Kaldır** tuşu kendi işine döndürür.
+- **Hızı**, makroyu [hızlı ya da kaydettiğiniz hızda](#makronun-hızı) çalıştırır. İkisi de aynı sürüyorsa görünmez.
 - **Adımlar** adım listesini açar. Her satır, basılan (aşağı ok) ya da bırakılan (yukarı ok) bir tuş ve sonraki adımdan önceki beklemedir, milisaniye olarak. Beklemeyi değiştirmek için kutusuna 10 ile 65535 ms arasında yeni bir değer yazın.
 - Fareyle bir adımın üzerine gelince **Yukarı taşı**, **Aşağı taşı** ve **Adımı sil** düğmeleri görünür.
 - **Sonuna tuş ekle** yeni tuşların kaydını alır. **Sol tıklama**, **Sağ tıklama** ve **Orta tıklama**, makrolarında tıklama olabilen klavyelerde listenin sonuna o fare düğmesinin bir tıklamasını ekler. Sonra onu istediğiniz yere taşıyın.

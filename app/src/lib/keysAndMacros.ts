@@ -26,6 +26,7 @@ import {
   type MacroStore,
   type Slots,
 } from "./macros";
+import { plain } from "./macroSpeed";
 import { changedSince, pointedAt, stillThere } from "./pointedAt";
 import { activeKeyboard, hasOnCable } from "./store";
 
@@ -186,7 +187,10 @@ export function pendingOf(kb: KeyboardInfo, t: Translate, m: MacroStore, k: Keym
  *  yet, or a new name, stays on this computer. */
 function staysHere(kb: KeyboardInfo, { macros, keys }: SaveState): boolean {
   if (kb.limits.macroBudget !== "each") return false;
-  const steps = (slots: Slots | readonly unknown[], slot: number) => JSON.stringify((slots as Slots)[slot]?.steps);
+  const steps = (slots: Slots | readonly unknown[], slot: number) => {
+    const m = (slots as Slots)[slot];
+    return m ? JSON.stringify(plain(m.steps)) : undefined;
+  };
   const on = playedSlots(keys.saved);
   return !macros.dirty.some((slot) => on.has(slot) && steps(macros.saved, slot) !== steps(macros.draft, slot));
 }

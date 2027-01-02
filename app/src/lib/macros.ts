@@ -10,10 +10,12 @@ import { draftFits, freeMacroSlot, IMPORTED } from "./aaText";
 import { applyMacros, getMacrosState } from "./ipc";
 import { deletedSlots, slotsAfter } from "./jointSave";
 import { useKeymap } from "./keymap";
+import { plain, recall } from "./macroSpeed";
 import { roomFor } from "./recording";
 import { activeKeyboard } from "./store";
 
-/** Slot `i` is macro `i`; `null` is an unused slot. */
+/** Slot `i` is macro `i`; `null` is an unused slot. Steps recorded here keep
+ *  their recorded waits too (lib/macroSpeed.ts `Step`). */
 export type Slots = (MacroInfo | null)[];
 
 export interface MacroLimits {
@@ -117,6 +119,10 @@ function clone(slots: Slots): Slots {
   return slots.map((m) => (m ? { name: m.name, steps: m.steps.map((s) => ({ ...s })) } : null));
 }
 
+/** Macros read again, from the keyboard or the app's record, which have only
+ *  the waits that are used: with the recorded ones this computer still has. */
+const recalled = (slots: Slots, known: Slots): Slots => slots.map((m, i) => m && { name: m.name, steps: recall(m.steps, known[i]?.steps) });
+
 export const useMacros = create<MacroStore>((set, get) => {
   const save = () => {
     const { recordId, draft, source } = get();
@@ -163,8 +169,9 @@ export const useMacros = create<MacroStore>((set, get) => {
     limits: DEFAULT_LIMITS,
     draft: [],
     load: async (recordId) => {
-      const r = record(await getMacrosState(recordId));
+      const state = await getMacrosState(recordId);
       const kept = loadPersisted();
+      const r = record({ ...state, slots: recalled(state.slots, kept.modelId === recordId && Array.isArray(kept.draft) ? kept.draft : []) });
       // A draft made against macros the keyboard no longer holds ("AA":
       // changed in another program since) goes.
       const same = kept.modelId === recordId && Array.isArray(kept.draft) && draftFits(kept.source, r.source);
@@ -198,9 +205,10 @@ export const useMacros = create<MacroStore>((set, get) => {
     save: (opts) =>
       keepingMacros(async () => {
         // "AA": refused when the macros changed on the keyboard since `source`.
-        const state = await applyMacros(trim(opts.slots), get().source, opts.skipKeyCheck);
+        const sent = trim(opts.slots);
+        const state = await applyMacros(sent.map((m) => m && { name: m.name, steps: plain(m.steps) }), get().source, opts.skipKeyCheck);
         opts.still();
-        const r = record(state);
+        const r = record({ ...state, slots: recalled(state.slots, sent) });
         update({ ...r, draft: trim(slotsAfter(clone(get().draft), opts.slots, clone(r.saved), sameMacro)) });
       }),
     discard: () => {
@@ -297,9 +305,9 @@ export async function adoptMacrosRecord(recordId: string) {
     adoptAfterSave = recordId;
     return;
   }
-  const saved = trim(state.slots);
   const store = useMacros.getState();
   const loaded = store.recordId === recordId;
+  const saved = recalled(trim(state.slots), loaded ? store.draft : []);
   const sameFixed = JSON.stringify(store.fixed) === JSON.stringify(state.fixed);
   if (loaded && store.saved && sameFixed && dirtySlots({ saved: store.saved, draft: saved }).length === 0) {
     // Read again, the same macros: the draft still fits.
@@ -446,8 +454,3 @@ export const longestPause = (rule: MacroBudgetRule): number => (rule === "steps"
 /** "AA" macro memory before the keyboard reported its own: what AJAZZ's
  *  driver writes on every keyboard. */
 const AA_DEFAULT_BYTES = 512;
-
-/** Total play time of a macro, in ms (pauses below the minimum are raised). */
-export function duration(m: MacroInfo, minDelayMs: number): number {
-  return m.steps.reduce((t, s) => t + Math.max(s.delayMs, minDelayMs), 0);
-}
