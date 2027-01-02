@@ -59,7 +59,6 @@ export function ProposalStrip(words: Words) {
     answered.current = false;
     after.current?.focus({ preventScroll: true });
   }, [waiting]);
-  useEffect(() => () => useProposals.setState({ gone: null }), []);
 
   if (waiting) {
     return (

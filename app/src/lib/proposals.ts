@@ -33,7 +33,7 @@ import { dirtyKeys, giveMacro, loadKeysAndMacros, macrosShut, useSaving, type Ke
 import { budgetOf, dirtySlots, roomForOne, stepsLeft, useMacros, withNew, type Slots } from "./macros";
 import { fast, plain } from "./macroSpeed";
 import { pressesOf } from "./recording";
-import { activeKeyboard, hasOnCable } from "./store";
+import { activeKeyboard, hasOnCable, useApp } from "./store";
 
 /** A proposal among the unsaved changes: who made it stays with them, also
  *  over a start of the app, until they are saved or taken back. */
@@ -332,6 +332,10 @@ export function startProposals(): () => void {
     useKeymap.subscribe(settle),
     useMacros.subscribe(settle),
     useSaving.subscribe(settle),
+    // Read: not there again the next time.
+    useApp.subscribe((now, before) => {
+      if (before.page === "keymap" && now.page !== "keymap") useProposals.setState({ gone: null });
+    }),
   ];
   const asks = onAgentKeys((ask) => {
     answerTo(ask)

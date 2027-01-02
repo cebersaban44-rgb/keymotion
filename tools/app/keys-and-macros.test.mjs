@@ -617,6 +617,12 @@ test("one that goes by itself says why, until the page was left", async () => {
     backend.propose({ waiting: null, ended });
     assert.deepEqual([useProposals.getState().waiting, useProposals.getState().gone], [null, ended]);
   }
+  // Somebody who was on another page then finds it on this one, once.
+  useApp.setState({ page: "keymap" });
+  assert.equal(useProposals.getState().gone, "off");
+  useApp.setState({ page: "overview" });
+  assert.equal(useProposals.getState().gone, null);
+  backend.propose({ waiting: null, ended: "expired" });
   await proposed(k, [does("f9", MUTE)]);
   assert.equal(useProposals.getState().gone, null, "and not beside another one");
 });
