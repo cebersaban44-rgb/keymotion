@@ -12,6 +12,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use kb_agent::protocol::{KeymapAsk, Remind};
 use kb_agent::transport::serve;
 use kb_agent::{AgentError, Channel, Command, ErrorCode, ServerInfo};
 use kb_winsys::pipe::{Incoming, PipeServer};
@@ -99,6 +100,13 @@ fn fake_app(pipe: &str) -> (PipeServer, Arc<Fake>) {
             json!({"id": id, "shown": true, "lit": true, "expires_in_ms": ms, "replaced": false, "evicted": [], "coalesced": false, "hidden": null})
         };
         match command {
+            // As the app: until the user turns access on, only that it is off.
+            Command::Status(_) if !access => Ok(json!({
+                "app": {"running": true, "version": env!("CARGO_PKG_VERSION"), "channel": "dev", "protocol": call.peer.protocol},
+                "agents": {"enabled": false},
+            })),
+            _ if !access => Err(AgentError::new(ErrorCode::AgentAccessOff, "Agent access is off in Keymotion.")
+                .with_hint("The user can turn it on in Keymotion › Tools › AI agents.")),
             Command::Status(_) => Ok(json!({
                 "app": {"running": true, "version": env!("CARGO_PKG_VERSION"), "channel": "dev", "protocol": call.peer.protocol},
                 "agents": {"enabled": access, "screen": false, "focus": false, "profiles": false, "agents_may_edit": true, "hide_in_game": true},
@@ -125,8 +133,26 @@ fn fake_app(pipe: &str) -> (PipeServer, Arc<Fake>) {
                 a.validate()?;
                 Ok(json!({"profiles": [{"id": "default", "name": "Default", "built_in": true, "parts": ["lighting"], "lighting": "effect", "fits": true, "lighting_on_keyboard": true}], "model": "ajazz-ak980-pro"}))
             }
-            _ if !access => Err(AgentError::new(ErrorCode::AgentAccessOff, "Agent access is off in Keymotion.")
-                .with_hint("The user can turn it on in Keymotion › Tools › AI agents.")),
+            Command::Remind(a) => Ok(match a.validate()? {
+                Remind::Add { title, .. } => {
+                    json!({"id": "a19f0", "title": title, "at": "2027-01-02T15:42+01:00", "in_ms": 1_200_000, "agent": "cli"})
+                }
+                Remind::List => json!({"reminders": [], "most": 5, "on": true}),
+                Remind::Cancel { id } => json!({"id": id, "cancelled": true}),
+            }),
+            Command::Keymap(a) => Ok(match a.validate()? {
+                KeymapAsk::List => json!({"model": "ajazz-ak980-pro", "keys": []}),
+                KeymapAsk::Propose(changes) => json!({
+                    "request": "k1", "state": "waiting_for_user", "model": "ajazz-ak980-pro", "changes": changes.len(),
+                    "unchanged": [], "needs_cable": false, "expires_in_ms": 3_600_000,
+                }),
+                KeymapAsk::Request { id } | KeymapAsk::Withdraw { id } => json!({"request": id, "state": "declined"}),
+            }),
+            Command::Calendar(_) => Ok(json!({
+                "now": "2027-01-02T14:05+01:00", "until": "2027-01-03T14:05+01:00",
+                "meetings": [{"start": "2027-01-02T15:00+01:00", "end": "2027-01-02T15:30+01:00", "now": false}],
+                "incomplete": true, "calendars": 2, "not_read": 1, "read_at": "2027-01-02T14:00+01:00",
+            })),
             Command::Focus(a) => {
                 let f = a.validate()?;
                 Ok(json!({
@@ -256,12 +282,14 @@ fn png_file(name: &str, extra: usize) -> std::path::PathBuf {
 fn focus_profiles_and_cards_reach_the_app() {
     let pipe = unique_pipe();
     let (_server, fake) = fake_app(&pipe);
-    // Reading needs no access.
+    // Reading needs access too: a profile's name is the user's own word.
+    assert_eq!(run(&pipe, &["focus", "status", "--json"]).code, 77);
+    assert_eq!(run(&pipe, &["profile", "list", "--json"]).code, 77);
+    fake.access.store(true, Ordering::SeqCst);
     assert_eq!(run(&pipe, &["focus", "status", "--json"]).code, 0);
     let r = run(&pipe, &["profile", "list", "--json"]);
     assert_eq!((r.code, r.json()["data"]["profiles"][0]["name"].clone()), (0, json!("Default")), "{r:?}");
     assert!(run(&pipe, &["profile", "list"]).stdout.contains("lighting: effect"));
-    fake.access.store(true, Ordering::SeqCst);
 
     let r = run(&pipe, &["focus", "start", "--for", "50m", "--json"]);
     assert_eq!((r.code, r.json()["data"]["minutes"].clone()), (0, json!(50)), "{r:?}");
@@ -313,6 +341,158 @@ fn focus_profiles_and_cards_reach_the_app() {
     assert_eq!((r.code, r.json()["error"]["code"].clone()), (77, json!("write_flash_flag_missing")));
     for f in [picture, big, not_png] {
         let _ = std::fs::remove_file(f);
+    }
+}
+
+#[test]
+fn reminders_and_meetings_reach_the_app() {
+    let pipe = unique_pipe();
+    let (_server, fake) = fake_app(&pipe);
+    fake.access.store(true, Ordering::SeqCst);
+    let r = run(&pipe, &["--source", "codex", "remind", "add", "Dağıtıma bak", "--in", "20m", "--json"]);
+    assert_eq!((r.code, r.json()["data"]["title"].clone()), (0, json!("Dağıtıma bak")), "{r:?}");
+    assert_eq!(
+        fake.last(),
+        ("codex".into(), "remind".into(), json!({"action": "add", "title": "Dağıtıma bak", "in_ms": 1_200_000}))
+    );
+    let r = run(&pipe, &["remind", "add", "Deploy", "--at", "2027-01-31 15:30"]);
+    assert_eq!((r.code, r.stdout.as_str()), (0, "Reminder a19f0 set: \"Deploy\", 2027-01-02 15:42 (in 20m).\n"));
+    assert_eq!(fake.last().2, json!({"action": "add", "title": "Deploy", "at": "2027-01-31 15:30"}));
+    assert_eq!(run(&pipe, &["remind", "list"]).stdout, "No reminder set by an agent is waiting.\n");
+    assert_eq!(run(&pipe, &["remind", "cancel", "a19f0"]).stdout, "Reminder a19f0 is gone.\n");
+    let r = run(&pipe, &["calendar"]);
+    assert_eq!(r.stdout, "Meetings known in the next 24 hours:\n  2027-01-02 15:00 - 15:30\n", "{r:?}");
+    assert!(r.stderr.contains("1 of 2 calendars could not be read"), "{r:?}");
+    let before = fake.seen.lock().unwrap().len();
+    for (args, code) in [
+        (&["remind", "add", "x"][..], 64),
+        (&["remind", "add", "x", "--in", "1m", "--at", "15:30"], 64),
+        (&["remind", "add"], 64),
+        (&["remind"], 64),
+        (&["remind", "add", "x", "--in", "10s"], 65),
+        (&["remind", "add", "x", "--at", "3pm"], 65),
+        (&["remind", "add", "a\u{202e}b", "--in", "1m"], 65),
+        (&["remind", "cancel", "../x"], 65),
+    ] {
+        assert_eq!(run(&pipe, args).code, code, "{args:?}");
+    }
+    assert_eq!(fake.seen.lock().unwrap().len(), before, "refused before anything is sent");
+}
+
+#[test]
+fn a_proposal_reaches_the_app_from_the_line_and_from_a_file() {
+    let pipe = unique_pipe();
+    let (_server, fake) = fake_app(&pipe);
+    fake.access.store(true, Ordering::SeqCst);
+    let r = run(&pipe, &["--source", "codex", "keymap", "propose", "--key", "kp-plus", "--does", "mute"]);
+    assert_eq!(r.code, 0, "{r:?}");
+    assert!(r.stdout.starts_with("Proposal k1: 1 key for the user to look at and save"), "{r:?}");
+    assert_eq!(
+        fake.last(),
+        (
+            "codex".into(),
+            "keymap".into(),
+            json!({"action": "propose", "changes": [{"key": "kp-plus", "does": "mute"}]})
+        )
+    );
+    assert_eq!(run(&pipe, &["keymap", "request", "k1"]).stdout, "Proposal k1: declined.\n");
+    assert_eq!(run(&pipe, &["keymap", "list"]).stdout, "Every key does what is printed on it.\n");
+    let file = std::env::temp_dir().join(format!("km-cli-keys-{}.json", std::process::id()));
+    let json = r#"{"changes": [{"key": "f9", "layer": "fn", "macro": "ctrl+k, ctrl+c", "name": "Açıklama 注释"}]}"#;
+    let wide: Vec<u8> = [0xFF, 0xFE].into_iter().chain(json.encode_utf16().flat_map(u16::to_le_bytes)).collect();
+    for bytes in [json.as_bytes().to_vec(), wide] {
+        std::fs::write(&file, bytes).unwrap();
+        let r = run(&pipe, &["keymap", "propose", file.to_str().unwrap(), "--json"]);
+        assert_eq!(r.code, 0, "{r:?}");
+        assert_eq!(fake.last().2["changes"][0]["name"], json!("Açıklama 注释"));
+    }
+    let before = fake.seen.lock().unwrap().len();
+    for (bytes, says) in [
+        // "ışık" in Windows' Turkish code page.
+        (&b"[{\"key\":\"f9\",\"does\":\"\xFD\xFE\xFDk\"}]"[..], "Set-Content -Encoding utf8"),
+        (b"[{\"key\":\"f9\",\"do\":\"mute\"}]", "unknown field"),
+        (b"f9 = mute", "not JSON"),
+    ] {
+        std::fs::write(&file, bytes).unwrap();
+        let r = run(&pipe, &["keymap", "propose", file.to_str().unwrap()]);
+        assert!(r.code == 65 && r.stderr.contains(says), "{says}: {r:?}");
+    }
+    let _ = std::fs::remove_file(&file);
+    for (args, code) in [
+        (&["keymap"][..], 64),
+        (&["keymap", "propose"], 64),
+        (&["keymap", "propose", "x.json", "--key", "f9"], 64),
+        (&["keymap", "propose", "--does", "mute"], 64),
+        (&["keymap", "propose", "--key", "f9", "--does", "mute", "--name", "x"], 64),
+        (&["keymap", "propose", "--key", "f9"], 65),
+        (&["keymap", "request", "../x"], 65),
+    ] {
+        assert_eq!(run(&pipe, args).code, code, "{args:?}");
+    }
+    assert_eq!(fake.seen.lock().unwrap().len(), before, "refused before anything is sent");
+}
+
+/// What Windows PowerShell writes with `>` and `Out-File`, as Codex would.
+#[test]
+fn a_file_windows_powershell_wrote_is_read() {
+    let pipe = unique_pipe();
+    let (_server, fake) = fake_app(&pipe);
+    fake.access.store(true, Ordering::SeqCst);
+    let file = std::env::temp_dir().join(format!("km-cli-ps-{}.json", std::process::id()));
+    for write in ["> '{f}'", "| Out-File '{f}'", "| Set-Content -Encoding utf8 '{f}'"] {
+        let json = r#"'[{"key":"f9","macro":"ctrl+k, ctrl+c","name":"Dağıtım 部署"}]'"#;
+        let line = format!("{json} {}", write.replace("{f}", file.to_str().unwrap()));
+        let Ok(out) = Process::new("powershell").args(["-NoProfile", "-NonInteractive", "-Command", &line]).output()
+        else {
+            return;
+        };
+        assert!(out.status.success(), "{line}: {}", String::from_utf8_lossy(&out.stderr));
+        let r = run(&pipe, &["keymap", "propose", file.to_str().unwrap()]);
+        assert_eq!(r.code, 0, "{line}: {r:?}");
+        assert_eq!(fake.last().2["changes"][0]["name"], json!("Dağıtım 部署"), "{line}");
+    }
+    let _ = std::fs::remove_file(&file);
+}
+
+/// Codex runs commands through PowerShell, Claude Code through Git Bash: a
+/// title comes out of each as the guide says it is written there.
+#[test]
+fn a_title_comes_through_the_shells_agents_use() {
+    let pipe = unique_pipe();
+    let (_server, fake) = fake_app(&pipe);
+    fake.access.store(true, Ordering::SeqCst);
+    let through = |shell: &str, flags: &[&str], line: &str| {
+        let mut cmd = Process::new(shell);
+        cmd.args(flags).arg(line).env("KEYMOTION_CLI_TEST_PIPE", &pipe).stdin(Stdio::null());
+        // Not on this computer: nothing to try.
+        let out = cmd.output().ok()?;
+        assert!(out.status.success(), "{shell}: {line}: {}", String::from_utf8_lossy(&out.stderr));
+        Some(fake.last().2["title"].as_str().unwrap().to_string())
+    };
+    let titles =
+        ["Dağıtıma bak", "Saban'ın işi", "Проверить сборку", "检查部署", "Tests & build; 50% (x)", "$5 at `3`"];
+    let mut tried = 0;
+    for shell in ["powershell", "pwsh"] {
+        for title in titles {
+            let line = format!("& '{EXE}' remind add '{}' --in 20m", title.replace('\'', "''"));
+            let Some(got) = through(shell, &["-NoProfile", "-Command"], &line) else { continue };
+            assert_eq!(got, title, "{shell}");
+            tried += 1;
+        }
+        // Double quotes as the examples of the guide have them.
+        let line = format!("& '{EXE}' remind add \"Dağıtıma bak\" --in 20m");
+        if let Some(got) = through(shell, &["-NoProfile", "-Command"], &line) {
+            assert_eq!(got, "Dağıtıma bak", "{shell}");
+        }
+    }
+    assert!(tried >= titles.len(), "Windows has PowerShell");
+    let bash = r"C:\Program Files\Git\bin\bash.exe";
+    for title in titles {
+        let plain = title.replace('$', r"\$").replace('`', r"\`");
+        let line = format!("'{EXE}' remind add \"{plain}\" --in 20m");
+        if let Some(got) = through(bash, &["-c"], &line) {
+            assert_eq!(got, title, "Git Bash");
+        }
     }
 }
 
@@ -516,7 +696,7 @@ fn human_output_is_short_and_errors_go_to_stderr() {
 }
 
 #[test]
-fn access_off_refuses_lights_with_77_but_reading_works() {
+fn access_off_answers_77_to_all_but_status() {
     let pipe = unique_pipe();
     let (_server, _fake) = fake_app(&pipe);
     for args in [
@@ -524,6 +704,12 @@ fn access_off_refuses_lights_with_77_but_reading_works() {
         &["light", "--color", "red", "--json"],
         &["progress", "10", "--json"],
         &["clear", "--json"],
+        &["remind", "list", "--json"],
+        &["calendar", "--json"],
+        &["keymap", "list", "--json"],
+        &["keys", "--json"],
+        &["log", "--json"],
+        &["settings", "get", "--json"],
     ] {
         let r = run(&pipe, args);
         assert_eq!(r.code, 77, "{args:?}: {r:?}");
@@ -537,7 +723,8 @@ fn access_off_refuses_lights_with_77_but_reading_works() {
     let v = r.json();
     assert_eq!(v["data"]["agents"]["enabled"], json!(false));
     assert!(v["warnings"][0].as_str().is_some_and(|w| w.contains("Agent access is off")), "{v}");
-    assert_eq!(run(&pipe, &["keys", "--json"]).code, 0);
+    let r = run(&pipe, &["status"]);
+    assert!(r.stdout.ends_with("Agent access: off\n") && !r.stdout.contains("Keyboard"), "{r:?}");
 }
 
 #[test]
@@ -779,6 +966,9 @@ fn guide_and_doctor_work_without_the_app() {
     let r = run(&pipe, &["guide"]);
     assert_eq!(r.code, 0);
     assert!(r.stdout.lines().count() <= 60 && r.stdout.contains("You decide how to tell the user things"));
+    let r = run(&pipe, &["guide", "reminders"]);
+    assert!(r.code == 0 && r.stdout.contains("remind add"), "{r:?}");
+    assert_eq!(run(&pipe, &["guide", "nothing"]).code, 64);
     let r = run(&pipe, &["guide", "--json"]);
     assert!(r.json()["data"]["text"].as_str().is_some_and(|t| t.contains("keymotion-cli signal done")));
 

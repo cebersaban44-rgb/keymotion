@@ -19,8 +19,9 @@ use std::ffi::OsString;
 use clap::error::ErrorKind;
 use clap::{Args, CommandFactory, Parser, Subcommand, ValueEnum};
 use kb_agent::protocol::{
-    CardArgs, ClearArgs, FocusArgs, KeysArgs, LightArgs, LogArgs, PatternArgs, ProfileArgs, ProgressArgs, SceneArgs,
-    SceneStepArgs, SettingsGetArgs, SettingsSetArgs, SignalArgs, SpellArgs, StatusArgs,
+    CalendarArgs, CardArgs, ClearArgs, FocusArgs, KeyChangeArgs, KeymapArgs, KeysArgs, LightArgs, LogArgs, PatternArgs,
+    ProfileArgs, ProgressArgs, RemindArgs, SceneArgs, SceneStepArgs, SettingsGetArgs, SettingsSetArgs, SignalArgs,
+    SpellArgs, StatusArgs,
 };
 use kb_agent::values::{duration_ms, parse_duration};
 use kb_agent::{AgentError, Command, ErrorCode};
@@ -188,10 +189,18 @@ pub enum Cmd {
     Pattern(PatternCmd),
     /// Write a word on its letter keys, one letter after another
     Spell(SpellCmd),
+    /// Remind the user once, with a Windows notification: add, list, cancel (the user must allow it)
+    #[command(subcommand)]
+    Remind(RemindCmd),
+    /// When the user's meetings are in the next 24 hours: times only (the user must allow it)
+    Calendar,
+    /// What the keys do, and changes the user looks at and saves: list, propose, request, withdraw (the user must allow it)
+    #[command(subcommand)]
+    Keymap(KeymapCmd),
     /// keymotion-cli's version and protocol, and Keymotion's when it runs
     Version,
-    /// A short guide for agents: what to run, examples, exit codes
-    Guide,
+    /// A short guide for agents: what to run, examples, exit codes; guide reminders and guide keymap for more on those
+    Guide(GuideCmd),
     /// Check the setup: the app, its pipe, access, the keyboard, PATH
     Doctor,
     /// Start Keymotion without a window and wait until it answers
@@ -369,6 +378,83 @@ pub enum FocusCmd {
 }
 
 #[derive(Subcommand, Debug, Clone)]
+pub enum RemindCmd {
+    /// Set one: it comes once, 1 minute to 7 days from now
+    Add {
+        /// What to remind the user of: one line, at most 40 characters
+        title: String,
+        /// This long from now: 20m, 2h
+        #[arg(long = "in", value_name = "DURATION")]
+        in_: Option<String>,
+        /// A time of the user's clock: 15:30 (today) or "2027-01-31 15:30"
+        #[arg(long, value_name = "TIME")]
+        at: Option<String>,
+    },
+    /// The reminders agents set that have not come yet (never the user's own)
+    List,
+    /// Take one of them away again
+    Cancel {
+        /// Its id, from remind add or remind list
+        id: String,
+    },
+}
+
+#[derive(Subcommand, Debug, Clone)]
+pub enum KeymapCmd {
+    /// The keys that do something else than printed on them
+    List,
+    /// Propose what keys should do; nothing changes until the user saves it in Keymotion
+    Propose(ProposeCmd),
+    /// How it stands with a proposal: waiting_for_user, opened, saved, partly_saved, declined, expired, gone
+    Request {
+        /// Its id, from keymap propose
+        id: String,
+    },
+    /// Take your proposal back while the user has not opened it
+    Withdraw {
+        /// Its id, from keymap propose
+        id: String,
+    },
+}
+
+#[derive(Args, Debug, Clone)]
+pub struct ProposeCmd {
+    /// A JSON file (- reads standard input): [{"key": "kp-plus", "does": "mute"},
+    /// {"key": "f9", "layer": "fn", "macro": "ctrl+k, ctrl+c", "name": "Comment line"}]
+    #[arg(required_unless_present = "key", conflicts_with = "key")]
+    pub file: Option<String>,
+    /// One key instead of a file: its id, from keys
+    #[arg(long, value_name = "ID")]
+    pub key: Option<String>,
+    /// What it should do: ctrl+shift+m, mute, mouse-left, nothing, default
+    #[arg(long, value_name = "WHAT", requires = "key")]
+    pub does: Option<String>,
+    /// Or what it presses one after another: "ctrl+k, ctrl+c" (at most 20)
+    #[arg(long = "macro", value_name = "PRESSES", requires = "key")]
+    pub macro_: Option<String>,
+    /// What the macro is called, at most 24 characters
+    #[arg(long, value_name = "TEXT", requires = "macro_")]
+    pub name: Option<String>,
+    /// fn: what the key does together with Fn (default main)
+    #[arg(long, value_name = "LAYER", requires = "key")]
+    pub layer: Option<String>,
+}
+
+/// What `guide` has a page of its own for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum Topic {
+    Reminders,
+    Keymap,
+}
+
+#[derive(Args, Debug, Clone)]
+pub struct GuideCmd {
+    /// More on one thing: reminders (and when the user's meetings are), keymap (keys and macros)
+    #[arg(value_enum)]
+    pub topic: Option<Topic>,
+}
+
+#[derive(Subcommand, Debug, Clone)]
 pub enum ProfileCmd {
     /// The user's profiles and what each holds
     List,
@@ -497,7 +583,7 @@ pub enum Plan {
     /// Ask the app when it runs; when it does not, say so (exit 0).
     Status,
     Version,
-    Guide,
+    Guide(Option<Topic>),
     Doctor,
     Start,
     Connect {
@@ -539,8 +625,11 @@ impl Cmd {
             Self::Scene(_) => "scene",
             Self::Pattern(_) => "pattern",
             Self::Spell(_) => "spell",
+            Self::Remind(_) => "remind",
+            Self::Calendar => "calendar",
+            Self::Keymap(_) => "keymap",
             Self::Version => "version",
-            Self::Guide => "guide",
+            Self::Guide(_) => "guide",
             Self::Doctor => "doctor",
             Self::Start => "start",
             Self::Connect(_) => "connect",
@@ -556,7 +645,7 @@ impl Cmd {
         let command = match self {
             Self::Status => return Ok(Plan::Status),
             Self::Version => return Ok(Plan::Version),
-            Self::Guide => return Ok(Plan::Guide),
+            Self::Guide(g) => return Ok(Plan::Guide(g.topic)),
             Self::Doctor => return Ok(Plan::Doctor),
             Self::Start => return Ok(Plan::Start),
             Self::Connect(c) => return Ok(Plan::Connect { agent: c.agent.agent(), yes: c.yes, dry_run: c.dry_run }),
@@ -572,6 +661,50 @@ impl Cmd {
             Self::Path(PathCmd::Remove) => return Ok(Plan::PathRemove),
             Self::Hook(h) => return Ok(Plan::Hook { agent: h.agent.clone(), deliver: h.deliver.clone() }),
             Self::Keys => Command::Keys(KeysArgs {}),
+            Self::Calendar => Command::Calendar(CalendarArgs {}),
+            Self::Keymap(k) => {
+                let args = match k {
+                    KeymapCmd::List => KeymapArgs { action: "list".into(), ..Default::default() },
+                    KeymapCmd::Propose(p) => {
+                        let changes = match (&p.file, &p.key) {
+                            (Some(file), _) => read_changes(file)?,
+                            (None, key) => vec![KeyChangeArgs {
+                                key: key.clone().unwrap_or_default(),
+                                layer: p.layer.clone(),
+                                does: p.does.clone(),
+                                macro_: p.macro_.clone(),
+                                name: p.name.clone(),
+                            }],
+                        };
+                        KeymapArgs { action: "propose".into(), changes, id: None }
+                    }
+                    KeymapCmd::Request { id } => {
+                        KeymapArgs { action: "request".into(), id: Some(id.clone()), ..Default::default() }
+                    }
+                    KeymapCmd::Withdraw { id } => {
+                        KeymapArgs { action: "withdraw".into(), id: Some(id.clone()), ..Default::default() }
+                    }
+                };
+                args.validate()?;
+                Command::Keymap(args)
+            }
+            Self::Remind(r) => {
+                let args = match r {
+                    RemindCmd::Add { title, in_, at } => RemindArgs {
+                        action: "add".into(),
+                        title: Some(title.clone()),
+                        in_ms: for_ms(in_.as_deref())?,
+                        at: at.clone(),
+                        id: None,
+                    },
+                    RemindCmd::List => RemindArgs { action: "list".into(), ..Default::default() },
+                    RemindCmd::Cancel { id } => {
+                        RemindArgs { action: "cancel".into(), id: Some(id.clone()), ..Default::default() }
+                    }
+                };
+                args.validate()?;
+                Command::Remind(args)
+            }
             Self::Signal(s) => {
                 let l = &s.look;
                 let args = SignalArgs {
@@ -727,8 +860,8 @@ impl Cmd {
     }
 }
 
-/// The most a scene file may have.
-const MAX_SCENE_FILE_BYTES: u64 = 32 * 1024;
+/// The most a file with a scene or a proposal may have.
+const MAX_JSON_FILE_BYTES: u64 = 32 * 1024;
 
 /// A scene from its file (`-`: standard input): a list of steps, or an
 /// object with `steps` and, if it likes, `repeat` and `for`. In a step,
@@ -736,25 +869,68 @@ const MAX_SCENE_FILE_BYTES: u64 = 32 * 1024;
 /// milliseconds; `keys`, `color`, `effect`, `direction` and `speed` are as
 /// `light` takes them.
 pub fn read_scene(file: &str) -> Result<SceneArgs, AgentError> {
-    use std::io::Read;
     let bad = |why: String| {
         AgentError::new(ErrorCode::BadValue, why).with_hint(
             "A scene is JSON: [{\"keys\":\"f1\",\"color\":\"red\",\"for\":\"500ms\"}, ...], or {\"steps\":[...],\"repeat\":2}.",
         )
     };
+    scene_from_json(&read_json(file, "scene", bad)?).map_err(bad)
+}
+
+/// A proposal from a file: a list of changes, or `{"changes": [...]}`.
+pub fn read_changes(file: &str) -> Result<Vec<KeyChangeArgs>, AgentError> {
+    let bad = |why: String| {
+        AgentError::new(ErrorCode::BadValue, why).with_hint(
+            "A proposal is JSON: [{\"key\":\"f9\",\"does\":\"ctrl+shift+m\"}, {\"key\":\"kp1\",\"macro\":\"ctrl+k, ctrl+c\",\"name\":\"Comment line\"}].",
+        )
+    };
+    changes_from_json(read_json(file, "proposal", bad)?).map_err(|e| bad(format!("The proposal cannot be read: {e}.")))
+}
+
+pub fn changes_from_json(value: Value) -> Result<Vec<KeyChangeArgs>, serde_json::Error> {
+    serde_json::from_value(match value {
+        Value::Object(mut top) if top.len() == 1 && top.contains_key("changes") => {
+            top.remove("changes").unwrap_or_default()
+        }
+        list => list,
+    })
+}
+
+/// The JSON in `file` (`-`: standard input), a `what`. Files that
+/// PowerShell's `>` and `Out-File` wrote are UTF-16 in Windows PowerShell,
+/// and UTF-8 with a mark in front in others: both are read.
+fn read_json(file: &str, what: &str, bad: impl Fn(String) -> AgentError) -> Result<Value, AgentError> {
+    use std::io::Read;
     let mut bytes = Vec::new();
     let read = if file == "-" {
-        std::io::stdin().take(MAX_SCENE_FILE_BYTES + 1).read_to_end(&mut bytes)
+        std::io::stdin().take(MAX_JSON_FILE_BYTES + 1).read_to_end(&mut bytes)
     } else {
-        local_file(std::path::Path::new(file), "scene")?;
-        std::fs::File::open(file).and_then(|f| f.take(MAX_SCENE_FILE_BYTES + 1).read_to_end(&mut bytes))
+        local_file(std::path::Path::new(file), what)?;
+        std::fs::File::open(file).and_then(|f| f.take(MAX_JSON_FILE_BYTES + 1).read_to_end(&mut bytes))
     };
-    read.map_err(|e| bad(format!("The scene {} cannot be read: {e}.", kb_agent::values::shown(file))))?;
-    if bytes.len() as u64 > MAX_SCENE_FILE_BYTES {
-        return Err(AgentError::new(ErrorCode::TooLarge, "A scene file has at most 32 KiB."));
+    read.map_err(|e| bad(format!("The {what} {} cannot be read: {e}.", kb_agent::values::shown(file))))?;
+    if bytes.len() as u64 > MAX_JSON_FILE_BYTES {
+        return Err(AgentError::new(ErrorCode::TooLarge, format!("A {what} file has at most 32 KiB.")));
     }
-    let value: Value = serde_json::from_slice(&bytes).map_err(|e| bad(format!("The scene is not JSON: {e}.")))?;
-    scene_from_json(&value).map_err(bad)
+    let text = text_of(&bytes).ok_or_else(|| {
+        bad(format!("The {what} is not UTF-8 text. In PowerShell: ... | Set-Content -Encoding utf8 FILE"))
+    })?;
+    serde_json::from_str(&text).map_err(|e| bad(format!("The {what} is not JSON: {e}.")))
+}
+
+/// UTF-8, with or without a mark, or UTF-16 with one. `None`: something else
+/// (Windows' own code page, which Windows PowerShell's Set-Content writes).
+fn text_of(bytes: &[u8]) -> Option<String> {
+    let wide = |bytes: &[u8], unit: fn([u8; 2]) -> u16| {
+        let units: Vec<u16> = bytes.chunks_exact(2).map(|b| unit([b[0], b[1]])).collect();
+        String::from_utf16(&units).ok()
+    };
+    match bytes {
+        [0xEF, 0xBB, 0xBF, rest @ ..] => String::from_utf8(rest.to_vec()).ok(),
+        [0xFF, 0xFE, rest @ ..] => wide(rest, u16::from_le_bytes),
+        [0xFE, 0xFF, rest @ ..] => wide(rest, u16::from_be_bytes),
+        _ => String::from_utf8(bytes.to_vec()).ok(),
+    }
 }
 
 /// [`read_scene`]'s reading, from JSON.
@@ -1206,14 +1382,89 @@ mod tests {
                 values: [("signals.done.speed".into(), json!("4"))].into_iter().collect()
             })
         );
+        assert_eq!(call("calendar"), Command::Calendar(CalendarArgs {}));
+        assert_eq!(call("keymap list"), Command::Keymap(KeymapArgs { action: "list".into(), ..Default::default() }));
+        assert_eq!(
+            call("keymap propose --key f9 --layer fn --does ctrl+shift+m"),
+            Command::Keymap(KeymapArgs {
+                action: "propose".into(),
+                changes: vec![KeyChangeArgs {
+                    key: "f9".into(),
+                    layer: Some("fn".into()),
+                    does: Some("ctrl+shift+m".into()),
+                    ..Default::default()
+                }],
+                id: None,
+            })
+        );
+        assert_eq!(
+            call("keymap request k1"),
+            Command::Keymap(KeymapArgs { action: "request".into(), id: Some("k1".into()), ..Default::default() })
+        );
+        assert_eq!(
+            call("remind add Deploy --in 20m"),
+            Command::Remind(RemindArgs {
+                action: "add".into(),
+                title: Some("Deploy".into()),
+                in_ms: Some(20 * 60_000),
+                ..Default::default()
+            })
+        );
+        assert_eq!(
+            call("remind add Deploy --at 15:30"),
+            Command::Remind(RemindArgs {
+                action: "add".into(),
+                title: Some("Deploy".into()),
+                at: Some("15:30".into()),
+                ..Default::default()
+            })
+        );
+        assert_eq!(call("remind list"), Command::Remind(RemindArgs { action: "list".into(), ..Default::default() }));
+        assert_eq!(
+            call("remind cancel a19f0c"),
+            Command::Remind(RemindArgs { action: "cancel".into(), id: Some("a19f0c".into()), ..Default::default() })
+        );
         for (line, expected) in [
             ("status", Plan::Status),
             ("version", Plan::Version),
-            ("guide", Plan::Guide),
+            ("guide", Plan::Guide(None)),
+            ("guide reminders", Plan::Guide(Some(Topic::Reminders))),
+            ("guide keymap", Plan::Guide(Some(Topic::Keymap))),
             ("doctor", Plan::Doctor),
             ("start", Plan::Start),
         ] {
             assert_eq!(plan(line).unwrap(), expected, "{line}");
+        }
+    }
+
+    #[test]
+    fn a_file_powershell_wrote_is_read() {
+        let json = "[{\"key\":\"f9\",\"does\":\"mute\",\"name\":\"ışık 部署\"}]";
+        let wide = |unit: fn(u16) -> [u8; 2]| json.encode_utf16().flat_map(unit).collect::<Vec<u8>>();
+        let le = [&[0xFF, 0xFE][..], &wide(u16::to_le_bytes)].concat();
+        let be = [&[0xFE, 0xFF][..], &wide(u16::to_be_bytes)].concat();
+        let marked = [&[0xEF, 0xBB, 0xBF][..], json.as_bytes()].concat();
+        for bytes in [json.as_bytes(), &marked, &le, &be] {
+            assert_eq!(text_of(bytes).as_deref(), Some(json), "{:x?}", &bytes[..4]);
+        }
+        // "ışık" in Windows' Turkish code page.
+        assert_eq!(text_of(&[0xFD, 0xFE, 0xFD, 0x6B]), None);
+        assert_eq!(text_of(b""), Some(String::new()));
+    }
+
+    /// Codex keeps a command its rule doesn't name in the sandbox, where it
+    /// can't reach Keymotion: one added here has to be added there, or named
+    /// below as one it asks the user about.
+    #[test]
+    fn codex_lets_every_command_out_of_its_sandbox_but_those_that_change_the_setup() {
+        let asks = ["connect", "disconnect", "connections", "path", "hook"];
+        let ours: Vec<String> = Cli::command().get_subcommands().map(|c| c.get_name().to_string()).collect();
+        for name in ours.iter().filter(|n| *n != "help") {
+            let out = kb_hooks::setup::ALLOWED_COMMANDS.contains(&name.as_str());
+            assert!(out != asks.contains(&name.as_str()), "{name}: in ALLOWED_COMMANDS, or asked about");
+        }
+        for name in kb_hooks::setup::ALLOWED_COMMANDS.iter().chain(&asks) {
+            assert!(ours.iter().any(|n| n == name), "there is no command {name}");
         }
     }
 
@@ -1247,6 +1498,13 @@ mod tests {
             ("clear --id Bad/Id", ErrorCode::BadId),
             ("log --limit 500", ErrorCode::BadValue),
             ("settings get Bad:Key", ErrorCode::BadValue),
+            ("remind add Deploy --in 30s", ErrorCode::BadDuration),
+            ("remind add Deploy --in 169h", ErrorCode::BadDuration),
+            ("remind add Deploy --at noon", ErrorCode::BadValue),
+            ("remind cancel a/b", ErrorCode::BadId),
+            ("keymap propose --key f9", ErrorCode::BadValue),
+            ("keymap propose --key f9 --macro a,b", ErrorCode::BadValue),
+            ("keymap request a/b", ErrorCode::BadId),
         ] {
             let e = plan(line).unwrap_err();
             assert_eq!(e.code, code, "{line}: {e:?}");

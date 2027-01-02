@@ -1,48 +1,58 @@
-KEYMOTION 1.4.3 KISA DENEME 2 (AK980 PRO, yaklaşık 8 dakika)
+KEYMOTION 1.4.3 AJAN DENEMESİ (AK980 PRO, yaklaşık 15 dakika)
 
-Bulduğunuz sorunlar düzeltildi: yavaş makro, görünmeyen ışık, ekranda kalan
-resim, kapalı kalan hatırlatma. Yalnız onlara bakıyoruz.
+Claude Code ve Codex hatırlatıcı kurabiliyor, tuş ve makro önerebiliyor.
+Yalnız bunlara bakıyoruz.
 
 Hazırlık
   - Kurulu Keymotion'dan çıkın (saatin yanındaki simge > Çık).
   - Klavye kabloyla bağlı, arkasındaki anahtar USB'de olsun.
   - basla.cmd dosyasına çift tıklayın. "Keymotion (deneme)" açılır.
+  - Yapay zekâ ajanları sayfasında "Ajanlar klavyeyi kullanabilsin"i açın.
+    "Bağla" düğmesine BASMAYIN: bağlantı kurulu Keymotion'a ait.
+  - "Ajanlar başka neler yapabilsin" bölümünde iki anahtarı açın:
+    "Hatırlatıcı kurma" ve "Tuş ve makro önerme".
 
- 1. MAKRO HIZI. Makrolar > Yeni makro > Kayda başla > m e r h a b a yazın,
-    arada bilerek 2 saniye durun > Kaydı bitir.
-    Görmeniz gereken: "Hızlı" seçili gelir, kaç saniye süreceği yazar.
-    Tuşu seç > Num * > Klavyeye kaydet. Not Defteri'nde basın.
-    Görmeniz gereken: "merhaba" bir anda yazılır, harf eksik olmaz. Birkaç
-    kez basın.
+Claude Code'da ve Codex'te yeni birer konuşma açın, ikisine de önce şunu
+yapıştırın:
 
- 2. KISAYOL MAKROSU. Yeni makro: Ctrl+A, Ctrl+C, sonra sağ ok, Enter, Ctrl+V.
-    Num / tuşuna verin, kaydedin. Not Defteri'nde bir satır yazı varken basın.
-    Görmeniz gereken: yazı altına kopyalanır.
+  Klavyemi C:\dev\deneme-1-4-3-ajan\keymotion-cli.exe ile yönet. Bu,
+  Keymotion'ın deneme sürümü; kurulu olanı kullanma. Önce bu programın
+  guide, guide reminders ve guide keymap komutlarını oku.
 
- 3. TEKRAR EDEN MAKRO. Yalnız "a" harfinden bir makro yapın, Num - tuşuna
-    "Tekrar basana kadar" ile verin, kaydedin. Basın, 5 saniye sayın, yeniden
+Codex programı çalıştırmak için izin isterse verin (kurulu sürümde
+sormayacak).
+
+ 1. HATIRLATICI, CLAUDE CODE. "2 dakika sonra çaya bakmamı hatırlat" yazın.
+    Görmeniz gereken: Hatırlatıcılar sayfasında "Claude Code kurdu". Zamanı
+    gelince tuşlarda dalga ve Windows bildirimi.
+
+ 2. HATIRLATICI, CODEX. Aynısını Codex'e "3 dakika sonra ..." diye yazın.
+    Görmeniz gereken: "Codex kurdu".
+
+ 3. TUŞ, CODEX. "Num 4, 5 ve 6 tuşlarımı önceki parça, oynat/duraklat ve
+    sonraki parça yap" yazın.
+    Görmeniz gereken: bildirim gelir, Tuş atama'da öneri durur. Ajan "yaptım"
+    demez, sizi beklediğini söyler. Öneriyi aç > Klavyeye kaydet > tuşlara
     basın.
-    Görmeniz gereken: ikinci basışta durur. Kaç harf çıktığını yazın
-    (yaklaşık 50 bekliyoruz).
 
- 4. HATIRLATICI, IŞIK VE RESİM. Hatırlatma ekle, bir dakika sonrasına,
-    "Ekranda kart" açık. Canlı ekran kapalıysa aynı yerden açın. Bekleyin.
-    Görmeniz gereken: önce tuşlarda dalga, "Dene"deki gibi baştan sona.
-    Birkaç saniye sonra resim ekrana gelir.
+ 4. MAKRO, CLAUDE CODE. "Num * tuşuna selam yazan bir makro koy" yazın.
+    Görmeniz gereken: öneride S E L A M harfleri sırayla yazar. Açın,
+    kaydedin, Not Defteri'nde basın.
 
- 5. RESMİN GİTMESİ. Ekranda kalma süresi dolana kadar bekleyin.
-    Görmeniz gereken: hatırlatma gider, yerine Keymotion görseli gelir
-    (kendi görselinizi yüklediyseniz o gelir).
+ 5. İSTEMİYORUM. Bir tuş daha isteyin, gelen öneride "İstemiyorum"a basın,
+    sonra yeniden isteyin.
+    Görmeniz gereken: hiçbir tuş değişmez; ajan bir saat beklemesi
+    gerektiğini söyler.
 
- 6. DÜZENLEME. Aynı hatırlatmayı düzenleyin, saati bir dakika ileri alın,
-    kaydedin.
-    Görmeniz gereken: kendiliğinden açılır ve zamanı gelince yine çalışır.
+ 6. İZİN KAPALI. "Hatırlatıcı kurma"yı kapatın, yeniden hatırlatma isteyin.
+    Görmeniz gereken: ajan iznin kapalı olduğunu ve nereden açılacağını
+    söyler, ısrar etmez.
 
 BİTİNCE
-  - Atamalarınız'dan tuşları kaldırın, makroları silin, kaydedin.
-  - Ekran sayfasında Canlı ekranı kapatın. İsterseniz kendi görselinizi
-    yükleyin.
+  - Atamalarınız'dan tuşları kaldırın, makroyu silin, kaydedin.
+  - "Ajanlar klavyeyi kullanabilsin"i kapatın.
   - Simge > Çık; kurulu Keymotion'ı açın.
-  - Farklı giden ya da anlaşılmayan bir adım varsa numarasını yazın.
+  - Farklı giden ya da anlaşılmayan bir adım varsa numarasını yazın; ajanın
+    yanlış anladığı bir cümle olursa onu da.
 
 sil.cmd'ye henüz basmayın.

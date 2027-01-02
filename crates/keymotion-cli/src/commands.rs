@@ -24,7 +24,7 @@ pub fn run(inv: Invocation, env: &Env) -> u8 {
     }
     let result = plan.and_then(|plan| match plan {
         // Needs nothing, so a wrong KEYMOTION_SOURCE does not hide it.
-        Plan::Guide => Ok(Done::new(guide::data(), guide::GUIDE)),
+        Plan::Guide(topic) => Ok(Done::new(guide::data(topic), guide::text(topic))),
         Plan::Connect { agent, yes, dry_run } => connect::run(env, agent, true, yes, dry_run, json),
         Plan::Disconnect { agent, yes, dry_run, if_this_copy } => {
             if if_this_copy {
@@ -56,7 +56,7 @@ fn execute(ctx: &Ctx, plan: Plan) -> Result<Done, AgentError> {
         Plan::Call(command) => call(ctx, command),
         Plan::Status => status(ctx),
         Plan::Version => version(ctx),
-        Plan::Guide => Ok(Done::new(guide::data(), guide::GUIDE)),
+        Plan::Guide(topic) => Ok(Done::new(guide::data(topic), guide::text(topic))),
         Plan::Doctor => Ok(doctor::run(ctx)),
         Plan::Start => start(ctx),
         Plan::Hook { .. } | Plan::Connect { .. } | Plan::Disconnect { .. } | Plan::Connections | Plan::PathRemove => {
@@ -99,7 +99,21 @@ fn call(ctx: &Ctx, command: Command) -> Result<Done, AgentError> {
         "settings_get" => human::settings_get(&data),
         "settings_set" => human::settings_set(&data),
         "focus" => human::focus(&data),
-        "profile" => human::profile(&data),
+        "profile" => {
+            if data.get("expires_in_ms").is_some() {
+                warnings.extend(human::lights_today_warnings(&data));
+            }
+            human::profile(&data)
+        }
+        "remind" => human::remind(&data),
+        "calendar" => {
+            warnings.extend(human::calendar_warnings(&data));
+            human::calendar(&data)
+        }
+        "keymap" => {
+            warnings.extend(human::keymap_warnings(&data));
+            human::keymap(&data)
+        }
         "card" => {
             warnings.extend(human::card_warnings(&data));
             human::card(&data)

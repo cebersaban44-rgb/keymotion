@@ -138,6 +138,8 @@ error_codes! {
     AgentAccessOff = "agent_access_off" => PERMISSION;
     /// The user has not turned on the permission this command needs.
     PermissionOff = "permission_off" => PERMISSION;
+    /// The user's own reminders are turned off as a whole: none would come.
+    RemindersOff = "reminders_off" => PERMISSION;
     /// The command writes the keyboard's memory and `--write-flash` was not
     /// given.
     WriteFlashFlagMissing = "write_flash_flag_missing" => PERMISSION;

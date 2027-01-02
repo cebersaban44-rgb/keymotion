@@ -1246,6 +1246,7 @@ fn alert_lights_come_by_themselves_so_many_times_a_day() {
         turn_alerts(&mut a, true).unwrap();
         let now = alerts(&mut a);
         assert_eq!((now.state, now.used, now.limit, now.agents), (On, 0, Some(most), Some(most / 2)));
+        assert_eq!((now.agents_left, now.over), (Some(most / 2), false));
         // Not the lights that come all the time.
         for layer in [LightLayer::Profile, LightLayer::Alerts] {
             assert!(!alert(&mut a, &sim, layer), "{name}");
@@ -1253,7 +1254,8 @@ fn alert_lights_come_by_themselves_so_many_times_a_day() {
         let before = sim.state().sent(cmd::EFFECT);
         let count = |a: &mut Actor, layer| (0..15).filter(|_| alert(a, &sim, layer)).count() as u32;
         assert_eq!(count(&mut a, LightLayer::Agent), most / 2, "{name}: half of it");
-        assert_eq!(alerts(&mut a).state, On);
+        let now = alerts(&mut a);
+        assert_eq!((now.state, now.agents_left), (On, Some(0)));
         // The app is started again in between.
         let mut a = started_again(a, &dir);
         assert_eq!(count(&mut a, LightLayer::Nudges), most / 2, "{name}");
@@ -1267,7 +1269,8 @@ fn alert_lights_come_by_themselves_so_many_times_a_day() {
         let sent = sim.state().sent(cmd::EFFECT);
         a.handle(lit(LightLayer::Nudges));
         a.send_live();
-        assert!(sim.state().live && alerts(&mut a).shows);
+        let now = alerts(&mut a);
+        assert!(sim.state().live && now.shows && now.over);
         assert_eq!(sim.state().sent(cmd::EFFECT), sent);
         a.handle(Request::SetLayer(LightLayer::Nudges, None));
         a.handle(Request::SetLayer(LightLayer::Music, None));

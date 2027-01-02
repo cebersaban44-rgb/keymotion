@@ -152,7 +152,10 @@ fn app(ctx: &Ctx, r: &mut Report) {
     } else {
         r.add("access", Status::Warn, "agent access is off: the user turns it on in Keymotion > Tools > AI agents");
     }
-    keyboard(&status, r);
+    // With access off the app says nothing of the keyboard.
+    if status.get("keyboards").is_some() {
+        keyboard(&status, r);
+    }
 }
 
 fn channel(a: &kb_agent::HelloData) -> String {

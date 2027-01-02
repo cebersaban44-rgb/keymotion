@@ -2107,6 +2107,15 @@ pub struct TrayTexts {
     pub card_skip_words: CardSkipWords,
     #[serde(default)]
     pub agent_words: AgentWords,
+    /// The line of a reminder's notification that an agent set. `{agent}`.
+    #[serde(default)]
+    pub reminder_by_agent: String,
+    /// The notification that an agent proposes changes for the keys.
+    /// `{agent}`.
+    #[serde(default)]
+    pub proposal_title: String,
+    #[serde(default)]
+    pub proposal_body: String,
     /// The menu's first line while a new version waits. `{version}`.
     pub update_available: String,
     /// The same once it is downloaded, to install it now. `{version}`.
@@ -2287,6 +2296,9 @@ impl Default for TrayTexts {
             alert_meeting: s("A meeting is about to start"),
             card_skip_words: CardSkipWords::default(),
             agent_words: AgentWords::default(),
+            reminder_by_agent: s("A reminder from an AI agent: {agent}"),
+            proposal_title: s("There is a proposal for your keys"),
+            proposal_body: s("{agent} made it. Click to look at it: nothing changes until you save."),
             update_available: s("Update available: Keymotion {version}"),
             update_ready: s("Install now: Keymotion {version}"),
             update_tooltip: s("update available"),
@@ -2416,6 +2428,10 @@ pub struct AlertLightsInfo {
     pub limit: Option<u32>,
     /// Of them, how many for agents.
     pub agents: Option<u32>,
+    /// How many of agents may still come today.
+    pub agents_left: Option<u32>,
+    /// A light that stays is on: they show over it, and aren't counted.
+    pub over: bool,
     /// One that comes now lights the keys.
     pub shows: bool,
 }
@@ -4184,6 +4200,11 @@ pub struct Reminder {
     pub card: bool,
     /// The Windows notification sound.
     pub sound: bool,
+    /// The AI agent that set it (`claude-code`): it comes once, as a
+    /// notification, and is gone then. Changed by the user it is theirs.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub by: Option<String>,
 }
 
 impl Default for Reminder {
@@ -4198,6 +4219,7 @@ impl Default for Reminder {
             enabled: true,
             card: true,
             sound: false,
+            by: None,
         }
     }
 }
@@ -5261,6 +5283,13 @@ pub struct AgentSettings {
     pub focus: bool,
     /// Agents may save a profile's lighting (a later step).
     pub profiles: bool,
+    /// Agents may set one-time reminders, and see and cancel those agents
+    /// set.
+    pub reminders: bool,
+    /// Agents may see when the meetings of the next 24 hours are: times only.
+    pub calendar: bool,
+    /// Agents may see what the keys do, and propose changes the user saves.
+    pub keys: bool,
     /// Agents may change the looks and the behaviour below.
     pub agents_may_edit: bool,
     /// The agents' lights wait while a game wants the keyboard left alone.
@@ -5285,6 +5314,9 @@ impl Default for AgentSettings {
             screen: false,
             focus: false,
             profiles: false,
+            reminders: false,
+            calendar: false,
+            keys: false,
             agents_may_edit: true,
             hide_in_game: true,
             screen_per_hour: 4,
@@ -5347,6 +5379,170 @@ pub struct AgentSignalInfo {
     /// A progress bar's percent and label.
     pub percent: Option<f64>,
     pub label: Option<String>,
+}
+
+// --------------------------------------------- what agents propose for keys
+
+/// A key pressed and let go, with what is held meanwhile (HID modifier bits;
+/// `code` 0: only those).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize, Serialize, TS)]
+#[ts(export)]
+pub struct AgentPress {
+    pub modifiers: u8,
+    pub code: u8,
+}
+
+/// What an agent proposes for a key.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize, Serialize, TS)]
+#[serde(tag = "kind", rename_all = "kebab-case")]
+#[ts(export)]
+pub enum AgentKeyJob {
+    /// Never a macro that is there already, nor one of the app's own codes.
+    Action { action: KeyActionInfo },
+    /// A new macro. Its name is the agent's: everything else the page says of
+    /// a proposal are the app's words.
+    Macro { name: String, presses: Vec<AgentPress> },
+}
+
+/// One key of a proposal, by its id in the keyboard's drawing.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize, Serialize, TS)]
+#[ts(export)]
+pub struct AgentKeyChange {
+    pub key: String,
+    pub layer: KeymapLayer,
+    pub job: AgentKeyJob,
+}
+
+/// What an agent proposes for the keys, until the user opened it.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct AgentProposal {
+    pub id: String,
+    /// Who made it, by its own word (`codex`).
+    pub agent: String,
+    pub at_ms: f64,
+    /// The keyboards it was made for, and how to call them.
+    pub record_id: String,
+    pub model: String,
+    pub changes: Vec<AgentKeyChange>,
+}
+
+/// Why a proposal is gone that the user neither opened nor turned down.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "kebab-case")]
+#[ts(export)]
+pub enum AgentProposalEnd {
+    /// Nobody opened it in an hour.
+    Expired,
+    Withdrawn,
+    /// The user turned the permission off.
+    Off,
+}
+
+/// The proposal that waits for the user, or why the last one doesn't any more
+/// (`agent-proposal` event).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, TS)]
+#[ts(export)]
+pub struct AgentProposalNow {
+    pub waiting: Option<AgentProposal>,
+    pub ended: Option<AgentProposalEnd>,
+}
+
+/// What became of a proposal, as the page says it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize, TS)]
+#[serde(rename_all = "kebab-case")]
+#[ts(export)]
+pub enum AgentProposalOutcome {
+    /// It is among the user's unsaved changes now.
+    Opened,
+    Saved,
+    PartlySaved,
+    /// Not wanted, or opened and taken back.
+    Declined,
+}
+
+/// A question to the page about the keys (`agent-keys` event), answered with
+/// `agents_keys_answer`: whether these changes can be made, or (without any)
+/// what the keys do now.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[ts(export)]
+pub struct AgentKeysAsk {
+    pub id: u32,
+    pub changes: Option<Vec<AgentKeyChange>>,
+}
+
+/// Why nothing can be proposed for the keyboard the page shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize, TS)]
+#[serde(rename_all = "kebab-case")]
+#[ts(export)]
+pub enum AgentKeysProblem {
+    NoKeyboard,
+    /// Its keys can't be changed here: nobody tried them yet, or Keymotion
+    /// only reads it.
+    Closed,
+}
+
+/// Why one key can't be changed so.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize, TS)]
+#[serde(rename_all = "kebab-case")]
+#[ts(export)]
+pub enum AgentKeyWhy {
+    /// There is no such key on it.
+    NoKey,
+    /// Fn itself.
+    FnKey,
+    /// Set in another program, or one of the keyboard's own functions.
+    Fixed,
+    /// Its default never comes back.
+    NoDefault,
+    /// What its keys do together with Fn can't be changed.
+    NoFnLayer,
+    /// The keyboard doesn't take such an action.
+    Kind,
+    /// Only so many keys can do something else at a time.
+    Full,
+    /// Macros can't be made on it.
+    NoMacros,
+    /// No room for the macro.
+    MacroRoom,
+}
+
+/// The change at `index` can't be made.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize, TS)]
+#[ts(export)]
+pub struct AgentKeyRefusal {
+    pub index: u32,
+    pub why: AgentKeyWhy,
+}
+
+/// What a key does that isn't what is printed on it.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize, TS)]
+#[ts(export)]
+pub struct AgentKeyNow {
+    pub key: String,
+    pub layer: KeymapLayer,
+    pub action: KeyActionInfo,
+    /// A macro's or a quick action's name. Never what is in it.
+    pub name: Option<String>,
+    /// How many keys a macro presses, those held with others among them.
+    pub presses: Option<u32>,
+}
+
+/// The page's answer to [`AgentKeysAsk`].
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Deserialize, TS)]
+#[serde(default, rename_all = "camelCase")]
+#[ts(export)]
+pub struct AgentKeysAnswer {
+    pub problem: Option<AgentKeysProblem>,
+    pub record_id: String,
+    pub model: String,
+    pub refused: Vec<AgentKeyRefusal>,
+    /// Changes that change nothing, by their index.
+    pub same: Vec<u32>,
+    /// Saving waits for the cable.
+    pub needs_cable: bool,
+    pub keys: Vec<AgentKeyNow>,
 }
 
 /// A setting an agent changed, as text (`#00ff00`, `2m`, `true`).

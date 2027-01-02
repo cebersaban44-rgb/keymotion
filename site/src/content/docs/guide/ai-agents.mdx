@@ -16,7 +16,7 @@ When a coding agent such as Claude Code or Codex finishes a task, waits for your
 
 1. Open **AI agents** under **Tools** in the sidebar.
 2. Turn on **Agents may use the keyboard**.
-3. Under **Things to connect**, Keymotion says what each coding app on this computer gets: Claude Code and Codex will tell Keymotion when a task is done, when the agent waits for your approval and when it fails, and get a short note (a skill) that tells the agent how to use the keyboard; Codex also lets the agent run its keyboard commands outside its sandbox. With Keymotion from GitHub, terminals also find `keymotion-cli` by its name. **Details** shows the files, how many hooks each one gets, and where a copy of each changed file is kept.
+3. Under **Things to connect**, Keymotion says what each coding app on this computer gets: Claude Code and Codex will tell Keymotion when a task is done, when the agent waits for your approval and when it fails, and get a short note (a skill) that tells the agent how to use the keyboard; Codex also lets the agent run its Keymotion commands outside its sandbox. With Keymotion from GitHub, terminals also find `keymotion-cli` by its name. **Details** shows the files, how many hooks each one gets, and where a copy of each changed file is kept.
 4. Click **Connect and turn on**. To stop here, click **Cancel**: nothing is written and access stays off.
 5. **Done** says what was connected. Click **OK**.
 
@@ -63,6 +63,18 @@ If you closed it, it stays closed: after you quit Keymotion (right-click its ico
 ## What else agents may do
 
 These are off at first: **Send text and pictures to the screen** (each one is written to the keyboard's memory; at most four an hour for all agents together, a number you can change from 1 to 20 in the list beside its switch), **Use the focus timer** and **Save a profile's lighting** (key mapping and macros are never touched). **Hide agent lights while playing** is on: during a game session the lights wait. If agents may send to the screen while the [live screen](/keymotion/guide/screen/) is off, the page says so and offers **Turn on Live screen**.
+
+### Reminders, meeting times and keys
+
+Three more are off at first:
+
+- **Set reminders:** "remind me in 20 minutes to look at the deploy". The agent sets a reminder that comes once, up to seven days ahead, also when the agent is long done, as long as Keymotion runs. It comes as a Windows notification that says an AI agent set it, with a wave on the keys (without the wave on the AK820 MAX and AK108 V2, whose lights are counted). All agents together have at most five waiting and set at most ten a day. The [Reminders](/keymotion/guide/reminders/) page shows which agent set one; you can change it, and it's yours then, or delete it. Agents see and delete only what agents set, never your own reminders. If the computer was asleep or Keymotion closed when one was due, it doesn't come late: it stays on that page, marked as passed. Its wave is hidden by a game and at night like the agents' other lights; the notification comes all the same. If you turn the switch off, those already set stay and still come; delete them on the Reminders page.
+- **See meeting times:** the agent sees when the meetings of the next 24 hours start and end, so that it begins long work after one, or reminds you before it. It never sees what they're called, where they are or who comes, because others write that, and a sentence in an invitation could mislead an agent. What it sees goes to the AI service the agent uses.
+- **Propose keys and macros:** "put comment line on F9". The agent sees what your keys do and proposes changes, and nothing is written to the keyboard until you save: see [When an AI agent proposes changes](/keymotion/guide/key-mapping/#when-an-ai-agent-proposes-changes). Of your macros and quick actions it sees the names, never what a macro presses or what a key opens or types. Only you can give a key a program, a file, a website or a text. What it sees goes to the AI service the agent uses.
+
+An agent that runs into a switch that's off tells you so. These switches are for what agents do through Keymotion; they don't hold back a program that already runs with your rights on this computer.
+
+If you connected Claude Code or Codex with an earlier version, there's nothing to do: Keymotion brings its note and Codex's rule up to date when it starts. If Codex was open then, restart it once.
 
 <Screenshot name="agent-card-text" alt="An agent's card on the keyboard's screen, three times its size: the title Tests and the text All 214 passed, Ready to merge" />
 

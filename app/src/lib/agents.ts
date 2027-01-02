@@ -159,6 +159,9 @@ const mock = (() => {
     screen: false,
     focus: false,
     profiles: false,
+    reminders: false,
+    calendar: false,
+    keys: false,
     agentsMayEdit: true,
     hideInGame: true,
     screenPerHour: 4,
@@ -181,6 +184,8 @@ const mock = (() => {
   const now = Date.now();
   let log: AgentsState["log"] = on
     ? [
+        { seq: 7, atMs: now - 20_000, source: "codex:91be", command: "calendar", error: null, id: null, changes: [], undone: false, kept: [] },
+        { seq: 6, atMs: now - 40_000, source: "claude-code:3f9a0c1d", command: "remind", error: null, id: "a19f0c0", changes: [], undone: false, kept: [] },
         { seq: 5, atMs: now - 60_000, source: "claude-code:3f9a0c1d", command: "light", error: "busy_flash_write", id: null, changes: [], undone: false, kept: [] },
         {
           seq: 4,

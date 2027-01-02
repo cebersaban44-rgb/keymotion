@@ -11,6 +11,7 @@ import type { ReminderIcon } from "../bindings/ReminderIcon";
 import type { ReminderSettings } from "../bindings/ReminderSettings";
 import type { ReminderState } from "../bindings/ReminderState";
 import type { ReminderWhen } from "../bindings/ReminderWhen";
+import { agentName } from "./agents";
 import { clockTime, type MessageKey, type Translate } from "./i18n";
 import { inTauri, invoke, listen } from "./ipc";
 import { mockLiveHold, mockReturnAfter, submitLive, useLive } from "./live";
@@ -150,6 +151,10 @@ export function whenText(w: ReminderWhen, t: Translate, locale: string) {
   }
 }
 
+/** Who set it, where it was an AI agent and nobody changed it since. */
+export const setBy = (r: Pick<Reminder, "by">, t: Translate) =>
+  r.by === undefined ? null : r.by === "cli" ? t("reminder.by.cli") : t("reminder.by", { agent: agentName(r.by, t) });
+
 /** How many times a day it goes off at most. */
 export function perDay(w: ReminderWhen) {
   return w.kind === "every" ? Math.max(0, Math.floor((w.to - w.from) / w.every)) : 1;
@@ -195,9 +200,18 @@ function mockNext(w: ReminderWhen, after: number, anchor: number): number | null
   return null;
 }
 
+/** `?agentReminders`: two that agents set. */
+function mockByAgents(): Reminder[] {
+  if (typeof window === "undefined" || !new URLSearchParams(window.location.search).has("agentReminders")) return [];
+  const one = (id: string, title: string, inMin: number, by: string): Reminder => ({
+    id, title, by, note: "", icon: "bell", color: [255, 176, 32], when: { kind: "once", at: Date.now() + inMin * MIN }, enabled: true, card: false, sound: false,
+  });
+  return [one("a1", "Dağıtıma bak", 20, "claude-code"), one("a2", "Testlerin sonucuna bak", 95, "codex")];
+}
+
 const mock = {
   settings: { ...DEFAULT_REMINDERS },
-  reminders: [] as Reminder[],
+  reminders: mockByAgents(),
   /** Next time of each, and a repeating one's anchor. */
   next: new Map<string, number | null>(),
   anchor: new Map<string, number>(),
@@ -231,6 +245,7 @@ function mockTick() {
       if (t == null || t > now) continue;
       mock.anchor.set(r.id, t);
       if (r.when.kind === "once") r.enabled = false;
+      if (r.by !== undefined) mock.reminders = mock.reminders.filter((x) => x.id !== r.id);
       const held = useLive.getState().state?.holders.includes("calendar");
       if (r.card && mock.settings.screen && liveOn && !held) {
         mock.showing = { id: r.id, until: now + mock.settings.stayMin * MIN };
@@ -268,7 +283,8 @@ export function configureReminders(settings: ReminderSettings): Promise<Reminder
 
 export function saveReminder(reminder: Reminder): Promise<ReminderState> {
   if (import.meta.env.DEV && !inTauri) {
-    const r = { ...reminder, title: reminder.title.trim(), note: reminder.note.trim() };
+    // Saved by the user it is theirs.
+    const r = { ...reminder, title: reminder.title.trim(), note: reminder.note.trim(), by: undefined };
     if (!r.title) return Promise.reject(new Error("title empty"));
     if (r.enabled && passed(r.when, Date.now())) return Promise.reject(new Error("time passed"));
     if (r.when.kind === "every" && r.when.from >= r.when.to) return Promise.reject(new Error("bad time"));

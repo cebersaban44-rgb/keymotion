@@ -365,8 +365,9 @@ function alertLights(limit: number): AlertLightsInfo {
   const q = new URLSearchParams(location.search);
   alertsNow ??= { state: (q.get("alerts") ?? "off") as AlertLightsState | "free", used: Number(q.get("alertsUsed") ?? 6) };
   const { state, used } = alertsNow;
-  if (state === "free") return { state: "on", used: 0, limit: null, agents: null, shows: true };
-  return { state, used: state === "full" ? limit : used, limit, agents: limit / 2, shows: state === "on" };
+  if (state === "free") return { state: "on", used: 0, limit: null, agents: null, agentsLeft: null, over: false, shows: true };
+  const came = state === "full" ? limit : used;
+  return { state, used: came, limit, agents: limit / 2, agentsLeft: Math.min(limit / 2, limit - came), over: false, shows: state === "on" };
 }
 
 /** What differs for a keyboard whose effects are its own (pages.rs

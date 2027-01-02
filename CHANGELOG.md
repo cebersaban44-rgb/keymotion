@@ -78,6 +78,19 @@ are only on GitHub. A change that concerns only one of them says so.
   off until you turn it on.
 - In Russian and Chinese, **Settings** has a line for telling us about a
   mistake in the translation.
+- **AI agents can remind you and see when your meetings are**, each with a
+  switch of its own on the **AI agents** page, off at first. An agent's reminder
+  comes once, as a Windows notification that says an agent set it; of meetings
+  it sees the times of the next 24 hours, never what they're called or where.
+  This works with Claude Code, Codex and scripts (`keymotion-cli remind`,
+  `keymotion-cli calendar`).
+- **AI agents can propose what your keys do, and macros** (a third switch, off at
+  first). **Key mapping** shows every key of a proposal and what it would do;
+  nothing is written until you open it and save. It warns you when a key you
+  need to sign in to Windows would lose its job. Only you can give a key a
+  program, a file, a website or a text. For agents: `keymotion-cli keymap`.
+- On the AK820 MAX and AK108 V2, whose lights are counted, agents are told how
+  many are left today.
 
 ### Changed
 
@@ -146,6 +159,10 @@ are only on GitHub. A change that concerns only one of them says so.
 - A new backup of a keyboard with magnetic switches also keeps what those are
   set to; one you already have stays as it is. Keymotion doesn't change these
   settings or put them back yet.
+- With **Agents may use the keyboard** off, agents only learn that it's off: no
+  longer your keyboard, your profiles' names, whether the focus timer runs or
+  what other agents did. If Codex is open while
+  Keymotion updates, restart Codex once.
 
 ### Fixed
 

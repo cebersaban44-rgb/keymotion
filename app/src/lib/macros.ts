@@ -186,13 +186,12 @@ export const useMacros = create<MacroStore>((set, get) => {
     },
     create: ({ name, steps }, word) => {
       const { draft } = get();
-      const slot = freeSlot(get(), activeKeyboard()?.limits.macroBudget ?? "unknown");
-      if (slot === null) return null;
-      const next = draft.slice();
-      for (let i = next.length; i < slot; i++) next[i] = null;
-      next[slot] = { name: name.trim() || freeName(draft, word, slot), steps };
-      change({ draft: next });
-      return slot;
+      const made = withNew(get(), activeKeyboard()?.limits.macroBudget ?? "unknown", { name: name.trim(), steps });
+      if (!made) return null;
+      const m = made.draft[made.slot]!;
+      made.draft[made.slot] = { ...m, name: m.name || freeName(draft, word, made.slot) };
+      change({ draft: made.draft });
+      return made.slot;
     },
     rename: (slot, name) => edit(slot, (m) => ({ ...m, name: name.slice(0, get().limits.maxName) })),
     setSteps: (slot, steps) => edit(slot, (m) => ({ ...m, steps })),
@@ -248,6 +247,16 @@ export function stageMacrosImport(recordId: string, slots: Slots) {
  *  the new one. */
 const freeSlot = (s: Pick<MacroStore, "draft" | "saved" | "fixed" | "limits">, rule: MacroBudgetRule): number | null =>
   freeMacroSlot(s.draft, [...s.fixed.map((f) => f.slot), ...deletedSlots(s.saved ?? [], s.draft)], slotsOf(rule, s.limits.maxSlots));
+
+/** The macros with `macro` in the place a new one gets; `null`: there is none. */
+export function withNew(s: Pick<MacroStore, "draft" | "saved" | "fixed" | "limits">, rule: MacroBudgetRule, macro: MacroInfo): { slot: number; draft: Slots } | null {
+  const slot = freeSlot(s, rule);
+  if (slot === null) return null;
+  const draft = s.draft.slice();
+  for (let i = draft.length; i < slot; i++) draft[i] = null;
+  draft[slot] = macro;
+  return { slot, draft };
+}
 
 /** "Macro 3": its place, or the next number no macro has. */
 function freeName(slots: Slots, word: string, slot: number): string {

@@ -56,6 +56,15 @@ alertsFull: string, alertsFullAgents: string,
  */
 alertMeeting: string, cardSkipWords: CardSkipWords, agentWords: AgentWords, 
 /**
+ * The line of a reminder's notification that an agent set. `{agent}`.
+ */
+reminderByAgent: string, 
+/**
+ * The notification that an agent proposes changes for the keys.
+ * `{agent}`.
+ */
+proposalTitle: string, proposalBody: string, 
+/**
  * The menu's first line while a new version waits. `{version}`.
  */
 updateAvailable: string, 

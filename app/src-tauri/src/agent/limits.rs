@@ -1,6 +1,7 @@
 //! How often agents may write the keyboard's memory: profile lighting (at
 //! most [`PROFILE_WRITES`] in any 24 hours) and screen cards (the user's
-//! number in any hour).
+//! number in any hour); how many reminders they may set ([`REMINDERS`]), and
+//! how many proposals for the keys they may make ([`PROPOSALS`]).
 //!
 //! An agent's name is whatever its `--source` says, so it cannot be
 //! trusted: the limits are for **all agents together**; the counts per
@@ -18,6 +19,11 @@ pub const HOUR_MS: u64 = 3_600_000;
 pub const DAY_MS: u64 = 24 * HOUR_MS;
 /// Profile writes by all agents together, in any 24 hours.
 pub const PROFILE_WRITES: usize = 10;
+/// Reminders set by all agents together, in any 24 hours.
+pub const REMINDERS: usize = 10;
+/// Proposals for the keys by all agents together, in any hour: each comes
+/// with a notification, also one sent in place of another.
+pub const PROPOSALS: usize = 6;
 /// The file the times are kept in.
 pub const FILE: &str = "agent-limits.json";
 
@@ -88,12 +94,16 @@ impl Window {
     }
 }
 
-/// Both kinds, as kept in [`FILE`].
+/// Every kind, as kept in [`FILE`].
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Limits {
     pub profile_writes: Window,
     pub cards: Window,
+    pub reminders: Window,
+    pub proposals: Window,
+    /// When the user last did not want a proposal for the keys (Unix ms).
+    pub keys_declined_at: Option<u64>,
 }
 
 #[cfg(test)]

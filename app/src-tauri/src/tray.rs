@@ -859,11 +859,14 @@ fn unix_ms() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
 }
 
-fn next_reminder(s: &ReminderState) -> Option<(f64, String)> {
+fn next_reminder(s: &ReminderState, words: &crate::dto::AgentWords) -> Option<(f64, String)> {
     s.reminders
         .iter()
         .filter(|r| r.reminder.enabled)
-        .filter_map(|r| r.next_ms.map(|at| (at, r.reminder.title.clone())))
+        .filter_map(|r| {
+            let title = crate::reminders::title_of(words, &r.reminder.title, r.reminder.by.as_deref());
+            r.next_ms.map(|at| (at, title))
+        })
         .min_by(|a, b| a.0.total_cmp(&b.0))
 }
 
@@ -886,10 +889,10 @@ fn facts(app: &AppHandle) -> Facts {
         inbox_calls: inbox.is_some_and(|i| i.calls(crate::now_ms())),
         keyboard: keyboard_line(app),
         pomodoro: app.try_state::<Arc<PomodoroHandle>>().and_then(|p| p.state().ok()),
-        reminders: app
-            .try_state::<Arc<RemindersHandle>>()
-            .and_then(|r| r.state().ok())
-            .map(|s| (s.settings.enabled, next_reminder(&s))),
+        reminders: app.try_state::<Arc<RemindersHandle>>().and_then(|r| r.state().ok()).map(|s| {
+            let words = app.try_state::<Arc<Background>>().map(|b| b.texts().agent_words).unwrap_or_default();
+            (s.settings.enabled, next_reminder(&s, &words))
+        }),
         gauges: app.try_state::<Arc<GaugesHandle>>().and_then(|g| g.state().ok()).map(|s| s.settings.enabled),
         music: app.try_state::<Arc<MusicHandle>>().and_then(|m| m.state().ok()).map(|s| s.settings.enabled),
         profiles: crate::tray_profiles(app)

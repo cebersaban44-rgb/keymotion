@@ -19,6 +19,7 @@ import { KeysPlate } from "../components/keyactions/KeysPlate";
 import { MacroPicker } from "../components/macros/MacroPicker";
 import { NeedsCard } from "../components/keyactions/NeedsCard";
 import { PressStage, type AskedKey } from "../components/keyactions/PressStage";
+import { ProposalStrip } from "../components/keyactions/ProposalStrip";
 import { aaStatusOf } from "../lib/aa";
 import { useBeforeSave } from "../lib/beforeSave";
 import { listenAgain, setActionOn } from "../lib/ipc";
@@ -358,6 +359,7 @@ export function Keymap({ kb }: { kb: KeyboardInfo }) {
         <ConnectionNote kb={kb} feature="keymap" fallback={<InfoBar tone="warn" icon={<Usb size={20} strokeWidth={1.6} />} title={t("km.needsUsb")} data="usb" />} />
       )}
       <KeyboardNotices kb={kb} />
+      <ProposalStrip kb={kb} capOf={capOf} catalog={catalog} ready={ready} macroNames={macroNames} />
 
       <KeysPlate
         kb={kb}
