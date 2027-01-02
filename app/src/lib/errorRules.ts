@@ -104,7 +104,7 @@ const RULES: Rule[] = [
   [/a macro that ends with a key held down|the macro never lets go of key/i, "err.spark.held"],
   // Shinetek's: a macro is on the key that plays it (kb-protocol
   // `shinetek::macros`, shinetek.rs).
-  [/a macro has 1 to 60 steps on this keyboard/i, "err.st.macroSteps", () => ({ n: 60 })],
+  [/a macro has 1 to 60 steps on this keyboard/i, "err.st.macroKeys.most", () => ({ n: 30 })],
   [/a macro waits 31 seconds at most on this keyboard/i, "err.st.macroWait"],
   [/the macro lets go of key \S+ before pressing it/i, "err.st.macroLetsGo"],
   [/is not a key the maker's tool assigns/i, "err.st.noKey"],
@@ -132,6 +132,7 @@ const RULES: Rule[] = [
   [/cannot repeat while the key is held/i, "err.aa.holdMacro"],
   [/macros with \d+ steps take \d+ bytes; the keyboard takes/i, "err.aa.macroMemory", (raw) => macroBytes(raw) ?? undefined],
   [/not supported on this keyboard/i, "err.aa.unsupported"],
+  [/another keyboard was connected during the save/i, "err.otherKeyboard"],
   // A save made against keys or macros changed in another program meanwhile
   // (aa.rs `ERR_KEYS_CHANGED`, `ERR_MACROS_CHANGED`), one that would replace
   // a macro made there, and a per-app profile whose macros would.
@@ -249,7 +250,7 @@ export const EXPECTED: ReadonlySet<MessageKey> = new Set<MessageKey>([
   "err.spark.changed",
   "err.spark.others",
   "err.spark.notKept",
-  "err.st.macroSteps",
+  "err.st.macroKeys.most",
   "err.st.macroWait",
   "err.st.macroLetsGo",
   "err.st.macroKeys",

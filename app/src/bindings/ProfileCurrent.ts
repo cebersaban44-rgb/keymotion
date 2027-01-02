@@ -11,4 +11,8 @@ lighting: boolean,
 /**
  * The library item on the screen, by name; `null` when it is not one.
  */
-screen: string | null, };
+screen: string | null, 
+/**
+ * A key runs a macro: a profile with the keys takes the macros too.
+ */
+keysRunMacros: boolean, };

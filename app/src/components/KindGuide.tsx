@@ -99,7 +99,8 @@ import { useReport } from "../lib/report";
 import { useApp } from "../lib/store";
 import { ErrorText } from "./ErrorText";
 import { KeyboardThumb } from "./KeyboardThumb";
-import { Segmented } from "./controls";
+import { InfoBar, Segmented } from "./controls";
+import { sentences } from "./nowkeys/useNow";
 
 const TITLE: Record<KindStep, MessageKey> = {
   ask: "kg.ask.title",
@@ -286,6 +287,22 @@ export function KindEntry({ kb }: { kb: KeyboardInfo }) {
         {t("guide.open")}
       </button>
     </div>
+  );
+}
+
+/** What the guide changed was sent back often enough and didn't read back: it
+ *  goes again once the cable was out. On the pages that show what the keyboard
+ *  has or write to it; the Connection page says it beside the guide. */
+export function ReplugNotice({ kb, className }: { kb: KeyboardInfo; className?: string }) {
+  const t = useT();
+  const locale = useApp((s) => s.locale);
+  const book = useKindGuide((s) => s.book);
+  const said = kb.putBackReplug ? waitingText(progressOf(book, kb), kb.putBackWaits, kb.putBackProfile, true) : [];
+  if (!said.length) return null;
+  return (
+    <InfoBar tone="warn" className={className} title={t("kg.cable.title")} data="replug">
+      {sentences(said.map((k) => t(k)), locale)}
+    </InfoBar>
   );
 }
 

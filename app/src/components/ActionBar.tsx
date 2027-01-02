@@ -1,11 +1,12 @@
 // The bar at the bottom of every editor (lighting, key mapping, macros), a
 // Windows info bar: "Not saved to the keyboard yet", what is pending in one
-// line, "Revert" and "Save to keyboard". It stays in view while the page
-// scrolls, and it is the only place on the page that counts the changes
+// line, "Revert" and "Save to keyboard". After a save, "Revert" is "Undo"
+// where the page can bring back what was there before. It stays in view while
+// the page scrolls, and it is the only place on the page that counts the changes
 // (the navigation pane's dot is the other, app-wide).
 
 import { Info, Loader2, Undo2 } from "lucide-react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 import { useFacts } from "../lib/aa";
 import { useGuide } from "../lib/aaGuide";
 import { explainError, type InlineError, type SaveOptions } from "../lib/errors";
@@ -46,10 +47,15 @@ export function ActionBar({
   onSave,
   onAnswer,
   onRevert,
+  onBack,
+  back = false,
   step,
   toSee = false,
   local = false,
   quiet = false,
+  saved,
+  running = false,
+  failed = null,
 }: {
   /** Optional control on the left, such as "Klavyede önizle". */
   left?: ReactNode;
@@ -69,6 +75,11 @@ export function ActionBar({
   onAnswer?: (right: boolean) => Promise<void>;
   /** Drop the pending changes; omitted when there is nothing to go back to. */
   onRevert?: () => void;
+  /** Nothing is pending: bring back, as pending changes, what was there
+   *  before the last save. Omitted when that can't be had. */
+  onBack?: () => void;
+  /** What is pending is that. */
+  back?: boolean;
   /** The way of writing a save here is: the first one on a keyboard like
    *  the owners' asks whether it went right. */
   step?: UnlockStep;
@@ -81,10 +92,16 @@ export function ActionBar({
   local?: boolean;
   /** Not there at all while there is nothing to save or to say. */
   quiet?: boolean;
+  /** After a save, what to do now ("Press Num * to try it"). */
+  saved?: string | null;
+  /** The same save runs, started here or elsewhere. */
+  running?: boolean;
+  /** Why it failed, also when it was started elsewhere. */
+  failed?: unknown;
 }) {
   const t = useT();
   const [status, setStatus] = useState<Status>({ kind: "idle" });
-  const busy = status.kind === "busy";
+  const busy = status.kind === "busy" || running;
   const kb = useActiveKeyboard();
   const openReport = useReport((s) => s.openReport);
   // It doesn't answer a save: the bar can say only that it was sent.
@@ -118,6 +135,19 @@ export function ActionBar({
     if (changes !== null) setStatus((s) => (s.kind === "busy" || s.kind === "answering" ? s : { kind: "idle" }));
   }, [changes]);
 
+  // A save started elsewhere ended.
+  const ran = useRef(running);
+  const ended = useEffectEvent(() => {
+    if (failed) setStatus(statusOf(failed));
+    else if (ran.current && !running) setStatus((s) => (s.kind === "idle" ? { kind: "ok" } : s));
+    ran.current = running;
+  });
+  useEffect(() => ended(), [running, failed]);
+
+  const statusOf = (e: unknown): Status => {
+    const { message, raw, key } = explainError(e, t);
+    return key === "err.stuckKey" ? { kind: "held", message } : { kind: "error", message, report: reportText(raw) };
+  };
   const save = async (opts?: SaveOptions) => {
     setStatus({ kind: "busy" });
     setSavedLocal(local);
@@ -126,12 +156,8 @@ export function ActionBar({
       setStatus({ kind: "ok" });
       ratingSaved();
     } catch (e) {
-      const { message, raw, key } = explainError(e, t);
-      if (key === "err.oddLight" && onAnswer) {
-        setStatus({ kind: "asks", raw });
-        return;
-      }
-      setStatus(key === "err.stuckKey" ? { kind: "held", message } : { kind: "error", message, report: reportText(raw) });
+      const { raw, key } = explainError(e, t);
+      setStatus(key === "err.oddLight" && onAnswer ? { kind: "asks", raw } : statusOf(e));
     }
   };
 
@@ -179,6 +205,9 @@ export function ActionBar({
     tone = "warn";
     title = notSaved;
     line = blocked;
+  } else if (pending && back) {
+    title = t("bar.back.title");
+    line = t("bar.back");
   } else if (pending) {
     title = toSee ? t("bar.saveToSee") : notSaved;
     line = detail && <span className="num">{detail}</span>;
@@ -189,7 +218,14 @@ export function ActionBar({
   } else if (status.kind === "ok") {
     tone = "ok";
     title = t(savedLocal ? "bar.savedLocal" : confirmsSaves ? "bar.saved" : "bar.sent");
-    line = savedLocal ? null : !confirmsSaves ? t("bar.sent.look") : step && <WorkedAsk step={step} />;
+    line = savedLocal ? null : !confirmsSaves ? (
+      [t("bar.sent.look"), saved].filter(Boolean).join(" ")
+    ) : (
+      <>
+        {saved && <span className="block">{saved}</span>}
+        {step && <WorkedAsk step={step} />}
+      </>
+    );
   } else if (again) {
     title = offer;
     icon = <Info size={20} strokeWidth={1.6} className="text-ink-3" />;
@@ -197,7 +233,8 @@ export function ActionBar({
     icon = <Info size={20} strokeWidth={1.6} className="text-ink-3" />;
   }
 
-  if (quiet && !pending && !cut && status.kind === "idle") return null;
+  const undo = pending ? onRevert : onBack;
+  if (quiet && !pending && !cut && !onBack && status.kind === "idle") return null;
   return (
     <InfoBar
       floating
@@ -254,14 +291,16 @@ export function ActionBar({
               <button
                 type="button"
                 className="btn-secondary"
-                disabled={!pending || !onRevert || busy}
+                disabled={!undo || busy}
+                title={!pending && onBack ? t("bar.undo.hint") : undefined}
+                data-action-undo
                 onClick={() => {
-                  onRevert?.();
+                  undo?.();
                   setStatus({ kind: "idle" });
                 }}
               >
                 <Undo2 size={15} strokeWidth={1.6} aria-hidden />
-                {t("bar.revert")}
+                {t(!pending && onBack ? "bar.undo" : "bar.revert")}
               </button>
               {status.kind === "held" && (
                 <button

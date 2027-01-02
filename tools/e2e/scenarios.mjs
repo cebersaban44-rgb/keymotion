@@ -458,6 +458,103 @@ export const SCENARIOS = [
     },
   },
   {
+    // A macro from both doors, Macros and Key mapping: recorded, given to a
+    // key, and saved with it in one go; deleted with its key, and undone.
+    name: "macros",
+    sim: "aa769",
+    short: true,
+    async run(h) {
+      const click = tapper(h);
+      const tap = async (selector) => {
+        await h.until(`!!document.querySelector(${JSON.stringify(`${selector}:not([disabled])`)})`, `${selector} to be there`);
+        await click(selector);
+      };
+      const kb = await h.until(`${KEYBOARDS}.find((k) => k.modelId === "ajazz-ak980-pro") ?? null`, "the simulated AK980 PRO", 40000);
+      // The question the app asks before the first write to this firmware.
+      await h.invoke("confirm_firmware", { firmware: kb.firmware });
+      const key = (hid) => kb.geometry.keys.find((k) => k.hid === hid);
+      const [f9, f10] = [key(0x42), key(0x43)];
+      const press = (k) =>
+        h.page(`document.querySelector('[data-key="${k.id}"]').dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, cancelable: true })); return true;`);
+      const type = (...codes) =>
+        h.page(`for (const code of ${JSON.stringify(codes)}) for (const type of ["keydown", "keyup"]) window.dispatchEvent(new KeyboardEvent(type, { code, bubbles: true, cancelable: true })); return true;`);
+      /** What is on the keyboard: each macro's keys, and which one F9 and F10 run. */
+      const held = async () => {
+        const macros = await h.invoke("macros_state", { recordId: kb.recordId });
+        const keys = await h.invoke("keymap_state", { recordId: kb.recordId });
+        const runs = ({ led }) => {
+          const a = keys.base.assignments.find((x) => x.led === led)?.action;
+          return a?.kind === "macro" ? a.slot : null;
+        };
+        const slots = macros.slots.map((m) => m && m.steps.filter((s) => s.kind === "key-down").map((s) => s.code));
+        while (slots.at(-1) === null) slots.pop();
+        return { macros: slots, f9: runs(f9), f10: runs(f10) };
+      };
+      const phase = `document.querySelector("[data-recorder]")?.dataset.recorder ?? null`;
+      const save = async (want, what) => {
+        await tap('[data-infobar="action"] [data-action-save]');
+        let now;
+        for (let i = 0; i < 80; i++) {
+          now = await held();
+          if (JSON.stringify(now) === JSON.stringify(want)) break;
+          await h.sleep(250);
+        }
+        h.check(JSON.stringify(now) === JSON.stringify(want), `${what} (${JSON.stringify(now)})`);
+        await settles(h, `document.querySelector('[data-infobar="action"] [data-action-save]').disabled`, true, "nothing is left to save");
+      };
+
+      // Macros: record, choose the key on the drawing, save.
+      await tap('[data-nav="macros"]');
+      await tap("[data-macro-new]");
+      await tap("[data-recorder-start]");
+      await settles(h, phase, "on", "it records");
+      await type("KeyH", "Tab", "KeyI");
+      h.check(await h.page(`return document.querySelector('[data-action-save]').disabled;`), "nothing can be saved meanwhile");
+      await type("MetaLeft");
+      await settles(h, phase, "done", "the Windows key ends it");
+      await tap("[data-recorder-use]");
+      await h.until(`!!document.querySelector("[data-key-step]")`, "the page to ask for the key");
+      await press(f9);
+      await settles(h, `document.querySelector("[data-key-step]")?.dataset.keyStep`, `base:${f9.led}`, "F9 is chosen");
+      await save({ macros: [[0x0b, 0x2b, 0x0c]], f9: 0, f10: null }, "the macro and its key went with one save");
+
+      // Key mapping: the key first, the recording for it.
+      await tap('[data-nav="keymap"]');
+      await h.until(`!!document.querySelector('[data-key="${f10.id}"]')`, "the Key mapping page");
+      await press(f10);
+      await tap('[role="radiogroup"] [data-value="macro"]');
+      await h.until(`!!document.querySelector('[data-macro-pick="0"]')`, "the first macro is offered there too");
+      await tap("[data-macro-new]");
+      await tap("[data-recorder-start]");
+      await settles(h, phase, "on", "it records there too");
+      await type("KeyO", "KeyK");
+      await h.page(`window.dispatchEvent(new Event("blur")); return true;`);
+      await settles(h, phase, "done", "another window in front ends it");
+      await tap("[data-recorder-use]");
+      await settles(h, `document.querySelector('[data-macro-pick="1"]')?.getAttribute("aria-pressed") ?? null`, "true", "the key has the new macro");
+      await save({ macros: [[0x0b, 0x2b, 0x0c], [0x12, 0x0e]], f9: 0, f10: 1 }, "and saved from there, both are on the keyboard");
+
+      // Deleted, and "Cancel" on its key: the macro comes back with it.
+      await tap('[data-nav="macros"]');
+      await tap('[data-macro="0"] [data-macro-open]');
+      await tap("[data-macro-delete]");
+      await tap("[data-macro-delete-yes]");
+      await tap('[data-nav="keymap"]');
+      await tap('[data-assignment-remove="undo"]');
+      await settles(h, `document.querySelector('[data-infobar="action"] [data-action-save]').disabled`, true, "nothing is left to save: the key and its macro are as they were");
+      await tap('[data-nav="macros"]');
+      await h.until(`!!document.querySelector('[data-macro="0"]')`, "the macro in the list again");
+
+      // Deleted: its key goes back first. One step back brings both.
+      await tap('[data-macro="0"] [data-macro-open]');
+      await tap("[data-macro-delete]");
+      await tap("[data-macro-delete-yes]");
+      await save({ macros: [null, [0x12, 0x0e]], f9: null, f10: 1 }, "deleted, and its key does its own job again");
+      await tap('[data-infobar="action"] [data-action-undo]');
+      await save({ macros: [[0x0b, 0x2b, 0x0c], [0x12, 0x0e]], f9: 0, f10: 1 }, "undone: the macro and its key are back");
+    },
+  },
+  {
     // "On the keyboard now": who lights the keys, in the real device part,
     // and a new order that the page and the keyboard follow at once.
     name: "on-keys",

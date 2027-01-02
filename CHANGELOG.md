@@ -81,6 +81,26 @@ are only on GitHub. A change that concerns only one of them says so.
 
 ### Changed
 
+- **A macro from start to finish in one place:** record it, choose its key on
+  the drawing, save. The macro and its key are now saved together, also when
+  you start from a key: the Key mapping page can record a macro for it. Several
+  keys can run one macro, each in its own way. A recording also ends with the
+  Windows key, and is kept if you leave the page. A profile whose keys run
+  macros takes the macros along.
+- **Your assignments, in one list:** the Key mapping page shows every key you
+  changed, on both layers and whatever it does, each with a **Remove** button.
+  The selected key has a real button too: **Remove the assignment**.
+- **Undo after a save, for lights, keys and macros:** it brings back what was
+  there before the last save, which you can then save.
+- **Profiles say what they do:** **Switch to this profile** and **Save the
+  current settings to it** replace “Load to keyboard” and “Update with current
+  settings”. Each row says what is in the profile and when it was saved, and
+  the question before a switch says what is replaced and whether your current
+  settings are in no profile. “Default” is now called **Factory settings**.
+- **When live screen is off, you see it where it matters:** Reminders,
+  Calendar, Game session, the focus timer and AI agents say that the picture
+  won't come, and turn live screen on from there. A reminder's Windows
+  notification also says why its picture didn't come.
 - **Brightness 5 is now really the brightest:** more than 300 keyboards could
   go one level brighter. If yours is one of them, it does so the next time you
   save, or when a profile or a rule for a program sets it. The same goes for
@@ -169,6 +189,11 @@ are only on GitHub. A change that concerns only one of them says so.
   for it right away.
 - The Tab key and screen readers no longer leave an open question for the page
   behind it.
+- Opening per-key color no longer turns every key dark: the preview on the
+  keyboard begins with the first key you paint.
+- Profiles › By app: a program you bring to the front is in the list at once.
+- Restoring a backup says how many profiles are really added, and that the ones
+  already here are replaced.
 - Names of your other Bluetooth devices, such as a phone or a hearing aid,
   could stand in the log and in a problem report. Keymotion no longer writes
   them down and takes them out of older log files when it makes a report.

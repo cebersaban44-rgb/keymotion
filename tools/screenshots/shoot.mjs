@@ -111,12 +111,12 @@ async function open(item, lang, theme) {
   return page;
 }
 
-/** A clip as separate captures: `frame(page, i)` acts before capture i. */
-async function stills(page, rect, clip) {
+/** A clip as separate captures: `frame(page, i, { lang })` acts before capture i. */
+async function stills(page, rect, clip, lang) {
   const frames = [];
   const times = [];
   for (let i = 0; i < clip.frames; i++) {
-    if (clip.frame) await clip.frame(page, i);
+    if (clip.frame) await clip.frame(page, i, { lang });
     times.push(Date.now());
     frames.push(await page.screenshot({ clip: rect }));
     if (clip.interval) await page.waitForTimeout(clip.interval);
@@ -212,7 +212,7 @@ for (const lang of langs) {
           const width = clip.width ?? 480;
           let frames, times;
           if (clip.record) ({ frames, times } = await screencast(page, rect, clip));
-          else ({ frames, times } = await stills(page, rect, clip));
+          else ({ frames, times } = await stills(page, rect, clip, lang));
           const resized = await Promise.all(frames.map((f) => sharp(f).resize({ width, kernel: "lanczos3" }).png().toBuffer()));
           // How long each frame shows: as captured (`record`, `realtime`), per
           // frame (a function or a list), or one value for all. `hold` keeps

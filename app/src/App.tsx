@@ -1,6 +1,6 @@
 import { Lock } from "lucide-react";
 import { AnimatePresence, MotionConfig, motion } from "motion/react";
-import { useEffect, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { Row } from "./components/controls";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { RestoreToast } from "./components/KeyboardBackups";
@@ -12,6 +12,7 @@ import { SafetyDialogs, useSafetyDialogOpen } from "./components/SafetyDialogs";
 import type { KeyboardInfo } from "./bindings/KeyboardInfo";
 import { FamilyNote, PageFamilyNote } from "./components/FamilyNote";
 import { StalledNotice } from "./components/KeyboardNotices";
+import { ReplugNotice } from "./components/KindGuide";
 import { GuidePanel, PageTrialNote } from "./components/TestGuide";
 import {
   cancelQuit,
@@ -40,10 +41,11 @@ import { isFamily } from "./lib/aaGuideRules";
 import { lacks } from "./lib/features";
 import { LackNote } from "./components/LackNote";
 import { useUnsupported, useUnsupportedFollow } from "./lib/report";
+import { keepRecording, useRecorder } from "./lib/recorder";
 import { useUnsaved } from "./lib/unsaved";
 import { connectionKey, modelNames, tNow, useT, type MessageKey } from "./lib/i18n";
 import { useActions } from "./lib/keyActions";
-import { useKeymap } from "./lib/keymap";
+import { loadKeysAndMacros } from "./lib/keysAndMacros";
 import { useLayout } from "./lib/layout";
 import { startAgentCards } from "./lib/agentCards";
 import { startLive } from "./lib/live";
@@ -71,9 +73,8 @@ import { startReminders } from "./lib/reminders";
 import { startUpdates, useUpdates } from "./lib/updates";
 import { dialogShows } from "./lib/updateRules";
 import { UpdateDialog, UpdateStrip } from "./components/Updates";
-import { useMacros } from "./lib/macros";
 import { useLighting } from "./lib/lighting";
-import { followAutoWrites, followKeyboardRecords } from "./lib/profiles";
+import { defaultKeepsLight, followAutoWrites, followKeyboardRecords, useProfiles } from "./lib/profiles";
 import { useScreen } from "./lib/screen";
 import { followSelectWidths } from "./lib/selectWidth";
 import { OFFLINE_KEYBOARD } from "./lib/offline";
@@ -165,14 +166,21 @@ function useKeyboardRecords() {
   const screen = kb?.screen && `${kb.screen.width}x${kb.screen.height}`;
   useEffect(() => {
     if (!recordId) return;
-    useKeymap.getState().load(recordId).catch(console.error);
-    useMacros.getState().load(recordId).catch(console.error);
+    loadKeysAndMacros(recordId).catch(console.error);
   }, [recordId]);
   // Its size too: a keyboard may say that its screen stands the other way
   // round, and pictures are made for the screen as it stands.
   useEffect(() => {
     if (recordId) useScreen.getState().load(recordId).catch(console.error);
   }, [recordId, screen]);
+  // Another model: the light from before the last save is the last one's.
+  // Without the cable it is still the same keyboard.
+  const lastModel = useRef(modelId);
+  useEffect(() => {
+    if (!modelId) return;
+    if (lastModel.current && lastModel.current !== modelId) useLighting.getState().forgetBefore();
+    lastModel.current = modelId;
+  }, [modelId]);
   // A profile written by the per-app profiles: those records are read again.
   useEffect(() => (modelId ? followAutoWrites(modelId) : undefined), [modelId]);
   // The colors a keyboard keeps for its effects, as it has them now.
@@ -253,6 +261,9 @@ function useTray() {
   const newFirmware = unsupported.newFirmware.length > 0;
   const otherKeyboard = unsupported.list.length > 0;
   const needsCable = otherKeyboard && !unsupported.list.some(unknownOnCable);
+  // The factory light isn't known for the keyboard here: only its keys and
+  // macros go back, and the menu says no more than that.
+  const keepsLight = useProfiles((s) => !!s.state && defaultKeepsLight(s.state.factory));
   useEffect(() => {
     // Templates go as they are: the backend fills in {min}, {n}, ….
     setTrayTexts({
@@ -294,13 +305,19 @@ function useTray() {
       gauges: tNow("tray.gauges"),
       music: tNow("tray.music"),
       profiles: tNow("tray.profiles"),
-      defaultProfile: tNow("prof.default"),
+      defaultProfile: tNow(keepsLight ? "prof.default.keys" : "prof.default"),
       quit: tNow("tray.quit"),
       hiddenTitle: tNow("tray.hidden.title"),
       hiddenBody: tNow("tray.hidden.body"),
       alertsFull: tNow("tray.alerts.full"),
       alertsFullAgents: tNow("tray.alerts.full.agents"),
       alertMeeting: tNow("tray.alert.meeting"),
+      cardSkipWords: {
+        liveOff: tNow("reminder.noPicture.liveOff"),
+        noCable: tNow("reminder.noPicture.noCable"),
+        meeting: tNow("reminder.noPicture.meeting"),
+        budget: tNow("reminder.noPicture.budget"),
+      },
       // As "On the keyboard now" says it (useNow.ts `agentSays`).
       agentWords: {
         line: tNow("now.log.agent"),
@@ -348,7 +365,7 @@ function useTray() {
       actionFieldBody: tNow("act.notice.field.body"),
       actionHeldBody: tNow("act.notice.held.body"),
     }).catch(console.error);
-  }, [locale, newFirmware, otherKeyboard, needsCable]);
+  }, [locale, newFirmware, otherKeyboard, needsCable, keepsLight]);
   useEffect(() => {
     let alive = true;
     const offs: (() => void)[] = [];
@@ -381,15 +398,22 @@ function useTray() {
  * only intercepts the close when told something is unsaved.
  */
 function useCloseGuard() {
+  const t = useT();
   const items = useUnsaved();
   const [asking, setAsking] = useState(false);
-  const unsaved = items.length > 0;
+  // Also a recording that is going on: it becomes a macro that isn't saved.
+  const recording = useRecorder((s) => !!s.take && s.take.steps.length > 0);
+  const unsaved = items.length > 0 || recording;
+  const keep = useEffectEvent(() => keepRecording(t("mc.newName")));
   useEffect(() => {
     setUnsavedFlag(unsaved).catch(console.error);
   }, [unsaved]);
   useEffect(() => {
     let off: (() => void) | undefined;
-    onCloseRequested(() => setAsking(true)).then((u) => (off = u));
+    onCloseRequested(() => {
+      keep();
+      setAsking(true);
+    }).then((u) => (off = u));
     return () => off?.();
   }, []);
   // Nothing left to ask about (saved in the meantime): just close.
@@ -415,6 +439,10 @@ const LOCKED_PAGE: Partial<Record<PageId, { title: MessageKey; desc: MessageKey 
  *  answer, each says so, and what helps. The Overview and Connection have
  *  the same note in a place of their own. */
 const SAYS_SILENT: ReadonlySet<PageId> = new Set<PageId>(["lighting", "keymap", "macros", "screen", "profiles", "focus", "gauges", "music", "reminders", "calendar", "games", "agents"]);
+
+/** Pages that say that the cable has to come out before the rest of what the
+ *  guide changed goes back. */
+const SAYS_REPLUG: ReadonlySet<PageId> = new Set<PageId>(["overview", "lighting", "keymap", "macros", "profiles"]);
 
 /** A keyboard page while no keyboard is connected, or with one that hasn't
  *  what the page is about (`kb`). */
@@ -557,6 +585,7 @@ export default function App() {
               <PageTrialNote page={page} kb={kb} />
               <PageFamilyNote page={page} kb={kb} />
               {kb?.stalled && SAYS_SILENT.has(page) && <StalledNotice kb={kb} className="mb-5" />}
+              {kb && SAYS_REPLUG.has(page) && <ReplugNotice kb={kb} className="mb-5" />}
               {/* A page that fails to draw leaves the sidebar usable. */}
               <ErrorBoundary>
                 {content()}

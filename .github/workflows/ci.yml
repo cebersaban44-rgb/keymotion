@@ -156,6 +156,11 @@ jobs:
       - name: No stand-in code in the built UI
         run: node tools/check-stand-in.mjs
 
+      # The app's own stores and its save, with a stand-in backend: loaded by
+      # Vite, so after the install above.
+      - name: Keys and macros through the app's own code
+        run: node --test "tools/app/*.test.mjs"
+
       # Any finding fails the build, warnings included: the `lint` script
       # passes --max-warnings 0 (rules: tools/eslint/eslint.config.mjs).
       - name: ESLint

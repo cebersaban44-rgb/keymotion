@@ -7,11 +7,14 @@
 
 import { useEffect } from "react";
 import type { MessageKey } from "./i18n";
-import { changedActions, dirtyLayers, useKeymap } from "./keymap";
-import { dirtySlots, useMacros } from "./macros";
+import type { KeyboardInfo } from "../bindings/KeyboardInfo";
+import { useT, type Translate } from "./i18n";
+import { useKeymap, type KeymapStore } from "./keymap";
+import { pendingOf, saveKeysAndMacros, type Pending } from "./keysAndMacros";
+import { useMacros } from "./macros";
 import { lightingUnsaved, useLighting } from "./lighting";
 import { useScreen } from "./screen";
-import { hasOnCable, savableLights, useActiveKeyboard, type PageId } from "./store";
+import { savableLights, useActiveKeyboard, type PageId } from "./store";
 import { startWriting, useWriting, writingDone } from "./writing";
 
 export interface UnsavedItem {
@@ -32,6 +35,8 @@ export interface UnsavedItem {
   /** A write already running (an upload, a save): "save" waits for it, it
    *  cannot be undone. */
   running?: boolean;
+  /** Why it can't be saved as it is, in one sentence. */
+  blocked?: string;
 }
 
 /** Lighting: the most recently edited setup (an effect or a per-key design). */
@@ -53,36 +58,48 @@ function useLightingItem(): UnsavedItem | null {
   };
 }
 
+/** What waits on the Key mapping and Macros pages: saved together, whichever
+ *  page it is on (lib/keysAndMacros.ts). */
+function useKeysAndMacros(): { kb: KeyboardInfo; t: Translate; pending: Pending; keys: KeymapStore } | null {
+  const t = useT();
+  const kb = useActiveKeyboard();
+  const macros = useMacros();
+  const keys = useKeymap();
+  return kb ? { kb, t, pending: pendingOf(kb, t, macros, keys), keys } : null;
+}
+
+type KeysAndMacros = ReturnType<typeof useKeysAndMacros>;
+
+const savedTogether = (x: NonNullable<KeysAndMacros>) => ({
+  needsUsb: x.pending.cable,
+  // The second of the two finds nothing left to save.
+  save: () => saveKeysAndMacros(x.kb, x.t),
+  ...(x.pending.blocked && { blocked: x.pending.blocked }),
+});
+
 /** Keymap: layers edited but not written to the keyboard, and quick actions
  *  changed but not saved on this computer. */
-function useKeymapItem(): UnsavedItem | null {
-  const dirty = useKeymap((s) => dirtyLayers(s).join(","));
-  const actions = useKeymap(changedActions);
-  if (!dirty && actions === 0) return null;
+function keymapItem(x: KeysAndMacros): UnsavedItem | null {
+  if (!x || x.pending.keys === 0) return null;
   return {
-    id: `keymap:${dirty}`,
+    id: "keymap",
     page: "keymap",
     area: "nav.keymap",
     detail: "unsaved.keymap",
-    needsUsb: dirty !== "",
-    save: () => useKeymap.getState().save(),
+    ...savedTogether(x),
     discard: () => useKeymap.getState().discard(),
   };
 }
 
 /** Macros: edits not written to the keyboard. */
-function useMacrosItem(): UnsavedItem | null {
-  const offered = hasOnCable(useActiveKeyboard(), "macros");
-  const dirty = useMacros((s) => dirtySlots(s).length > 0);
-  // A draft from a version that offered macros on this keyboard.
-  if (!dirty || !offered) return null;
+function macrosItem(x: KeysAndMacros): UnsavedItem | null {
+  if (!x || x.pending.macros === 0) return null;
   return {
     id: "macros",
     page: "macros",
     area: "nav.macros",
     detail: "unsaved.macros",
-    needsUsb: true,
-    save: () => useMacros.getState().save(),
+    ...savedTogether(x),
     discard: () => useMacros.getState().discard(),
   };
 }
@@ -127,8 +144,9 @@ function useWriteItem(manualUpload: boolean): UnsavedItem | null {
 /** Every area with unsaved changes, in sidebar order. */
 export function useUnsaved(): UnsavedItem[] {
   const lighting = useLightingItem();
-  const keymap = useKeymapItem();
-  const macros = useMacrosItem();
+  const both = useKeysAndMacros();
+  const keymap = keymapItem(both);
+  const macros = macrosItem(both);
   const screen = useScreenItem();
   const write = useWriteItem(screen !== null);
   return [lighting, keymap, macros, screen, write].filter((i): i is UnsavedItem => i !== null);

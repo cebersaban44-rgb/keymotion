@@ -51,6 +51,7 @@ import { ErrorText } from "../components/ErrorText";
 import { clockTime, intlTag, useT, type MessageKey, type Translate } from "../lib/i18n";
 import { colorNameKey } from "../lib/keyColor";
 import { hasFRow } from "../lib/keyRows";
+import { LiveScreenNote } from "../components/LiveScreenNote";
 import { lacksCards, lacksLive } from "../lib/features";
 import { useActiveKeyboard, useApp } from "../lib/store";
 import { BriefLightsNote } from "../components/BriefLightsNote";
@@ -229,6 +230,7 @@ export function Agents() {
             ))}
           </select>
         </PermissionRow>}
+        {!noCards && s.enabled && s.screen && <LiveScreenNote />}
         <PermissionRow icon={Timer} title={t("ag.focus")} desc={t("ag.focus.desc")} on={s.focus} set={(focus) => set({ focus })} />
         <PermissionRow icon={Layers} title={t("ag.profiles")} desc={t("ag.profiles.desc")} on={s.profiles} set={(profiles) => set({ profiles })} />
         <PermissionRow icon={Gamepad2} title={t("ag.hideInGame")} desc={t("ag.hideInGame.desc")} on={s.hideInGame} set={(hideInGame) => set({ hideInGame })} />
@@ -1008,6 +1010,7 @@ function Extras({
           <Field label={t("ag.x.longTask.show")}>
             <MinutesSelect label={t("ag.x.longTask.show")} value={s.longTask.showS} minutes={[1, 2, 5, 10, 30]} onChange={(showS) => set({ longTask: { ...s.longTask, showS } })} />
           </Field>
+          {s.enabled && s.screen && s.longTask.on && <LiveScreenNote />}
         </>,
       )}
       {extra(

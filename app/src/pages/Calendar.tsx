@@ -7,10 +7,11 @@ import { Toggle } from "../components/controls";
 import { CALENDAR_SOURCE, hhmm, useCalendar } from "../lib/calendar";
 import { useT } from "../lib/i18n";
 import { useLive } from "../lib/live";
-import { useActiveKeyboard, useApp } from "../lib/store";
+import { useActiveKeyboard } from "../lib/store";
 import { lacksCards } from "../lib/features";
 import { CalendarBody, calendarStatus } from "./screen/CalendarPanel";
 import { LiveLightsNotice } from "../components/KeyboardNotices";
+import { LiveScreenNote } from "../components/LiveScreenNote";
 import { CoveredNote } from "../components/nowkeys/PageNotes";
 
 export function Calendar() {
@@ -18,7 +19,6 @@ export function Calendar() {
   const c = useCalendar((x) => x.state);
   const configure = useCalendar((x) => x.configure);
   const live = useLive((x) => x.state);
-  const openScreen = useApp((s) => s.openScreen);
   const noCards = lacksCards(useActiveKeyboard());
   if (!c) return null;
   const key = live ? calendarStatus(live, c, live.showing === CALENDAR_SOURCE) : null;
@@ -38,15 +38,10 @@ export function Calendar() {
           <span className="flex min-w-0 max-w-[70ch] flex-1 flex-col gap-1">
             <span className="text-[14px] font-semibold">{t("calendar.screen")}</span>
             <span className="text-[12px] text-ink-3">{t("calendar.body")}</span>
-            {status && (
+            {status && live?.enabled && (
               <span className="mt-1 flex items-center gap-2 text-[12px] text-ink-2" data-calendar-status>
-                <span className={`h-2 w-2 rounded-full ${live?.enabled && c.settings.screen ? "bg-ok" : "bg-ink-3"}`} aria-hidden />
+                <span className={`h-2 w-2 rounded-full ${c.settings.screen ? "bg-ok" : "bg-ink-3"}`} aria-hidden />
                 {status}
-                {!live?.enabled && (
-                  <button type="button" onClick={() => openScreen("live")} className="text-signal hover:underline">
-                    {t("calendar.openLive")}
-                  </button>
-                )}
               </span>
             )}
           </span>
@@ -56,6 +51,8 @@ export function Calendar() {
             label={t("calendar.screen")}
           />
         </div>}
+        {/* Without a calendar no card is waited for. */}
+        {!noCards && c.settings.screen && c.sources.length > 0 && <LiveScreenNote />}
         <CalendarBody />
       </section>
     </div>

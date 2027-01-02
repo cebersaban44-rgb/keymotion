@@ -1991,7 +1991,7 @@ function mockMatches(p: MockProfile, part: ProfilePart, cur: MockCurrent): boole
     case "lighting":
       return !p.lighting || mockSameLight(p.lighting, cur.lighting);
     case "keymap":
-      return !p.keymap || (sortedKeys(p.keymap.base) === sortedKeys(cur.keymap.base) && sortedKeys(p.keymap.fn) === sortedKeys(cur.keymap.fn));
+      return !p.keymap || (["base", "fn"] as const).every((l) => sortedKeys(mockKeysAfter(p, p.keymap![l], cur)) === sortedKeys(cur.keymap[l]));
     case "macros":
       return !p.macros || JSON.stringify(mockTrim(p.macros)) === JSON.stringify(cur.macros);
     case "screen":
@@ -2014,6 +2014,7 @@ function mockInfo(p: MockProfile, builtIn: boolean, cur: MockCurrent, items: Scr
   const item = p.screen ? items.find((i) => i.id === p.screen?.id) : undefined;
   const on = (part: ProfilePart) => mockMatches(p, part, cur);
   const differ = PARTS.filter((part) => has(part) && !on(part) && !(part === "screen" && !item));
+  const toWrite = differ.filter((part) => !mockAbsent(p, part));
   return {
     id: p.id,
     name: builtIn ? "" : p.name,
@@ -2027,13 +2028,32 @@ function mockInfo(p: MockProfile, builtIn: boolean, cur: MockCurrent, items: Scr
         : { kind: "per-key", keys: Object.keys(p.lighting.colors).length, brightness: p.lighting.brightness },
     keymap: p.keymap ? p.keymap.base.length + p.keymap.fn.length : null,
     macros: p.macros ? p.macros.filter(Boolean).length : null,
+    macrosGone: !p.macros || on("macros") ? 0 : cur.macros.filter((m) => m && !p.macros!.some((x) => JSON.stringify(x?.steps) === JSON.stringify(m.steps))).length,
+    keysWithoutMacro: mockLost(p, toWrite, cur),
     screen: p.screen ? { id: p.screen.id, name: item?.name ?? p.screen.name, inLibrary: !!item, pages: item?.pages ?? 0 } : null,
     onKeyboard: PARTS.some(has) && PARTS.every(on),
-    toWrite: differ.filter((part) => !mockAbsent(p, part)),
+    toWrite,
     absent: differ.filter((part) => mockAbsent(p, part)),
     otherModel: false,
   };
 }
+
+/** As profiles.rs `keys_after`: keys without those that have no macro to run
+ *  once `p` is loaded. */
+function mockKeysAfter(p: MockProfile, keys: KeyAssignment[], cur: MockCurrent): KeyAssignment[] {
+  const slots = p.macros ?? cur.macros;
+  return keys.filter(({ action: a }) => a.kind !== "macro" || !!slots[a.slot]);
+}
+
+/** As `ProfileInfo.keysWithoutMacro`. */
+function mockLost(p: MockProfile, toWrite: ProfilePart[], cur: MockCurrent): number {
+  const from = toWrite.includes("keymap") ? p.keymap : !p.keymap && toWrite.includes("macros") ? cur.keymap : null;
+  if (!from) return 0;
+  const all = [...from.base, ...from.fn];
+  return all.length - mockKeysAfter(p, all, cur).length;
+}
+
+const mockRunsMacros = (cur: MockCurrent) => [...cur.keymap.base, ...cur.keymap.fn].some((a) => a.action.kind === "macro");
 
 async function mockProfilesState(modelId: string): Promise<ProfilesState> {
   const cur = await mockCurrent(modelId);
@@ -2042,7 +2062,7 @@ async function mockProfilesState(modelId: string): Promise<ProfilesState> {
   return {
     profiles: list.map((p) => mockInfo(p, false, cur, items)),
     factory: mockInfo(MOCK_DEFAULT, true, cur, items),
-    current: { lighting: !!cur.lighting, screen: cur.screen?.name ?? null },
+    current: { lighting: !!cur.lighting, screen: cur.screen?.name ?? null, keysRunMacros: mockRunsMacros(cur) },
     full: list.length >= 100,
   };
 }
@@ -2074,7 +2094,7 @@ async function mockCreateProfile(modelId: string, name: string, parts: ProfilePa
     updatedMs: 0,
     lighting: parts.lighting ? cur.lighting : null,
     keymap: parts.keymap ? structuredClone(cur.keymap) : null,
-    macros: parts.macros ? structuredClone(cur.macros) : null,
+    macros: parts.macros || (parts.keymap && mockRunsMacros(cur)) ? structuredClone(cur.macros) : null,
     screen: parts.screen ? cur.screen : null,
   };
   if (!PARTS.some((part) => p[part] !== null)) throw new Error("nothing to put in the profile");
@@ -2101,7 +2121,7 @@ async function mockUpdateProfile(modelId: string, id: string): Promise<void> {
   return mockChange(id, (_, p) => {
     if (p.lighting && cur.lighting) p.lighting = cur.lighting;
     if (p.keymap) p.keymap = structuredClone(cur.keymap);
-    if (p.macros) p.macros = structuredClone(cur.macros);
+    if (p.macros || (p.keymap && mockRunsMacros(cur))) p.macros = structuredClone(cur.macros);
     if (p.screen && cur.screen) p.screen = cur.screen;
   });
 }
@@ -2138,7 +2158,8 @@ async function mockLoadProfilePart(modelId: string, id: string, part: ProfilePar
   const p = id === MOCK_DEFAULT.id ? MOCK_DEFAULT : mockProfiles().find((x) => x.id === id);
   if (!p) throw new Error("unknown profile");
   if (part === "screen") throw new Error("the screen part is uploaded from the library");
-  if (mockMatches(p, part, await mockCurrent(modelId))) return "same";
+  const cur = await mockCurrent(modelId);
+  if (mockMatches(p, part, cur)) return "same";
   if (mockAbsent(p, part)) return "absent";
   await mockDelay(part === "lighting" ? 400 : 700);
   if (new URLSearchParams(location.search).get("failPart") === part) {
@@ -2163,13 +2184,10 @@ async function mockLoadProfilePart(modelId: string, id: string, part: ProfilePar
       });
     }
   }
-  if (part === "keymap" && p.keymap) {
-    mockKeymap = {
-      base: { assignments: p.keymap.base, writtenMs: Date.now(), fixed: [], builtin: [], pinned: [], unsure: false },
-      fn: { assignments: p.keymap.fn, writtenMs: Date.now(), fixed: [], builtin: [], pinned: [], unsure: false },
-      readMs: null,
-      source: null,
-    };
+  const keys = part === "keymap" ? p.keymap : part === "macros" && !p.keymap ? cur.keymap : null;
+  if (keys) {
+    const layer = (l: KeymapLayer) => ({ assignments: mockKeysAfter(p, keys[l], cur), writtenMs: Date.now(), fixed: [], builtin: [], pinned: [], unsure: false });
+    mockKeymap = { base: layer("base"), fn: layer("fn"), readMs: null, source: null };
   }
   if (part === "macros" && p.macros) mockMacros = { ...mockMacros, slots: mockTrim(p.macros), writtenMs: Date.now() };
   return "written";
@@ -2511,8 +2529,12 @@ function mockKindKeyboard(): KeyboardInfo {
     }),
     ...((guide?.macroUnseen ?? query.has("unseen")) && { macroUnseen: true }),
     // `&waits`: what the guide changed couldn't go back yet; `&waits=profile`:
-    // as another profile is on.
-    ...(query.has("waits") && { putBackWaits: ["effect", "keymap"] as UnlockStep[], ...(query.get("waits") === "profile" && { putBackProfile: 1 }) }),
+    // as another profile is on; `&waits=replug`: until the cable was out.
+    ...(query.has("waits") && {
+      putBackWaits: ["effect", "keymap"] as UnlockStep[],
+      ...(query.get("waits") === "profile" && { putBackProfile: 1 }),
+      ...(query.get("waits") === "replug" && { putBackReplug: true }),
+    }),
   };
 }
 

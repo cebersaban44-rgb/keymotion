@@ -39,6 +39,7 @@ import { CALENDAR_SOURCE } from "../lib/calendar";
 import { tNow, useT, type MessageKey } from "../lib/i18n";
 import { fmtWait, submitLive, useLive } from "../lib/live";
 import { reminderCard, reminderWords } from "../lib/liveCards";
+import { LiveScreenNote } from "../components/LiveScreenNote";
 import {
   EVERY_CHOICES,
   ICONS,
@@ -86,7 +87,6 @@ const MANY_UPLOADS = 16;
 export function Reminders({ kb }: { kb: KeyboardInfo }) {
   const t = useT();
   const locale = useApp((s) => s.locale);
-  const setPage = useApp((s) => s.setPage);
   const s = useReminders((x) => x.state);
   const drawError = useReminders((x) => x.drawError);
   const configure = useReminders((x) => x.configure);
@@ -160,18 +160,8 @@ export function Reminders({ kb }: { kb: KeyboardInfo }) {
               {t("reminder.budgetEmpty", { wait: fmtWait(budgetWait, { h: t("sc.live.h"), m: t("sc.live.m") }) })}
             </Hint>
           )}
-          {anyCard && !liveOn && (
-            <div className="flex flex-wrap items-center gap-3">
-              <Hint tone="note">{t("reminder.liveOff")}</Hint>
-              <button
-                type="button"
-                onClick={() => setPage("screen")}
-                className="btn-secondary btn-sm"
-              >
-                {t("reminder.liveOff.go")}
-              </button>
-            </div>
-          )}
+          {/* While one is being set up, its own step says it. */}
+          {anyCard && s.settings.enabled && s.settings.screen && !editing && <LiveScreenNote />}
         </div>
 
         <div className="flex flex-col gap-2">
@@ -878,6 +868,7 @@ function HowForm({ r, patch, noCards }: { r: Reminder; patch: (p: Partial<Remind
   const t = useT();
   const brief = briefLights(useActiveKeyboard());
   const stay = useReminders((x) => x.state?.settings.stayMin ?? 2);
+  const cardsOn = useReminders((x) => x.state?.settings.screen ?? false);
   const uploads = perDay(r.when) * 2;
   return (
     <div className="flex flex-col gap-4">
@@ -945,6 +936,7 @@ function HowForm({ r, patch, noCards }: { r: Reminder; patch: (p: Partial<Remind
           <Toggle checked={r.card} onChange={(card) => patch({ card })} label={t("reminder.card")} />
         </SettingRow>
       )}
+      {r.card && !noCards && cardsOn && <LiveScreenNote />}
       {r.card && !noCards && (
         <p className={`text-[12px] ${uploads > MANY_UPLOADS ? "text-warn" : "text-ink-3"}`} data-reminder-cost>
           {t("reminder.card.cost", { count: uploads })}

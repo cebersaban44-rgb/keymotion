@@ -41,7 +41,6 @@ import {
   PART_LABEL,
   PART_NOUN,
   PARTS,
-  partsOf,
   ProfileLoadError,
   profileName,
   profileSummary,
@@ -49,6 +48,7 @@ import {
   useProfiles,
   type StepState,
 } from "../lib/profiles";
+import { losesCurrent, othersOnKeyboard } from "../lib/profilesRules";
 import { isAk980 } from "../lib/panel";
 import { useScreen, useScreenLimits } from "../lib/screen";
 import { hasOnCable, savableLights, useApp } from "../lib/store";
@@ -79,8 +79,8 @@ function useDrafts(kb: KeyboardInfo): (parts: readonly ProfilePart[]) => boolean
   const lighting = useLighting((s) => lightingUnsaved(s, savableLights(kb)) !== null);
   const keymap = useKeymap((s) => dirtyLayers(s).length > 0);
   const macros = useMacros((s) => dirtySlots(s).length > 0);
-  return (parts) =>
-    parts.some((p) => (p === "lighting" && lighting) || (p === "keymap" && keymap) || (p === "macros" && macros));
+  // Edits of keys and macros are one thing: writing either drops both.
+  return (parts) => parts.some((p) => (p === "lighting" && lighting) || ((p === "keymap" || p === "macros") && (keymap || macros)));
 }
 
 /** "Profil 3": the first number not taken. */
@@ -94,7 +94,6 @@ function freeName(state: ProfilesState | null, t: Translate): string {
 
 export function Profiles({ kb }: { kb: KeyboardInfo }) {
   const t = useT();
-  const { confirmsSaves } = kb.facts;
   const locale = useApp((s) => s.locale);
   const modelId = kb.modelId;
   const canWrite = kb.connection === "usb" && kb.hasCommandChannel;
@@ -190,7 +189,7 @@ export function Profiles({ kb }: { kb: KeyboardInfo }) {
   const locked = busy || run !== null;
 
   // Neither its light nor its keys or macros go back to how they came: then
-  // there is no "Default" here, and the list says so.
+  // there are no "Factory settings" here, and the list says so.
   const noDefault = !!state && defaultKeepsLight(state.factory) && !hasOnCable(kb, "keymap") && !hasOnCable(kb, "macros");
 
   // A profile chosen in the tray menu: its load confirmation, as its button
@@ -247,7 +246,10 @@ export function Profiles({ kb }: { kb: KeyboardInfo }) {
       if (result === "stopped") n = { ok: true, text: `${t("prof.load.stopped")}${kept}` };
       else {
         const fnHome = done.includes("screen") && isAk980(kb.modelId) ? ` ${t("sc.done.fnHome")}` : "";
-        n = { ok: true, text: `${t("prof.load.done", { name: profileName(p, t) })}${kept}${fnHome}` };
+        const went = !p.builtIn
+          ? t("prof.load.done", { name: p.name })
+          : t(defaultKeepsLight(p) ? "prof.default.done.keys" : "prof.default.done");
+        n = { ok: true, text: `${went}${kept}${fnHome}` };
       }
     } catch (e) {
       const cause = e instanceof ProfileLoadError ? e.cause : e;
@@ -321,6 +323,7 @@ export function Profiles({ kb }: { kb: KeyboardInfo }) {
     locked,
     loadBlocked: usbReason,
     reasonId: usbReason ? reasonId : undefined,
+    others: !!state && othersOnKeyboard(p, state.current),
     onStart: start,
     onDuplicate: () => duplicate(p),
     onExport: () => exportOne(p),
@@ -347,19 +350,31 @@ export function Profiles({ kb }: { kb: KeyboardInfo }) {
           );
         }
         const clock = clockAtRisk && p.toWrite.includes("screen");
+        // Going back to the factory settings deletes the macros.
+        const clears = p.builtIn && p.toWrite.includes("macros");
+        const changed = p.toWrite.filter((w) => !(clears && w === "macros"));
         const sentences = [
-          t(confirmsSaves ? "prof.load.confirm" : "prof.load.confirm.sent", { list: listOf(p.toWrite.map((w) => t(PART_NOUN[w])), locale) }),
-          !p.screen ? (noScreen ? null : t("prof.load.noScreen")) : !p.screen.inLibrary ? t("prof.load.missingScreen") : null,
+          changed.length > 0
+            ? t(p.builtIn ? "prof.default.changes" : "prof.load.changes", { list: listOf(changed.map((w) => t(PART_NOUN[w])), locale) })
+            : null,
+          clears ? t("prof.default.macros") : null,
+          !p.builtIn && p.macrosGone > 0 ? t("prof.load.macrosGone", { count: p.macrosGone }) : null,
+          p.keysWithoutMacro > 0 ? t("prof.load.noMacro", { count: p.keysWithoutMacro }) : null,
+          state && losesCurrent(p, state) ? t("prof.load.nowhere") : null,
+          p.screen && !p.screen.inLibrary ? t("prof.load.missingScreen") : null,
           clock ? t("prof.load.clock") : null,
           hasDrafts(p.toWrite) ? t("prof.load.drafts") : null,
           t("prof.load.time", { time: fmtDuration(loadSeconds(p, pageMs), t) }),
         ];
         return (
           <ConfirmBox
+            title={
+              p.builtIn ? t(defaultKeepsLight(p) ? "prof.default.ask.keys" : "prof.default.ask") : t("prof.load.ask", { name })
+            }
             text={sentences.filter(Boolean).join(" ")}
             t={t}
             tone="signal"
-            action={t("prof.load")}
+            action={p.builtIn ? goLabel(p, t) : t("prof.load.go")}
             disabled={!!usbReason}
             onCancel={cancel}
             onConfirm={() =>
@@ -373,13 +388,15 @@ export function Profiles({ kb }: { kb: KeyboardInfo }) {
         );
       }
       case "update": {
-        const own = partsOf(p);
+        // Keys that run macros take them along.
+        const own = PARTS.filter((w) => p[w] !== null || (w === "macros" && p.keymap !== null && !!state?.current.keysRunMacros));
         const text = [
-          t("prof.update.confirm", { name, list: listOf(own.map((w) => t(PART_NOUN[w])), locale) }),
+          t("prof.update.confirm", { list: listOf(own.map((w) => t(PART_NOUN[w])), locale) }),
           hasDrafts(own) ? t("prof.unsaved") : null,
         ];
         return (
           <ConfirmBox
+            title={t("prof.update.ask", { name })}
             text={text.filter(Boolean).join(" ")}
             t={t}
             tone="plain"
@@ -556,6 +573,10 @@ export function Profiles({ kb }: { kb: KeyboardInfo }) {
 
 // ------------------------------------------------------------------ rows
 
+/** The button that puts `p` on the keyboard. */
+const goLabel = (p: ProfileInfo, t: Translate): string =>
+  t(!p.builtIn ? "prof.load" : defaultKeepsLight(p) ? "prof.default.go.keys" : "prof.default.go");
+
 function ProfileRow({
   p,
   t,
@@ -565,6 +586,7 @@ function ProfileRow({
   locked,
   loadBlocked,
   reasonId,
+  others,
   onStart,
   onDuplicate,
   onExport,
@@ -579,6 +601,8 @@ function ProfileRow({
   /** Why loading cannot start now (no cable, an upload running). */
   loadBlocked: string | null;
   reasonId?: string;
+  /** The keyboard has other settings now. */
+  others: boolean;
   onStart: (f: Flow) => void;
   onDuplicate: () => void;
   onExport: () => void;
@@ -615,6 +639,14 @@ function ProfileRow({
                 {t("prof.onKeyboard")}
               </span>
             )}
+            {others && (
+              <span
+                className="flex items-center gap-1.5 rounded border border-line-strong px-1.5 py-px text-[12px] font-normal text-ink-2"
+                data-profile-badge="others"
+              >
+                {t("prof.others")}
+              </span>
+            )}
           </span>
           <span className="text-[13px] text-ink-3">{profileSummary(p, t, locale)}</span>
           {absent && (
@@ -646,7 +678,7 @@ function ProfileRow({
                 onClick={() => onStart({ kind: "load", id: p.id })}
                 data-profile-load
               >
-                {t("prof.load")}
+                {goLabel(p, t)}
               </button>
             )}
             {!p.builtIn && (
@@ -676,6 +708,7 @@ function ProfileRow({
 
 /** What will happen, "Vazgeç" and the action, inside the row. */
 function ConfirmBox({
+  title,
   text,
   t,
   tone,
@@ -686,6 +719,7 @@ function ConfirmBox({
   onCancel,
   onConfirm,
 }: {
+  title?: string;
   text: string;
   t: Translate;
   tone: "signal" | "plain" | "danger";
@@ -716,13 +750,14 @@ function ConfirmBox({
   return (
     <div
       role="group"
-      aria-label={action}
+      aria-label={title ?? action}
       onKeyDown={onKey}
       className={`flex flex-wrap items-center gap-3 rounded-lg border px-3.5 py-3 ${box}`}
       data-profile-confirm
     >
       <div className="flex min-w-[240px] flex-1 flex-col gap-1">
-        <p className="text-[13px] text-ink">{text}</p>
+        {title && <p className="text-[14px] font-semibold text-ink">{title}</p>}
+        <p className={`text-[13px] ${title ? "text-ink-2" : "text-ink"}`}>{text}</p>
         {error && (
           <p role="alert" className="flex items-start gap-2 text-[13px] text-danger">
             <AlertTriangle size={14} className="mt-0.5 shrink-0" aria-hidden />
@@ -933,7 +968,8 @@ function CreateRow({
   const chosen: ProfileParts = {
     lighting: parts.lighting && state.current.lighting,
     keymap: parts.keymap,
-    macros: parts.macros,
+    // Keys that run macros take them along.
+    macros: parts.macros || (parts.keymap && state.current.keysRunMacros),
     screen: parts.screen && state.current.screen !== null,
   };
   const included = PARTS.filter((p) => chosen[p]);
@@ -941,6 +977,7 @@ function CreateRow({
     included.length > 0
       ? t("prof.create.takes", { list: listOf(included.map((p) => t(PART_NOUN[p])), locale) })
       : t("prof.create.none"),
+    chosen.macros && !parts.macros ? t("prof.create.macrosToo") : null,
     parts.lighting && !state.current.lighting ? t("prof.create.noLight") : null,
     parts.screen && state.current.screen === null ? t("prof.create.noScreen") : null,
     hasDrafts(included) ? t("prof.unsaved") : null,

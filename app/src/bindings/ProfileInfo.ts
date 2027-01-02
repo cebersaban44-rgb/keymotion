@@ -15,7 +15,16 @@ keymap: number | null,
 /**
  * Macros; `null`: not in the profile.
  */
-macros: number | null, screen: ProfileScreenInfo | null, 
+macros: number | null, 
+/**
+ * Macros on the keyboard that loading deletes: they aren't in it.
+ */
+macrosGone: number, 
+/**
+ * Keys that would have no macro to run once it is loaded: they go back
+ * to what they do by themselves.
+ */
+keysWithoutMacro: number, screen: ProfileScreenInfo | null, 
 /**
  * Every part it holds is on the keyboard.
  */

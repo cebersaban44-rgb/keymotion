@@ -8,7 +8,7 @@ import type { ProfilePart } from "../bindings/ProfilePart";
 import type { ProfileParts } from "../bindings/ProfileParts";
 import type { ProfilesState } from "../bindings/ProfilesState";
 import { effectName } from "./effects";
-import { intlTag, listOf, type Locale, type MessageKey, type Translate } from "./i18n";
+import { clockTime, listOf, shortDate, type Locale, type MessageKey, type Translate } from "./i18n";
 import { getProfiles, inTauri, listen, loadProfilePart } from "./ipc";
 import { adoptKeymapRecord } from "./keymap";
 import { initLighting } from "./lighting";
@@ -53,12 +53,8 @@ export const PARTS: readonly ProfilePart[] = ["lighting", "keymap", "macros", "s
 /** "a, b ve c" / "a, b, and c" (in i18n.ts; the Profiles page imports it from here). */
 export { listOf };
 
-function capitalize(text: string, locale: Locale): string {
-  return text.charAt(0).toLocaleUpperCase(intlTag(locale)) + text.slice(1);
-}
-
 export function profileName(p: ProfileInfo, t: Translate): string {
-  return p.builtIn ? t("prof.default") : p.name;
+  return p.builtIn ? t(defaultKeepsLight(p) ? "prof.default.keys" : "prof.default") : p.name;
 }
 
 /** The parts a profile holds, in loading order. */
@@ -66,26 +62,26 @@ export function partsOf(p: ProfileInfo): ProfilePart[] {
   return PARTS.filter((part) => p[part] !== null);
 }
 
-/** "Default" can't bring this keyboard's factory light back: Keymotion doesn't
- *  know it. Its keys and macros still go back. */
+/** "Factory settings" can't bring this keyboard's factory light back:
+ *  Keymotion doesn't know it. Its keys and macros still go back, and the
+ *  words say no more than that ("prof.default.keys" and the like). */
 export const defaultKeepsLight = (p: ProfileInfo): boolean => p.builtIn && p.absent.includes("lighting");
 
-/** One sentence: what the profile puts on the keyboard. */
+/** One line: what is in the profile, and when it was saved. */
 export function profileSummary(p: ProfileInfo, t: Translate, locale: Locale): string {
   if (p.builtIn) return t(defaultKeepsLight(p) ? "prof.default.sum.keys" : "prof.default.sum");
   const out: string[] = [];
   const l = p.lighting;
   if (l?.kind === "effect") {
-    out.push(
-      l.mode === 0 ? t("prof.sum.off") : t("prof.sum.effect", { effect: effectName(l.mode, t), level: l.brightness }),
-    );
+    out.push(l.mode === 0 ? t("prof.sum.off") : t("prof.sum.effect", { effect: effectName(l.mode, t) }));
   } else if (l?.kind === "per-key") {
     out.push(l.keys > 0 ? t("prof.sum.perKey", { count: l.keys }) : t("prof.sum.perKey.none"));
   }
   if (p.keymap !== null) out.push(p.keymap === 0 ? t("prof.sum.keymap.factory") : t("prof.sum.keymap", { count: p.keymap }));
   if (p.macros !== null) out.push(p.macros === 0 ? t("prof.sum.macros.none") : t("prof.sum.macros", { count: p.macros }));
   if (p.screen) out.push(p.screen.inLibrary ? t("prof.sum.screen", { name: p.screen.name }) : t("prof.sum.screen.missing"));
-  return capitalize(t("prof.sum", { list: listOf(out, locale) }), locale);
+  const saved = t("prof.sum.saved", { day: shortDate(p.updatedMs, locale), time: clockTime(p.updatedMs, locale) });
+  return `${t("prof.sum", { list: listOf(out, locale) })} ${saved}`;
 }
 
 /** A built-in effect inside a sentence ("the Breathing effect"); the modes
@@ -98,7 +94,7 @@ export function effectNoun(mode: number, t: Translate): string {
 /** One sentence: `parts` of `p` aren't loaded, as this keyboard doesn't have
  *  them (an earlier version offered them). `null` for none. */
 export function absentNote(p: ProfileInfo, parts: readonly ProfilePart[], t: Translate, locale: Locale): string | null {
-  // What "Default" leaves as it is, its own line says.
+  // What "Factory settings" leaves as it is, its own line says.
   if (!parts.length || p.builtIn) return null;
   const l = p.lighting;
   const noun = (part: ProfilePart) => {

@@ -749,6 +749,38 @@ mod saves {
         assert_eq!(head(&sim), [1, 2, 0, 44, 1, 0]);
     }
 
+    /// A macro and the key that runs it are one save and two writes. The first
+    /// one changes what the second was made against, so the page has to read
+    /// it again in between (app/src/lib/jointSave.ts).
+    #[test]
+    fn a_macro_and_its_key_go_one_after_the_other() {
+        let (sim, dir) = (Sim::ak980_max(), TempDir::new("spark-both"));
+        let mut d = driver(&sim, Some(&dir.0));
+        let steps = [StepKind::KeyDown, StepKind::KeyUp].map(|k| MacroStep::new(k, 4, 20)).to_vec();
+        let before = d.contents().unwrap();
+        d.write_macros_from(&[steps], Some(&before.macros_source)).unwrap();
+        let between = d.contents().unwrap();
+        assert_eq!(between.base.actions, before.base.actions, "no key does anything else");
+        assert_ne!(between.keys_source, before.keys_source);
+        let held = LayerMap::from([(Q, KeyAction::Macro { slot: 0, play: MacroPlay::WhileHeld })]);
+        let stale = d.apply_keymap_from(Layer::Base, &held, Some(&before.keys_source));
+        assert_eq!(refusal(stale), ERR_KEYS_CHANGED);
+        d.apply_keymap_from(Layer::Base, &held, Some(&between.keys_source)).unwrap();
+        let both = d.contents().unwrap();
+        assert_eq!(both.base.actions, held);
+        // How it runs is the macro's: now that part is another one too.
+        assert_ne!(both.macros_source, between.macros_source);
+
+        // Deleted: its key first, and then the macro.
+        d.apply_keymap_from(Layer::Base, &LayerMap::new(), Some(&both.keys_source)).unwrap();
+        let between = d.contents().unwrap();
+        assert_eq!(between.macros, both.macros, "it only stays in the memory");
+        d.write_macros_from(&[], Some(&between.macros_source)).unwrap();
+        let now = d.contents().unwrap();
+        assert!(now.base.actions.is_empty() && now.macros[0] == MacroContents::Empty);
+        assert_eq!(sim.state().profile().keys[0][usize::from(Q)], 0x14);
+    }
+
     /// The cable goes anywhere in a macro save: the next connection puts the
     /// slots right, each as it was or as it was to be.
     #[test]

@@ -79,6 +79,27 @@ ilgilendiren bir değişiklik bunu belirtir.
 
 ### Değişti
 
+- **Makro baştan sona tek yerde:** kaydını alın, tuşunu çizimde seçin,
+  kaydedin. Makro ve tuşu artık birlikte kaydediliyor; bir tuştan
+  başladığınızda da öyle: Tuş atama sayfası o tuş için makro kaydı alabiliyor.
+  Bir makroyu birkaç tuş çalıştırabiliyor, her biri kendi biçimiyle. Kayıt
+  Windows tuşuyla da bitiyor ve sayfadan ayrılırsanız kaybolmuyor. Tuşları
+  makro çalıştıran bir profil makroları da yanına alıyor.
+- **Atamalarınız tek listede:** Tuş atama sayfası, iki katmanda değiştirdiğiniz
+  bütün tuşları, ne yaparsa yapsın, **Kaldır** düğmesiyle gösteriyor. Seçili
+  tuşta da artık gerçek bir düğme var: **Atamayı kaldır**.
+- **Işıklarda, tuşlarda ve makrolarda kaydettikten sonra da Geri al:** son
+  kayıttan önceki hâli getirir; isterseniz onu kaydedersiniz.
+- **Profiller ne yaptığını söylüyor:** “Klavyeye yükle” ve “Şu anki ayarlarla
+  güncelle” yerine **Bu profile geç** ve **Şu anki ayarları buna kaydet** var.
+  Her satırda profilin içindekiler ve ne zaman kaydedildiği yazıyor; geçmeden
+  önceki soru nelerin değişeceğini ve şu anki ayarlarınız hiçbir profilde
+  kayıtlı değilse bunu da söylüyor. “Varsayılan”ın adı artık **Fabrika
+  ayarları**.
+- **Canlı ekran kapalıysa bunu gerektiği yerde görüyorsunuz:** Hatırlatıcılar,
+  Takvim, Oyun oturumu, Odak zamanlayıcısı ve Yapay zekâ ajanları resmin
+  gelmeyeceğini söylüyor ve canlı ekranı oradan açıyor. Hatırlatmanın Windows
+  bildirimi de resminin neden gelmediğini yazıyor.
 - **Parlaklık 5 artık gerçekten en parlak düzey:** 300'den fazla klavye bir
   düzey daha parlak yanabiliyordu. Sizinki onlardan biriyse bir sonraki
   kaydınızda ya da bir profil veya program kuralı onu ayarladığında daha
@@ -165,6 +186,12 @@ ilgilendiren bir değişiklik bunu belirtir.
   bir sürüm çıktığını söyleyince Keymotion hemen bakıyor.
 - Sekme (Tab) tuşu ve ekran okuyucular, açık bir sorudan arkasındaki sayfaya
   artık geçmiyor.
+- Tuş başına renk açılınca tuşlar artık kararmıyor: klavyedeki önizleme,
+  boyadığınız ilk tuşla başlıyor.
+- Profiller › Uygulamaya göre: öne getirdiğiniz program listede hemen
+  görünüyor.
+- Yedekten geri yüklerken gerçekten kaç profil ekleneceği ve burada zaten
+  olanların yerine dosyadakilerin geçeceği yazıyor.
 - Telefon ya da işitme cihazı gibi diğer Bluetooth aygıtlarınızın adları
   günlükte ve sorun raporlarında yer alabiliyordu. Keymotion bu adları artık
   yazmıyor; rapor hazırlarken eski günlük dosyalarındakileri de çıkarıyor.

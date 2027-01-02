@@ -1486,7 +1486,7 @@ mod tests {
         assert!(v.gauges_on);
         assert!(v.music_on);
         assert_eq!(v.music_label, "Music mode");
-        assert_eq!(v.profiles[0].1, "Default");
+        assert_eq!(v.profiles[0].1, "Factory settings");
         assert_eq!(v.tooltip, "Keymotion — Focus · Blok 1/6 · 1 dk kaldı");
 
         f.reminders = Some((true, Some((at(13, 9, 0), String::new()))));

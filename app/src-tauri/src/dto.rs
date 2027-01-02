@@ -1971,6 +1971,43 @@ pub enum WindowsPage {
     Notifications,
 }
 
+/// Why a reminder's picture didn't come on the keyboard's screen, for the
+/// Windows notification about it: one short sentence each ([`CardSkipReason`];
+/// with the cards turned off on the page, nobody waits for one).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct CardSkipWords {
+    pub live_off: String,
+    pub no_cable: String,
+    pub meeting: String,
+    pub budget: String,
+}
+
+impl CardSkipWords {
+    pub fn why(&self, reason: CardSkipReason) -> Option<&str> {
+        match reason {
+            CardSkipReason::CardsOff => None,
+            CardSkipReason::LiveOff => Some(&self.live_off),
+            CardSkipReason::NoCable => Some(&self.no_cable),
+            CardSkipReason::Meeting => Some(&self.meeting),
+            CardSkipReason::Budget => Some(&self.budget),
+        }
+    }
+}
+
+impl Default for CardSkipWords {
+    fn default() -> Self {
+        let s = str::to_string;
+        Self {
+            live_off: s("The picture didn't come on the keyboard's screen: Live screen is off."),
+            no_cable: s("The picture didn't come on the keyboard's screen: the cable isn't connected."),
+            meeting: s("The picture didn't come on the keyboard's screen: a meeting is showing there."),
+            budget: s("The picture didn't come on the keyboard's screen: today's picture limit is reached."),
+        }
+    }
+}
+
 /// How the window says what an agent's light is about ("On the keyboard
 /// now"), for the notification that comes instead (alert_lights.rs). `line` has
 /// the places `{agent}` and `{what}`; `some` is an agent without a name.
@@ -2066,6 +2103,8 @@ pub struct TrayTexts {
     /// Such a notification's title, for a meeting without a name.
     #[serde(default)]
     pub alert_meeting: String,
+    #[serde(default)]
+    pub card_skip_words: CardSkipWords,
     #[serde(default)]
     pub agent_words: AgentWords,
     /// The menu's first line while a new version waits. `{version}`.
@@ -2239,13 +2278,14 @@ impl Default for TrayTexts {
             gauges: s("System gauges on the keys"),
             music: s("Music mode"),
             profiles: s("Profiles"),
-            default_profile: s("Default"),
+            default_profile: s("Factory settings"),
             quit: s("Quit"),
             hidden_title: s("Still running"),
             hidden_body: s("To open it again, click the Keymotion icon next to the clock."),
             alerts_full: s("Today's alert lights are used up. Until midnight, alerts come as notifications."),
             alerts_full_agents: s("Today's agent lights are used up. Until midnight, agents' news comes as notifications."),
             alert_meeting: s("A meeting is about to start"),
+            card_skip_words: CardSkipWords::default(),
             agent_words: AgentWords::default(),
             update_available: s("Update available: Keymotion {version}"),
             update_ready: s("Install now: Keymotion {version}"),
