@@ -235,6 +235,7 @@ export const useKeymap = create<KeymapStore>((set, get) => {
       const { draft, saved } = get();
       const layer = target ?? get().layer;
       const had = saved?.[layer][led];
+      if (had && !room(layer, led)) return;
       const next = { ...draft[layer] };
       if (had) next[led] = had;
       else delete next[led];

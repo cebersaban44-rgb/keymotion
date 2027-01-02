@@ -16,6 +16,7 @@
 //! * The card shows absolute times only, so it never goes stale.
 //! * A Windows notification comes too when the user turns it on, and always
 //!   while the keyboard is not on the USB cable (the keys cannot light up).
+//!   It says why when the reminder's card could not go on the screen.
 //!
 //! Titles are the user's own words: they are not logged.
 
@@ -63,6 +64,12 @@ fn card_skip_reason(
     } else {
         None
     }
+}
+
+/// The notification's words: the reminder's note, that today's lights are used
+/// up, and why its picture didn't come, each on its own line.
+fn notice_body(note: &str, full: Option<&str>, no_picture: Option<&str>) -> String {
+    [Some(note), full, no_picture].into_iter().flatten().filter(|t| !t.is_empty()).collect::<Vec<_>>().join("\n")
 }
 
 /// Live mode source id of the reminder cards.
@@ -594,6 +601,18 @@ impl RemindersHandle {
         // told so (alert_lights.rs). Anything else leaves the setting alone.
         let full = no_light_left(device);
         let notify = s.notify || map.is_none() || full;
+        // The last one with a card is the one shown.
+        let with_card = fired.iter().rev().find(|(r, _)| r.card);
+        let why_not = with_card.and_then(|_| {
+            card_skip_reason(
+                s.screen,
+                live_on,
+                map.is_some(),
+                self.live.held_by(crate::calendar::SOURCE),
+                self.live.budget_ready(),
+            )
+        });
+        let cards = why_not.is_some() && !nowhere_for_cards(device);
         for (r, t) in &fired {
             tracing::info!(id = %r.id, card = r.card, sound = r.sound, notify, late_s = ((now - t) / 1000.0).round(), "reminder went off");
             inner.wave = Some((r.color, now));
@@ -602,17 +621,10 @@ impl RemindersHandle {
                 play_sound();
             }
             if notify {
-                self.notify(r, full);
+                self.notify(r, full, why_not.filter(|_| cards && r.card));
             }
         }
-        if let Some((r, t)) = fired.iter().rev().find(|(r, _)| r.card) {
-            let why_not = card_skip_reason(
-                s.screen,
-                live_on,
-                map.is_some(),
-                self.live.held_by(crate::calendar::SOURCE),
-                self.live.budget_ready(),
-            );
+        if let Some((r, t)) = with_card {
             match why_not {
                 Some(reason) => {
                     tracing::info!(id = %r.id, ?reason, "reminder card skipped");
@@ -677,20 +689,17 @@ impl RemindersHandle {
     /// A Windows notification with the reminder's title and note, off this
     /// thread (the first one can take a moment). `full`: its light didn't
     /// come, for today's are used up; the first of the day says so.
-    fn notify(&self, r: &Reminder, full: bool) {
-        let (app_id, title, mut note, id) = (self.app_id.clone(), r.title.clone(), r.note.clone(), r.id.clone());
+    /// `no_picture`: why its card didn't go on the screen.
+    fn notify(&self, r: &Reminder, full: bool, no_picture: Option<CardSkipReason>) {
+        let (app_id, title, note, id) = (self.app_id.clone(), r.title.clone(), r.note.clone(), r.id.clone());
         let app = self.app.clone();
         let spawned = std::thread::Builder::new().name("reminder-notification".into()).spawn(move || {
-            if full {
-                let device = app.try_state::<Arc<DeviceHandle>>();
-                let first = device.and_then(|d| d.call(Request::AlertsFull).ok()).unwrap_or(false);
-                let texts = app.try_state::<Arc<crate::tray::Background>>().map(|b| b.texts()).unwrap_or_default();
-                if first {
-                    note =
-                        [note, texts.alerts_full].into_iter().filter(|t| !t.is_empty()).collect::<Vec<_>>().join("\n");
-                }
-            }
-            if let Err(e) = notify::show(&app_id, &title, &note) {
+            let first = full
+                && app.try_state::<Arc<DeviceHandle>>().and_then(|d| d.call(Request::AlertsFull).ok()).unwrap_or(false);
+            let texts = app.try_state::<Arc<crate::tray::Background>>().map(|b| b.texts()).unwrap_or_default();
+            let why = no_picture.and_then(|reason| texts.card_skip_words.why(reason));
+            let body = notice_body(&note, first.then_some(texts.alerts_full.as_str()), why);
+            if let Err(e) = notify::show(&app_id, &title, &body) {
                 tracing::warn!(%id, "reminder notification not shown: {e}");
             }
         });
@@ -713,6 +722,14 @@ impl RemindersHandle {
         }
         inner.model.as_ref().map(|(_, m)| m.clone())
     }
+}
+
+/// The keyboards here have no screen the cards are drawn for: one set on a
+/// reminder is for another keyboard, and nobody misses it.
+fn nowhere_for_cards(device: &DeviceHandle) -> bool {
+    let Ok(snap) = device.snapshot.lock() else { return false };
+    let has = |k: &crate::dto::KeyboardInfo| k.screen.as_ref().is_some_and(crate::catch::card_size);
+    !snap.keyboards.is_empty() && !snap.keyboards.iter().any(has)
 }
 
 /// On the keyboard on the cable, lights that come by themselves are turned on
@@ -746,6 +763,22 @@ mod tests {
         }
         assert!(used_up(&info(Full, false)));
         assert!(!used_up(&info(Full, true)), "over a light that is on");
+    }
+
+    #[test]
+    fn the_notification_says_why_the_picture_did_not_come() {
+        let words = crate::dto::CardSkipWords::default();
+        let why = words.why(CardSkipReason::LiveOff);
+        assert_eq!(
+            notice_body("Two glasses", None, why),
+            "Two glasses\nThe picture didn't come on the keyboard's screen: Live screen is off."
+        );
+        assert_eq!(notice_body("", Some("Lights are used up."), None), "Lights are used up.");
+        assert_eq!(notice_body("", None, None), "");
+        assert_eq!(words.why(CardSkipReason::CardsOff), None, "turned off by the user: nobody waits for one");
+        for reason in [CardSkipReason::NoCable, CardSkipReason::Meeting, CardSkipReason::Budget] {
+            assert!(words.why(reason).is_some_and(|t| !t.contains('\n') && t.ends_with('.')), "{reason:?}");
+        }
     }
 
     fn ist() -> TimeZone {

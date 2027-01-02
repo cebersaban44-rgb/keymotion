@@ -2314,6 +2314,28 @@ button.now-more:active {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* "Your assignments", beside the keys: no icon, and a name may take two lines. */
+.km-row.is-slim {
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  padding: 6px 8px;
+}
+.km-row.is-slim[aria-current] {
+  background: var(--subtle-hover);
+}
+.km-row-open {
+  display: grid;
+  grid-template-columns: minmax(52px, auto) minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  border-radius: 4px;
+  text-align: left;
+}
+.km-row.is-slim .km-row-name {
+  overflow: visible;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .km-row.is-gone .km-row-name {
   color: var(--ink-3);
   text-decoration: line-through;

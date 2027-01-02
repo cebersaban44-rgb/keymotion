@@ -269,7 +269,7 @@ export const CAPTURES = [
   {
     name: "profile-load",
     pages: ["guide/profiles"],
-    state: "Loading \"Work\": the question before anything is written. Needs a profile that differs from the keyboard, which takes a save to the keyboard.",
+    state: "Switching to \"Work\": the question before anything is written. Needs a profile that differs from the keyboard, which takes a save to the keyboard.",
     source: "mock",
     page: "profiles",
   },

@@ -1,7 +1,8 @@
 // The bar at the bottom of every editor (lighting, key mapping, macros), a
 // Windows info bar: "Not saved to the keyboard yet", what is pending in one
-// line, "Revert" and "Save to keyboard". It stays in view while the page
-// scrolls, and it is the only place on the page that counts the changes
+// line, "Revert" and "Save to keyboard". After a save, "Revert" is "Undo"
+// where the page can bring back what was there before. It stays in view while
+// the page scrolls, and it is the only place on the page that counts the changes
 // (the navigation pane's dot is the other, app-wide).
 
 import { Info, Loader2, Undo2 } from "lucide-react";
@@ -46,6 +47,8 @@ export function ActionBar({
   onSave,
   onAnswer,
   onRevert,
+  onBack,
+  back = false,
   step,
   toSee = false,
   local = false,
@@ -69,6 +72,11 @@ export function ActionBar({
   onAnswer?: (right: boolean) => Promise<void>;
   /** Drop the pending changes; omitted when there is nothing to go back to. */
   onRevert?: () => void;
+  /** Nothing is pending: bring back, as pending changes, what was there
+   *  before the last save. Omitted when that can't be had. */
+  onBack?: () => void;
+  /** What is pending is that. */
+  back?: boolean;
   /** The way of writing a save here is: the first one on a keyboard like
    *  the owners' asks whether it went right. */
   step?: UnlockStep;
@@ -179,6 +187,9 @@ export function ActionBar({
     tone = "warn";
     title = notSaved;
     line = blocked;
+  } else if (pending && back) {
+    title = t("bar.back.title");
+    line = t("bar.back");
   } else if (pending) {
     title = toSee ? t("bar.saveToSee") : notSaved;
     line = detail && <span className="num">{detail}</span>;
@@ -197,7 +208,8 @@ export function ActionBar({
     icon = <Info size={20} strokeWidth={1.6} className="text-ink-3" />;
   }
 
-  if (quiet && !pending && !cut && status.kind === "idle") return null;
+  const undo = pending ? onRevert : onBack;
+  if (quiet && !pending && !cut && !onBack && status.kind === "idle") return null;
   return (
     <InfoBar
       floating
@@ -254,14 +266,16 @@ export function ActionBar({
               <button
                 type="button"
                 className="btn-secondary"
-                disabled={!pending || !onRevert || busy}
+                disabled={!undo || busy}
+                title={!pending && onBack ? t("bar.undo.hint") : undefined}
+                data-action-undo
                 onClick={() => {
-                  onRevert?.();
+                  undo?.();
                   setStatus({ kind: "idle" });
                 }}
               >
                 <Undo2 size={15} strokeWidth={1.6} aria-hidden />
-                {t("bar.revert")}
+                {t(!pending && onBack ? "bar.undo" : "bar.revert")}
               </button>
               {status.kind === "held" && (
                 <button

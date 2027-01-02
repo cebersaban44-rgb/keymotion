@@ -1,6 +1,6 @@
 import { Lock } from "lucide-react";
 import { AnimatePresence, MotionConfig, motion } from "motion/react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Row } from "./components/controls";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { RestoreToast } from "./components/KeyboardBackups";
@@ -74,7 +74,7 @@ import { dialogShows } from "./lib/updateRules";
 import { UpdateDialog, UpdateStrip } from "./components/Updates";
 import { useMacros } from "./lib/macros";
 import { useLighting } from "./lib/lighting";
-import { followAutoWrites, followKeyboardRecords } from "./lib/profiles";
+import { defaultKeepsLight, followAutoWrites, followKeyboardRecords, useProfiles } from "./lib/profiles";
 import { useScreen } from "./lib/screen";
 import { followSelectWidths } from "./lib/selectWidth";
 import { OFFLINE_KEYBOARD } from "./lib/offline";
@@ -174,6 +174,14 @@ function useKeyboardRecords() {
   useEffect(() => {
     if (recordId) useScreen.getState().load(recordId).catch(console.error);
   }, [recordId, screen]);
+  // Another model: the light from before the last save is the last one's.
+  // Without the cable it is still the same keyboard.
+  const lastModel = useRef(modelId);
+  useEffect(() => {
+    if (!modelId) return;
+    if (lastModel.current && lastModel.current !== modelId) useLighting.getState().forgetBefore();
+    lastModel.current = modelId;
+  }, [modelId]);
   // A profile written by the per-app profiles: those records are read again.
   useEffect(() => (modelId ? followAutoWrites(modelId) : undefined), [modelId]);
   // The colors a keyboard keeps for its effects, as it has them now.
@@ -254,6 +262,9 @@ function useTray() {
   const newFirmware = unsupported.newFirmware.length > 0;
   const otherKeyboard = unsupported.list.length > 0;
   const needsCable = otherKeyboard && !unsupported.list.some(unknownOnCable);
+  // The factory light isn't known for the keyboard here: only its keys and
+  // macros go back, and the menu says no more than that.
+  const keepsLight = useProfiles((s) => !!s.state && defaultKeepsLight(s.state.factory));
   useEffect(() => {
     // Templates go as they are: the backend fills in {min}, {n}, ….
     setTrayTexts({
@@ -295,13 +306,19 @@ function useTray() {
       gauges: tNow("tray.gauges"),
       music: tNow("tray.music"),
       profiles: tNow("tray.profiles"),
-      defaultProfile: tNow("prof.default"),
+      defaultProfile: tNow(keepsLight ? "prof.default.keys" : "prof.default"),
       quit: tNow("tray.quit"),
       hiddenTitle: tNow("tray.hidden.title"),
       hiddenBody: tNow("tray.hidden.body"),
       alertsFull: tNow("tray.alerts.full"),
       alertsFullAgents: tNow("tray.alerts.full.agents"),
       alertMeeting: tNow("tray.alert.meeting"),
+      cardSkipWords: {
+        liveOff: tNow("reminder.noPicture.liveOff"),
+        noCable: tNow("reminder.noPicture.noCable"),
+        meeting: tNow("reminder.noPicture.meeting"),
+        budget: tNow("reminder.noPicture.budget"),
+      },
       // As "On the keyboard now" says it (useNow.ts `agentSays`).
       agentWords: {
         line: tNow("now.log.agent"),
@@ -349,7 +366,7 @@ function useTray() {
       actionFieldBody: tNow("act.notice.field.body"),
       actionHeldBody: tNow("act.notice.held.body"),
     }).catch(console.error);
-  }, [locale, newFirmware, otherKeyboard, needsCable]);
+  }, [locale, newFirmware, otherKeyboard, needsCable, keepsLight]);
   useEffect(() => {
     let alive = true;
     const offs: (() => void)[] = [];
