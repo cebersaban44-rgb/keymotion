@@ -103,9 +103,9 @@ When are they busy
   keymotion-cli calendar --json
       "meetings": [{"start","end","now"}] in the next 24 hours. Times only: what
       a meeting is called stays with the user; all-day entries and free time are
-      left out. "incomplete": true means that a calendar or an entry could not be
-      read, or there is none: you do not know everything, so do not say that they
-      are free.
+      left out. "incomplete": true means that a calendar or an entry could not
+      be read, or there is none: you do not know everything, so do not say that
+      they are free.
   A meeting soon? Start long work after it, or remind them before it.
 
 Quotes: in PowerShell put the title in single quotes ('It''s done'); in Bash in
