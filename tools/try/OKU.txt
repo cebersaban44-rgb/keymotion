@@ -1,0 +1,58 @@
+KEYMOTION 1.4.3 DENEMESİ (AK980 PRO, yaklaşık 15 dakika)
+
+Bu, yayından önceki son hâl. Kendi klavyenizde, kurulu Keymotion'dan ayrı
+çalışır; kurulu olanın ayarlarına dokunmaz.
+
+Hazırlık
+  - Kurulu Keymotion'dan çıkın (saatin yanındaki simge > Çık).
+  - Klavye kabloyla bağlı, arkasındaki anahtar USB'de olsun.
+  - basla.cmd dosyasına çift tıklayın. "Keymotion (deneme)" açılır.
+
+ 1. IŞIK. Işıklar'da bir efekt seçin, parlaklığı 5 yapın, Klavyeye kaydet.
+    Sonra "Kapalı"yı seçip kaydedin, sonra yine bir efekt.
+    Görmeniz gereken: her seferinde "Klavyeye kaydedildi" ve ışık değişir.
+
+ 2. TUŞ RENGİ. Işıklar > Tuş başına renk.
+    Görmeniz gereken: sayfa açılınca tuşlar KARARMAZ. Bir tuş boyayın:
+    klavyede görünür. Kaydedin.
+
+ 3. MÜZİK. Müzik modunu açın, bir şarkı çalın, bir dakika bakın ve bu arada
+    bir şeyler yazın.
+    Görmeniz gereken: ışıklar eskisinden daha akıcı; yazarken takılan ya da
+    iki kez çıkan harf yok.
+
+ 4. TUŞ ATAMA, MÜZİK ÇALARKEN. Tuş atama'da Num + tuşunu A yapın, kaydedin.
+    Görmeniz gereken: birkaç saniye sürebilir, sonra "kaydedildi" der ve
+    Num + A yazar.
+
+ 5. HIZLI İŞLEM. Num - tuşuna "Program aç: Not Defteri" verin, kaydedin,
+    basın.
+    Görmeniz gereken: Not Defteri açılır.
+
+ 6. MAKRO. Makrolar'da kısa bir makro yapın (örneğin: merhaba), Num * tuşuna
+    atayın, kaydedin, Not Defteri'nde basın.
+
+ 7. PROFİL. Profiller'de şu anki ayarlardan bir profil oluşturun. Işığı
+    değiştirip kaydedin, sonra profili yükleyin.
+    Görmeniz gereken: ışık ve tuşlar profildeki gibi olur.
+
+ 8. HATIRLATICI. Bir dakika sonrasına bir hatırlatma kurun.
+    Görmeniz gereken: zamanı gelince tuşlarda renkli bir dalga geçer.
+
+ 9. KABLO. Müzik açıkken kabloyu çekin, beş saniye sonra takın.
+    Görmeniz gereken: birkaç saniye içinde her şey kendiliğinden döner.
+
+10. KAPAT, AÇ. Simge > Çık, yeniden basla.cmd.
+    Görmeniz gereken: her şey bıraktığınız gibi.
+
+İsterseniz: Ekran'dan bir resim de yükleyin. Klavyenizin ekranındaki şu anki
+resmin yerine geçer.
+
+BİTİNCE
+  - Tuş atama > Varsayılana döndür, kaydedin. Makroyu silin, kaydedin.
+  - Işığınızı istediğiniz gibi kaydedin.
+  - Simge > Çık; kurulu Keymotion'ı açın.
+  - Farklı giden bir adım varsa numarasını ve ne gördüğünüzü yazın.
+
+sil.cmd denemenin bıraktıklarını siler. Kayıtlara bakacağımız için ona, size
+söylenince basın.

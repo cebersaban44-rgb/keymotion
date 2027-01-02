@@ -33,7 +33,7 @@ use crate::logging::PRESSES;
 use crate::pomodoro::{PomodoroAction, PomodoroHandle};
 use crate::profiles::ProfileStore;
 use crate::settings::Keymaps;
-use book::{Action, ActionJob, ActionsBackup, Book, Busy, KeyPlace, Merged, Way, WAY};
+use book::{Action, ActionJob, ActionsBackup, Book, Busy, KeyPlace, Merged, Way};
 use kb_devices::ConnectionKind;
 use kb_features::FeatureId;
 use kb_winsys::action_keys::{
@@ -483,7 +483,7 @@ impl ActionsHandle {
     /// Add an action, or change the one in `slot`. Its slot. `shortcut`: a
     /// new one's key sends a shortcut, as its code did not arrive.
     pub fn save(&self, slot: Option<u8>, name: &str, job: ActionJob, shortcut: bool) -> Result<u8, String> {
-        let way = if shortcut { Way::Shortcut } else { WAY };
+        let way = if shortcut { Way::Shortcut } else { book::way() };
         let busy = self.busy(slot.is_none() && way == Way::Shortcut);
         let kind = job.kind();
         let slot = self.change(|b| b.put(slot, name, job, way, &busy))?;
@@ -576,7 +576,7 @@ fn state_of(book: &Book, listening: ActionsListening, refused: &[u8]) -> Actions
         .others()
         .map(|(slot, name)| NewerAction { slot, key: key_of(slot), name, locked: book.is_locked_text(slot) })
         .collect();
-    ActionsState { full: book.is_full(WAY), actions, newer, listening }
+    ActionsState { full: book.is_full(book::way()), actions, newer, listening }
 }
 
 /// The file or folder is not there. Never asks another computer, by its
@@ -855,7 +855,7 @@ mod tests {
             slot: 3,
             name: "Spotify".into(),
             on: true,
-            way: WAY,
+            way: book::WAY,
             tried: false,
             keys: Vec::new(),
             job: ActionJob::App { id: "x".into() },

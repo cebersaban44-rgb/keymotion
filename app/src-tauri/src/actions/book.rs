@@ -100,6 +100,16 @@ impl Way {
 /// locked as well, where a shortcut does not (`Hands::away` is for that).
 pub const WAY: Way = Way::Code;
 
+/// [`WAY`], or in the build to try out what its starter says.
+pub fn way() -> Way {
+    let other = cfg!(feature = "beside") && std::env::var("KEYMOTION_WAY").is_ok_and(|v| v == "kisayol");
+    if other {
+        Way::Shortcut
+    } else {
+        WAY
+    }
+}
+
 /// What a key does.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(tag = "kind", rename_all = "kebab-case")]

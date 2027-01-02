@@ -223,7 +223,7 @@ fn carry_out(
 
 impl Background {
     pub fn open(dir: Option<PathBuf>) -> Arc<Self> {
-        Self::open_as(dir, crate::simulated())
+        Self::open_as(dir, crate::beside())
     }
 
     fn open_as(dir: Option<PathBuf>, simulated: bool) -> Arc<Self> {

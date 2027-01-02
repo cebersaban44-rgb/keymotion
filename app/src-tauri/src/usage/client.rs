@@ -17,7 +17,7 @@ pub fn base_url() -> String {
             return url.trim_end_matches('/').to_string();
         }
     }
-    default_base(tauri::is_dev(), crate::simulated()).into()
+    default_base(tauri::is_dev(), crate::beside()).into()
 }
 
 /// Staging under `tauri dev` and with the keyboard simulator: the

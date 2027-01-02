@@ -44,7 +44,8 @@ pub fn register(identifier: &str, dir: &Path) {
     if let Err(e) = write_logo(dir, &icon) {
         tracing::warn!("notification logo not written: {e}");
     }
-    if let Err(e) = kb_winsys::appid::register(identifier, "Keymotion", &icon) {
+    let name = if cfg!(feature = "beside") { "Keymotion (deneme)" } else { "Keymotion" };
+    if let Err(e) = kb_winsys::appid::register(identifier, name, &icon) {
         tracing::warn!("notifications not fully registered: {e}");
     }
     // By now, or from an earlier start.
