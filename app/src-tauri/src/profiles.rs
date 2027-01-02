@@ -1542,6 +1542,7 @@ mod tests {
             screen: Some(ProfileScreen { id: "00112233aabbccdd".into(), name: "Kedi".into() }),
             kept: KeptOnKeyboard::default(),
             lacks: Lacks::default(),
+            unsure: Unsure::default(),
         }
     }
 

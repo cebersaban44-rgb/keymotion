@@ -1359,7 +1359,7 @@ fn painted_keys_show_while_the_stream_stays_open() {
         lights_up(&mut a, LightLayer::Music, Instant::now() + Duration::from_secs(20 * i));
         assert!(sim.state().live);
         let shown = a.open_driver().unwrap().own_light_frame();
-        assert!(matches!(shown[..], [(15, [1.., 0, 0])]), "{shown:?}");
+        assert!(matches!(shown[..], [(15, [red, 0, 0])] if red > 0), "{shown:?}");
     }
     assert_eq!(sim.state().sent(cmd::SAVE_PAINT), saves);
 }

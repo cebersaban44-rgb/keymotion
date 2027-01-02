@@ -2409,6 +2409,7 @@ mod tests {
             screen: None,
             kept: Default::default(),
             lacks: Default::default(),
+            unsure: Default::default(),
         }
     }
 

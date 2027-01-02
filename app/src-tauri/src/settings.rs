@@ -639,6 +639,7 @@ mod tests {
             fixed: Vec::new(),
             builtin: Vec::new(),
             pinned: Vec::new(),
+            unsure: false,
         };
         assert_eq!(layer.actions(), LayerMap::from([(33, KeyAction::key(0x04))]));
     }
