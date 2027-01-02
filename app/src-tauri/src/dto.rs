@@ -1615,8 +1615,8 @@ impl KeyboardInfo {
 #[cfg(test)]
 mod tests {
     use super::{
-        Connection, EffectInfo, GeometryInfo, KeyActionSupport, KeyboardInfo, KeyboardLimits, KeyboardProtocol,
-        KeymapCatalog, LevelRange, MacroBudgetRule, ScreenFrameLimits,
+        Connection, EffectInfo, Feature, GeometryInfo, KeyActionSupport, KeyboardInfo, KeyboardLimits,
+        KeyboardProtocol, KeymapCatalog, LevelRange, MacroBudgetRule, ScreenFrameLimits,
     };
     use kb_core::detect::BlePeer;
     use kb_transport::hid::{Bus, HidInterface};
