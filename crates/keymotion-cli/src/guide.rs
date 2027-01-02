@@ -146,8 +146,8 @@ Then
       waiting_for_user, opened (not saved yet), saved, partly_saved, declined,
       expired, withdrawn, gone
   keymotion-cli keymap withdraw k1   you changed your mind, and it still waits
-One proposal at a time, from all agents together. After a no there is none for
-an hour: exit code 75. Do not ask the user again.
+One proposal at a time and 6 an hour, from all agents together. After a no there
+is none for an hour. Exit code 75 then: do not ask the user again.
 "#;
 
 /// The page for `topic`, or the guide itself.

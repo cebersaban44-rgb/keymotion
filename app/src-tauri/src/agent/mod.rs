@@ -1368,6 +1368,13 @@ impl Core {
             )
             .with_hint("Tell the user that it waits in Keymotion, on Key mapping. Do not poll."));
         }
+        if let Err(wait) = lock(&self.limits).proposals.room(limits::PROPOSALS, wall, HOUR_MS) {
+            return Err(AgentError::new(
+                ErrorCode::RateLimited,
+                format!("Agents made {} proposals in the last hour: no more for now.", limits::PROPOSALS),
+            )
+            .with_retry_after(Duration::from_millis(wait)));
+        }
         let layout = |vk| self.host.usage_of(vk);
         let wanted = asked.iter().map(|c| change_of(c, &layout)).collect::<Result<Vec<_>, _>>()?;
         let answer = self.ask_page(Some(&wanted))?;
@@ -1382,6 +1389,9 @@ impl Core {
         if changes.is_empty() {
             return Ok(json!({ "state": "nothing_to_change", "unchanged": unchanged }));
         }
+        // Turned off while the page looked at it.
+        self.may_read()?;
+        self.keys_allowed()?;
         let count = changes.len();
         let proposal = {
             let mut book = lock(&self.proposals);
@@ -1403,6 +1413,11 @@ impl Core {
             book.put(proposal.clone(), call.source.clone(), wall);
             proposal
         };
+        {
+            let mut l = lock(&self.limits);
+            l.proposals.take(&proposal.agent, &proposal.id, wall);
+            self.store_limits(&l);
+        }
         self.host.proposal_changed(Some(&proposal), true);
         Ok(json!({
             "request": proposal.id,
@@ -3762,6 +3777,23 @@ mod tests {
         call(&core, "codex", one()).unwrap();
         core.save(AgentSettings { enabled: true, ..AgentSettings::default() }).unwrap();
         assert!(core.proposal().is_none());
+    }
+
+    /// Each one comes with a notification, also in place of the last.
+    #[test]
+    fn taking_back_and_proposing_again_has_an_end() {
+        let fake = Fake::new();
+        let core = core_with(&fake, with_keys());
+        let one = || propose(&[("f9", "mute")]);
+        for n in 0..limits::PROPOSALS {
+            call(&core, &format!("name-{n}"), one()).unwrap();
+            let id = core.proposal().unwrap().id;
+            call(&core, "codex", keymap("withdraw", Some(&id))).unwrap();
+        }
+        let e = call(&core, "another", one()).unwrap_err();
+        assert_eq!((e.code, e.retry_after_ms), (ErrorCode::RateLimited, Some(HOUR_MS)));
+        fake.advance(HOUR_MS);
+        call(&core, "another", one()).unwrap();
     }
 
     #[test]
