@@ -682,6 +682,9 @@ fn a_stream_starts_and_ends_around_what_keeps_writes_back() {
         assert_eq!(sim.state().light, old, "{name}");
         a.run_driver_due();
         assert!(!sim.state().painted, "{name}: not yet");
+        // The painted keys come back once no light wants the stream again.
+        a.handle(Request::SetLayer(LightLayer::Music, None));
+        a.handle(Request::TurnedOff(FeatureId::Music));
         unblock(&mut a);
         later(&mut a);
         assert!(sim.state().painted, "{name}");
