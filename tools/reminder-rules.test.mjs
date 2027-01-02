@@ -21,10 +21,11 @@ test("one that went off comes again with a time ahead", () => {
   assert.equal(onWhenSaved(was, { ...was, title: "x" }, null, now), false);
 });
 
-test("one the user turned off stays off, unless its time was changed or they say so", () => {
+test("one the user turned off: a one-time one comes on with another time, a repeating one stays off", () => {
   const ahead = once(at(18, 0), false);
   assert.equal(onWhenSaved(ahead, { ...ahead, title: "x" }, null, now), false);
   assert.equal(onWhenSaved(ahead, once(at(19, 0), false), null, now), true);
+  assert.equal(onWhenSaved(daily(600, false), once(at(19, 0), false), null, now), true, "a daily one made into a one-time one");
   const pill = daily(600, false);
   assert.equal(onWhenSaved(pill, daily(660, false), null, now), false, "a repeating one");
   assert.equal(onWhenSaved(pill, pill, true, now), true, "the switch beside Save");

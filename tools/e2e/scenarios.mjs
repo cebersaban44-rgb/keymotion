@@ -1009,7 +1009,7 @@ export const SCENARIOS = [
       await typeInto(h, '[data-reminder-time="once"]', `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`);
       await tap("[data-reminder-forward]");
       await h.until(`!!document.querySelector("[data-reminder-save]")`, "the last step");
-      h.check(await h.page(`return !document.querySelector("[data-reminder-off]");`), "it will be on");
+      h.check((await h.page(`return document.querySelector('[data-reminder-off] [role="switch"]').getAttribute("aria-checked");`)) === "true", "the last step says that it comes on");
       await tap("[data-reminder-save]");
       await h.until(`!!document.querySelector("[data-reminder-done]")`, "the page says it is saved");
       const end = Date.now() + 15000;
