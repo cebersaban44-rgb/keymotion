@@ -34,6 +34,7 @@ import { putKindAway, useKindMark } from "../lib/kindGuide";
 import { cardsBack, useCatch } from "../lib/catchCards";
 import { featureInfo, featureState, featureUntested, lacks, storesOnKeyboard, writingFeaturesOf } from "../lib/features";
 import { connectionKey, modelTitle, percent, useT, type MessageKey } from "../lib/i18n";
+import { useProposals } from "../lib/proposals";
 import { useInbox } from "../lib/inbox";
 import { fmtClock, phaseColor, remainingNow, usePomodoro } from "../lib/pomodoro";
 import { SUPPORTED_MODEL, SUPPORTED_MODEL_ID } from "../lib/offline";
@@ -120,6 +121,8 @@ export function Sidebar() {
   const collapsed = useNarrowWindow();
   // Messages not read yet: a count beside the inbox.
   const unread = useInbox((s) => s.state?.unread ?? 0);
+  // An AI agent proposes something for the keys: a dot on Key mapping.
+  const proposed = useProposals((s) => s.waiting !== null);
   // A card put away with "Not now" (cards A, B and C): a dot beside the
   // Overview brings it back.
   const guideProgress = useGuide((s) => s.progress);
@@ -187,12 +190,13 @@ export function Sidebar() {
     const Icon = it.icon;
     const label = t(it.label);
     const mark = it.id === "overview" && cardMark;
+    const proposal = it.id === "keymap" && proposed;
     const count = it.id === "inbox" ? unread : 0;
     const counted = count > 0 ? `${label}, ${t("inbox.unreadCount", { count })}` : label;
     // Nothing the cable would open: its keys are not known yet, or it
     // hasn't what the page is about.
     const lacking = locked && !!it.feature && lacks(kb, it.feature);
-    const tipText = lacking ? t(kb && isFamily(kb.modelId) ? "family.nav" : "nav.lacks", { page: label }) : untried ? t("nav.untried", { page: label }) : locked ? t("nav.locked", { page: label }) : mark ? t("trial.mark", { page: label }) : counted;
+    const tipText = lacking ? t(kb && isFamily(kb.modelId) ? "family.nav" : "nav.lacks", { page: label }) : untried ? t("nav.untried", { page: label }) : locked ? t("nav.locked", { page: label }) : mark ? t("trial.mark", { page: label }) : proposal ? t("ap.dot", { page: label }) : counted;
     return (
       <li key={it.id}>
         <button
@@ -232,6 +236,15 @@ export function Sidebar() {
               title={t("trial.mark", { page: label })}
               className={`h-2 w-2 shrink-0 rounded-full bg-signal ${collapsed ? "absolute top-1.5 right-2" : ""}`}
               data-card-mark
+            />
+          )}
+          {proposal && !unsaved && (
+            <span
+              role="img"
+              aria-label={t("ap.dot", { page: label })}
+              title={t("ap.dot", { page: label })}
+              className={`h-2 w-2 shrink-0 rounded-full bg-signal ${collapsed ? "absolute top-1.5 right-2" : ""}`}
+              data-proposal-dot
             />
           )}
           {it.id === "settings" && updateWaits && !unsaved && (

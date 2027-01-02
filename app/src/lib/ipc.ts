@@ -12,6 +12,10 @@
 
 import { invoke as tauriInvoke, isTauri, type InvokeArgs, type InvokeOptions } from "@tauri-apps/api/core";
 import { listen as tauriListen, type EventCallback, type EventName, type UnlistenFn } from "@tauri-apps/api/event";
+import type { AgentKeysAnswer } from "../bindings/AgentKeysAnswer";
+import type { AgentKeysAsk } from "../bindings/AgentKeysAsk";
+import type { AgentProposal } from "../bindings/AgentProposal";
+import type { AgentProposalOutcome } from "../bindings/AgentProposalOutcome";
 import type { FeatureId } from "../bindings/FeatureId";
 import type { KeyboardChoice } from "../bindings/KeyboardChoice";
 import type { KeyboardInfo } from "../bindings/KeyboardInfo";
@@ -276,6 +280,34 @@ export async function onOpenPage(cb: (page: string) => void): Promise<UnlistenFn
     return () => window.removeEventListener("mock-open-page", on);
   }
   return listen<string>("open-page", (e) => cb(e.payload));
+}
+
+/** A question about the keys, for an AI agent (lib/proposals.ts). */
+export async function onAgentKeys(cb: (ask: AgentKeysAsk) => void): Promise<UnlistenFn> {
+  if (import.meta.env.DEV && !inTauri) return () => {};
+  return listen<AgentKeysAsk>("agent-keys", (e) => cb(e.payload));
+}
+
+export async function answerAgentKeys(id: number, answer: AgentKeysAnswer): Promise<void> {
+  if (import.meta.env.DEV && !inTauri) return;
+  await invoke("agents_keys_answer", { id, answer });
+}
+
+/** What an agent proposes for the keys, while it waits for the user. Browser
+ *  preview: `?proposal=3|letters|macro|other`. */
+export async function getAgentProposal(): Promise<AgentProposal | null> {
+  if (import.meta.env.DEV && !inTauri) return (await import("./mockProposals")).mockProposal();
+  return invoke<AgentProposal | null>("agents_proposal");
+}
+
+export async function onAgentProposal(cb: (p: AgentProposal | null) => void): Promise<UnlistenFn> {
+  if (import.meta.env.DEV && !inTauri) return () => {};
+  return listen<AgentProposal | null>("agent-proposal", (e) => cb(e.payload));
+}
+
+export async function tellAgentProposal(id: string, outcome: AgentProposalOutcome): Promise<void> {
+  if (import.meta.env.DEV && !inTauri) return;
+  await invoke("agents_proposal_outcome", { id, outcome });
 }
 
 /** A profile chosen in the tray menu (its id). */

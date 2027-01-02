@@ -1393,7 +1393,7 @@ impl Core {
                 ));
             }
             let proposal = AgentProposal {
-                id: book.next_id(),
+                id: book.next_id(wall),
                 agent: agent_of(call.source.as_str()).to_string(),
                 at_ms: self.host.wall_ms(),
                 record_id: answer.record_id,
@@ -3698,7 +3698,8 @@ mod tests {
         let ask = propose(&[("f9", "ctrl+shift+m"), ("kp-plus", "mute"), ("kp1", "macro ctrl+k, ctrl+c")]);
         lock(&fake.page).as_mut().unwrap().same = vec![1];
         let waits = call(&core, "codex:3f9a", ask.clone()).unwrap();
-        assert_eq!((waits["request"].clone(), waits["state"].clone()), (json!("k1"), json!("waiting_for_user")));
+        assert_eq!(waits["state"], "waiting_for_user");
+        let id = waits["request"].as_str().unwrap();
         assert_eq!((waits["changes"].clone(), waits["unchanged"].clone()), (json!(2), json!(["kp-plus"])));
         let (shown, told) = lock(&fake.proposals).last().unwrap().clone();
         let shown = shown.unwrap();
@@ -3708,23 +3709,23 @@ mod tests {
             shown.changes[0].job,
             AgentKeyJob::Action { action: crate::dto::KeyActionInfo::Key { modifiers: 3, code: 0x10 } }
         );
-        assert_eq!(core.proposal().unwrap().id, "k1");
+        assert_eq!(core.proposal().unwrap().id, id);
         assert!(lock(&fake.wrote).is_empty(), "nothing is written");
 
         // One at a time, whoever asks; the page is not asked again.
         let asked = lock(&fake.asked).len();
         let e = call(&core, "another", propose(&[("f10", "stop")])).unwrap_err();
-        assert!(e.code == ErrorCode::NotNow && e.message.contains("k1"), "{e:?}");
+        assert!(e.code == ErrorCode::NotNow && e.message.contains(id), "{e:?}");
         assert_eq!(lock(&fake.asked).len(), asked);
         let state = |id: &str| call(&core, "codex", keymap("request", Some(id))).unwrap()["state"].clone();
-        assert_eq!(state("k1"), "waiting_for_user");
+        assert_eq!(state(id), "waiting_for_user");
         // Opened it is among the user's own changes, until they save them.
-        core.proposal_outcome("k1", AgentProposalOutcome::Opened);
-        assert_eq!((state("k1"), core.proposal().is_none()), (json!("opened"), true));
-        assert_eq!(call(&core, "codex", keymap("withdraw", Some("k1"))).unwrap_err().code, ErrorCode::BadValue);
+        core.proposal_outcome(id, AgentProposalOutcome::Opened);
+        assert_eq!((state(id), core.proposal().is_none()), (json!("opened"), true));
+        assert_eq!(call(&core, "codex", keymap("withdraw", Some(id))).unwrap_err().code, ErrorCode::BadValue);
         assert_eq!(call(&core, "another", propose(&[("f10", "stop")])).unwrap_err().code, ErrorCode::NotNow);
-        core.proposal_outcome("k1", AgentProposalOutcome::Saved);
-        assert_eq!((state("k1"), state("k7")), (json!("saved"), json!("gone")));
+        core.proposal_outcome(id, AgentProposalOutcome::Saved);
+        assert_eq!((state(id), state("k7")), (json!("saved"), json!("gone")));
         let log = core.state().log;
         assert!(log[0].command == "keymap_saved" && log[0].source == "codex:3f9a", "{:?}", log[0]);
 
@@ -3740,8 +3741,9 @@ mod tests {
         let core = core_with(&fake, with_keys());
         let one = || propose(&[("f9", "mute")]);
         call(&core, "codex", one()).unwrap();
-        core.proposal_outcome("k1", AgentProposalOutcome::Declined);
-        assert_eq!(call(&core, "codex", keymap("request", Some("k1"))).unwrap()["state"], "declined");
+        let id = core.proposal().unwrap().id;
+        core.proposal_outcome(&id, AgentProposalOutcome::Declined);
+        assert_eq!(call(&core, "codex", keymap("request", Some(&id))).unwrap()["state"], "declined");
         // Also after a start of the app, and under another name.
         let core = core_with(&fake, with_keys());
         let e = call(&core, "fresh-name", one()).unwrap_err();
@@ -3776,7 +3778,7 @@ mod tests {
                 assert!(lock(&fake.asked).is_empty());
             }
         }
-        core.proposal_outcome("k1", AgentProposalOutcome::Saved);
+        core.proposal_outcome(&core.proposal().unwrap().id, AgentProposalOutcome::Saved);
         let refuse = |list: &[(u32, AgentKeyWhy)]| {
             let refused = list.iter().map(|&(index, why)| crate::dto::AgentKeyRefusal { index, why }).collect();
             lock(&fake.page).as_mut().unwrap().refused = refused;

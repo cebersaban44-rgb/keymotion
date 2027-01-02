@@ -14,6 +14,7 @@ import {
   ChevronDown,
   CircleAlert,
   Gamepad2,
+  Keyboard,
   Layers,
   LightbulbOff,
   Monitor,
@@ -237,8 +238,10 @@ export function Agents() {
         <PermissionRow icon={Layers} title={t("ag.profiles")} desc={t("ag.profiles.desc")} on={s.profiles} set={(profiles) => set({ profiles })} />
         <PermissionRow data="may-remind" icon={BellRing} title={t("ag.reminders")} desc={t("ag.reminders.desc")} on={s.reminders} set={(reminders) => set({ reminders })} />
         <PermissionRow data="may-see-meetings" icon={CalendarClock} title={t("ag.calendar")} desc={t("ag.calendar.desc")} on={s.calendar} set={(calendar) => set({ calendar })} />
+        <PermissionRow data="may-propose-keys" icon={Keyboard} title={t("ag.keys")} desc={t("ag.keys.desc")} on={s.keys} set={(keys) => set({ keys })} />
         <PermissionRow icon={Gamepad2} title={t("ag.hideInGame")} desc={t("ag.hideInGame.desc")} on={s.hideInGame} set={(hideInGame) => set({ hideInGame })} />
       </Rows>
+      <p className="-mt-2 max-w-[80ch] text-[12px] text-ink-2">{t("ag.keys.yours")}</p>
 
       <Extras settings={s} set={set} onError={setError} />
 
@@ -1095,6 +1098,12 @@ const COMMAND_NAME: Record<string, MessageKey> = {
   remind_list: "ag.cmd.remindList",
   remind_cancel: "ag.cmd.remindCancel",
   calendar: "ag.cmd.calendar",
+  keymap_list: "ag.cmd.keymapList",
+  keymap_propose: "ag.cmd.keymapPropose",
+  keymap_withdraw: "ag.cmd.keymapWithdraw",
+  keymap_saved: "ag.cmd.keymapSaved",
+  keymap_partly_saved: "ag.cmd.keymapPartlySaved",
+  keymap_declined: "ag.cmd.keymapDeclined",
 };
 
 /** Why an agent's request was not carried out, in plain words. */
@@ -1138,6 +1147,7 @@ const ERROR_CODES = new Set([
 function errorText(code: string, command: string, t: Translate): string {
   // Five wait already, or ten were set today: not what these say for a light.
   if (command === "remind" && (code === "not_now" || code === "rate_limited")) return t("ag.err.reminders");
+  if (command === "keymap_propose" && code === "not_now") return t("ag.err.keymap");
   if (!ERROR_CODES.has(code)) return t("ag.err.other");
   return t(`ag.err.${code.replace(/_(\w)/g, (_, c: string) => c.toUpperCase())}` as MessageKey);
 }
@@ -1168,6 +1178,7 @@ const OTHER_KEYS: Record<string, [MessageKey, MessageKey | null, ValueKind]> = {
   "permissions.profiles": ["ag.profiles", null, "bool"],
   "permissions.reminders": ["ag.reminders", null, "bool"],
   "permissions.calendar": ["ag.calendar", null, "bool"],
+  "permissions.keys": ["ag.keys", null, "bool"],
   agents_may_edit: ["ag.mayEdit", null, "bool"],
   hide_in_game: ["ag.hideInGame", null, "bool"],
   "screen.per_hour": ["ag.screen", "ag.field.perHour", "number"],

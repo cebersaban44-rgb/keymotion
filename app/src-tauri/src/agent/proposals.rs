@@ -58,14 +58,15 @@ struct Now {
 pub struct Book {
     now: Option<Now>,
     past: VecDeque<(String, Standing)>,
-    count: u32,
+    last: u64,
 }
 
 impl Book {
-    /// The next one's id.
-    pub fn next_id(&mut self) -> String {
-        self.count += 1;
-        format!("k{}", self.count)
+    /// The next one's id, at `wall`. None from before the app's last start
+    /// has it too: the page can still have that one among its unsaved changes.
+    pub fn next_id(&mut self, wall: u64) -> String {
+        self.last = (wall / 1000).max(self.last + 1);
+        format!("k{:x}", self.last)
     }
 
     /// The one that waits to be opened, for the page.
@@ -156,7 +157,7 @@ mod tests {
     const T: u64 = 1_800_000_000_000;
 
     fn put(b: &mut Book, at: u64) -> String {
-        let id = b.next_id();
+        let id = b.next_id(at);
         let source = SourceName::parse("codex").unwrap();
         let proposal = AgentProposal {
             id: id.clone(),

@@ -8,6 +8,7 @@
 use crate::dto::{AgentPress, KeyActionInfo, MouseButtonName};
 use kb_agent::protocol::MAX_MACRO_PRESSES;
 use kb_protocol::sonix::keymap::{mods, usage, usage_by_id, UsageGroup, CONSUMER};
+use kb_winsys::action_keys::SHORTCUTS;
 
 /// Where the user's keyboard layout has a key, by Windows' number of it
 /// (`kb_winsys::layout::usage_of`).
@@ -84,6 +85,16 @@ fn position(name: &str, layout: Layout) -> Option<u8> {
     Some(windows_key(u.id).and_then(layout).unwrap_or(u.code))
 }
 
+/// What a key with a quick action can send: the user would read a shortcut,
+/// and their program would open. AltGr counts as the Ctrl + Alt that many
+/// layouts send for it.
+fn starts_an_action(modifiers: u8, code: u8) -> bool {
+    let ctrl = modifiers & (mods::LEFT_CTRL | mods::RIGHT_CTRL | mods::RIGHT_ALT) != 0;
+    let alt = modifiers & (mods::LEFT_ALT | mods::RIGHT_ALT) != 0;
+    let shift = modifiers & (mods::LEFT_SHIFT | mods::RIGHT_SHIFT) != 0;
+    ctrl && alt && shift && SHORTCUTS.contains(&code)
+}
+
 /// `ctrl+shift+m`, `f13`, `win`.
 fn press(text: &str, layout: Layout) -> Result<AgentPress, String> {
     let parts: Vec<&str> = text.split('+').map(str::trim).collect();
@@ -98,6 +109,9 @@ fn press(text: &str, layout: Layout) -> Result<AgentPress, String> {
     }
     let code =
         position(last, layout).ok_or_else(|| format!("there is no key called '{}'", kb_agent::values::shown(last)))?;
+    if starts_an_action(modifiers, code) {
+        return Err("Ctrl+Alt+Shift with F1 to F11 is how Keymotion starts the user's own quick actions".into());
+    }
     Ok(AgentPress { modifiers, code })
 }
 
@@ -207,6 +221,21 @@ mod tests {
             "macro",
         ] {
             assert!(action(bad, US).is_err(), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn no_key_is_made_to_start_a_quick_action() {
+        for bad in ["ctrl+alt+shift+f1", "rctrl+ralt+rshift+f11", "altgr+shift+f4", "ctrl+win+alt+shift+f2"] {
+            assert!(action(bad, US).is_err_and(|e| e.contains("quick actions")), "{bad}");
+            assert!(presses(&format!("a, {bad}"), US).is_err(), "{bad}");
+        }
+        for fine in ["ctrl+alt+shift+f12", "ctrl+shift+f1", "ctrl+alt+shift+a"] {
+            assert!(action(fine, US).is_ok(), "{fine}");
+        }
+        // The app's other codes are media keys without a name here.
+        for code in kb_winsys::action_keys::CODES {
+            assert!(CONSUMER.iter().all(|u| u.code != code));
         }
     }
 
