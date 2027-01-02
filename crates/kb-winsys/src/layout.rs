@@ -36,7 +36,7 @@ fn usage_of_scan_code(code: u16) -> Option<u8> {
 #[cfg(windows)]
 mod sys {
     use windows::Win32::UI::Input::KeyboardAndMouse::{
-        GetKeyboardLayout, MapVirtualKeyExW, VkKeyScanExW, HKL, MAPVK_VK_TO_CHAR, MAPVK_VK_TO_VSC_EX,
+        GetKeyboardLayout, MapVirtualKeyExW, ToUnicodeEx, HKL, MAPVK_VK_TO_VSC_EX, MAPVK_VSC_TO_VK_EX, VK_SHIFT,
     };
     use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
 
@@ -54,21 +54,30 @@ mod sys {
         typing_on(c, in_front())
     }
 
+    /// Each key is asked what it types. `VkKeyScanExW` answers with any way to
+    /// a character: for the i of a Turkish Q layout that is AltGr + ı.
     pub fn typing_on(c: char, layout: HKL) -> Option<(u16, bool)> {
-        let unit = u16::try_from(u32::from(c)).ok()?;
-        // SAFETY: plain queries of a layout Windows has loaded.
-        let (found, char_of) = unsafe {
-            let found = VkKeyScanExW(unit, layout);
-            (found, MapVirtualKeyExW(u32::from(found.to_le_bytes()[0]), MAPVK_VK_TO_CHAR, Some(layout)))
+        let keys = || (0..0x60).filter(|code| super::usage_of_scan_code(*code).is_some());
+        let found = |shift| keys().find(|code| types(*code, shift, layout) == Some(c)).map(|code| (code, shift));
+        found(false).or_else(|| found(true))
+    }
+
+    /// What the key types by itself; `None` for an accent that waits for the
+    /// next letter.
+    fn types(code: u16, shift: bool, layout: HKL) -> Option<char> {
+        /// The keyboard's state stays as it is (ToUnicodeEx, since Windows 10
+        /// 1607).
+        const ONLY_ASK: u32 = 1 << 2;
+        let mut held = [0u8; 256];
+        held[usize::from(VK_SHIFT.0)] = if shift { 0x80 } else { 0 };
+        let mut typed = [0u16; 8];
+        // SAFETY: plain queries of a layout Windows has loaded, into a buffer
+        // of its own length.
+        let count = unsafe {
+            let vk = MapVirtualKeyExW(u32::from(code), MAPVK_VSC_TO_VK_EX, Some(layout));
+            ToUnicodeEx(vk, u32::from(code), &held, &mut typed, ONLY_ASK, Some(layout))
         };
-        let [vk, held] = found.to_le_bytes();
-        // Nothing types it, or only with Ctrl or AltGr; and the top bit is a
-        // dead key's.
-        let dead = char_of & 0x8000_0000 != 0;
-        if found == -1 || held > 1 || (held == 0 && dead) {
-            return None;
-        }
-        Some((scan_code_on(u16::from(vk), layout)?, held == 1))
+        (count == 1).then(|| char::from_u32(u32::from(typed[0]))).flatten()
     }
 
     pub fn scan_code_on(vk: u16, layout: HKL) -> Option<u16> {
@@ -147,7 +156,7 @@ mod tests {
 
         // By what they type: Turkish Q has both an i and an ı, and its capital
         // I belongs to the second.
-        assert_eq!(types("0000041F", 'i'), Some((0x34, false)));
+        assert_eq!(types("0000041F", 'i'), Some((0x34, false)), "not AltGr + ı, which types it too");
         assert_eq!(types("0000041F", 'ı'), Some((0x0C, false)));
         assert_eq!(types("0000041F", 'I'), Some((0x0C, true)));
         assert_eq!(types("0000041F", 'ş'), Some((0x33, false)));
