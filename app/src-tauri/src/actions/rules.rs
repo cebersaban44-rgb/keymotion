@@ -3,6 +3,7 @@
 //! anything.
 
 use super::book::{Action, ActionJob};
+use crate::logging::PRESSES;
 use kb_winsys::launch::OpenError;
 use serde::Serialize;
 use std::collections::{BTreeMap, VecDeque};
@@ -235,6 +236,24 @@ fn runs_of(job: &ActionJob) -> usize {
 /// out). `action`: what this computer has for it. `rules` is free while
 /// something opens.
 pub fn press(rules: &Mutex<Rules>, slot: u8, at: Instant, action: Option<&Action>, hands: &dyn Hands) -> ActionOutcome {
+    let began = hands.now();
+    let outcome = outcome_of(rules, slot, at, action, hands);
+    // How long the press waited for others, and what it then took: a slow
+    // program holds up every key after it.
+    let ms = |from: Instant, to: Instant| to.saturating_duration_since(from).as_millis() as u64;
+    let (waited_ms, took_ms) = (ms(at, began), ms(began, hands.now()));
+    let kind = action.map_or("none", |a| a.job.kind());
+    tracing::debug!(target: PRESSES, kind, ?outcome, waited_ms, took_ms, "action key");
+    outcome
+}
+
+fn outcome_of(
+    rules: &Mutex<Rules>,
+    slot: u8,
+    at: Instant,
+    action: Option<&Action>,
+    hands: &dyn Hands,
+) -> ActionOutcome {
     let Some(action) = action else { return ActionOutcome::Unknown };
     if !action.on {
         return ActionOutcome::Off;
@@ -264,7 +283,7 @@ pub fn press(rules: &Mutex<Rules>, slot: u8, at: Instant, action: Option<&Action
 fn run(action: &Action, hands: &dyn Hands) -> ActionOutcome {
     hands.wait_for_modifiers();
     let failed = |e: &str| {
-        tracing::warn!(kind = action.job.kind(), "action not run: {e}");
+        tracing::warn!(target: PRESSES, kind = action.job.kind(), "action not run: {e}");
         hands.tell(action, Tell::NotOpened { missing: false });
         ActionOutcome::Failed
     };
@@ -276,7 +295,7 @@ fn run(action: &Action, hands: &dyn Hands) -> ActionOutcome {
             ActionOutcome::Missing
         }
         Err(Trouble::Open(OpenError::Blocked(ending))) => {
-            tracing::warn!(%ending, "action not run: a type of file a key may not open");
+            tracing::warn!(target: PRESSES, %ending, "action not run: a type of file a key may not open");
             hands.tell(action, Tell::NotOpened { missing: false });
             ActionOutcome::Blocked
         }
@@ -388,6 +407,33 @@ mod tests {
         let hands = Fake::new();
         assert_eq!(hands.press(0, &timer(true)), ActionOutcome::Ran);
         assert_eq!(hands.took(), ["modifiers up", "focus"]);
+    }
+
+    /// What the privacy page says: no press is stored, one that failed
+    /// neither.
+    #[test]
+    fn a_press_leaves_nothing_in_the_log_file() {
+        let answers = [
+            Ok(()),
+            Err(Trouble::Open(OpenError::Missing)),
+            Err(Trouble::Open(OpenError::Blocked(".bat".into()))),
+            Err(Trouble::Open(OpenError::Declined)),
+            Err(Trouble::Open(OpenError::Failed("why".into()))),
+            Err(Trouble::NotTyped(WhyNot::NoField)),
+            Err(Trouble::Failed("why".into())),
+        ];
+        let lines = crate::logging::file_lines(|| {
+            for answer in answers {
+                let hands = Fake::new();
+                *hands.answer.borrow_mut() = answer;
+                hands.press(0, &site());
+                assert_eq!(hands.press(0, &site()), ActionOutcome::TooSoon);
+                press(&hands.rules, 0, hands.now(), None, &hands);
+            }
+            tracing::info!("something else");
+        });
+        assert_eq!(lines.lines().count(), 1, "{lines}");
+        assert!(lines.contains("something else"), "{lines}");
     }
 
     #[test]

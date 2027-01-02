@@ -359,6 +359,10 @@ pub struct PendingImport(pub Mutex<Option<Pending>>);
 /// belong to known models, the lighting state has the right shape.
 /// `in_library` says whether a picture id is stored here already.
 pub fn check(mut backup: Backup, in_library: &dyn Fn(&str) -> bool) -> Result<(Pending, BackupSummary), String> {
+    // A file without the section (1.4.2's, or one somebody made up) has no
+    // action either: a code on one of its keys must not start one of this
+    // computer's.
+    backup.actions.get_or_insert_default();
     // Records are kept per record id: the model id, or `<model>.aa` for the
     // "AA" family (`kb_devices::Protocol::record_id`).
     // A keyboard without a model file has no keys, macros or settings here:
@@ -988,27 +992,31 @@ mod tests {
 
     /// Made by this version on a computer with no action, for a keyboard
     /// another one had set up: the section is there and empty, so the codes
-    /// mean nothing and go. (1.4.2's file has no section, and keeps them.)
+    /// mean nothing and go. The same without the section: 1.4.2's file, or a
+    /// made-up one, whose codes would start this computer's own actions.
     #[test]
-    fn codes_without_an_action_go_when_the_file_can_say_so() {
-        let mut b = with_actions();
-        b.actions = Some(crate::actions::book::Book::default().backup());
-        let bytes = b.encode().unwrap();
-        assert!(std::str::from_utf8(&bytes).unwrap().contains(r#""actions""#));
-        let (pending, summary) = check(parse(&bytes).unwrap(), &|_| false).unwrap();
-        assert!(!summary.sections.iter().any(|i| i.section == BackupSection::Actions), "nothing to choose");
-        let mut b = pending.backup;
-        let theirs = b.actions.take().expect("the section is kept for the keys");
-        let slots = crate::actions::book::Book::default().same_as(&theirs).slots;
-        assert_eq!(follow_actions(&mut b, &slots, true, true), 4, "two keys in the keymap, two in the profile");
-        let keys = &b.keymaps.unwrap().models[MODEL].base.entries;
-        assert_eq!(keys.len(), 1);
-        assert_eq!(keys["33"], "03e90000");
+    fn codes_without_an_action_go() {
+        for section in [Some(crate::actions::book::Book::default().backup()), None] {
+            let mut b = with_actions();
+            b.actions = section.clone();
+            let bytes = b.encode().unwrap();
+            assert_eq!(std::str::from_utf8(&bytes).unwrap().contains(r#""actions":"#), section.is_some());
+            let (pending, summary) = check(parse(&bytes).unwrap(), &|_| false).unwrap();
+            assert!(!summary.sections.iter().any(|i| i.section == BackupSection::Actions), "nothing to choose");
+            let mut b = pending.backup;
+            let theirs = b.actions.take().expect("there for the keys");
+            let slots = crate::actions::book::Book::default().same_as(&theirs).slots;
+            assert_eq!(follow_actions(&mut b, &slots, true, true), 4, "two keys in the keymap, two in the profile");
+            let keys = &b.keymaps.unwrap().models[MODEL].base.entries;
+            assert_eq!(keys.len(), 1);
+            assert_eq!(keys["33"], "03e90000");
+        }
     }
 
-    /// The backup of 1.4.3 in 1.4.2 and the other way round.
+    /// The backup of 1.4.3 in 1.4.2. For the other way round see
+    /// `codes_without_an_action_go`.
     #[test]
-    fn earlier_versions_open_it_and_theirs_open_here() {
+    fn earlier_versions_open_it() {
         // What 1.4.2 knows of the file: its types had these fields and no
         // word against others.
         #[derive(Deserialize)]
@@ -1024,13 +1032,6 @@ mod tests {
         let keys = old.keymaps.unwrap().models[MODEL].base.actions();
         assert_eq!(keys[&123], KeyAction::Consumer(0x1D0), "the key is kept as a media key");
         assert_eq!(old.profiles.unwrap().profiles.len(), 2);
-        // Its own file has the codes and no actions: they stay as they are.
-        let mut theirs = with_actions();
-        theirs.actions = None;
-        let (pending, summary) = check(theirs, &|_| false).unwrap();
-        assert!(!summary.sections.iter().any(|i| i.section == BackupSection::Actions));
-        assert!(pending.backup.actions.is_none());
-        assert_eq!(pending.backup.keymaps.unwrap().models[MODEL].base.entries["123"], "03d00100");
     }
 
     #[test]

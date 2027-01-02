@@ -252,7 +252,7 @@ const REPORT = [
   "Data files:",
   "  macros.json (1.1 KB)",
   "",
-  "Last 2 log lines (addresses and user names removed):",
+  "Last 2 log lines (addresses, user names and names of Bluetooth devices removed):",
   "2026-11-25T10:00:01Z  INFO macro saved text=hello secret world",
   "2026-11-25T10:00:02Z  INFO lighting saved mode=wave",
   "",

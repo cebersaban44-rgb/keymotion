@@ -480,25 +480,27 @@ fn without_bluetooth_mice<'a>(
 ) -> Cow<'a, [HidInterface]> {
     let mouse = |i: &HidInterface| {
         if i.bus != hid::Bus::Bluetooth {
-            return None;
+            return false;
         }
         let paired = bluetooth_address(&i.path).and_then(|a| ble.iter().find(|p| p.address == a));
-        let names = [i.product.clone(), paired.map(|p| p.name.clone())];
-        names.into_iter().flatten().find(|n| says_mouse(n, models))
+        let mut names = [i.product.as_deref(), paired.map(|p| p.name.as_str())].into_iter().flatten();
+        names.any(|n| says_mouse(n, models))
     };
-    let mice: Vec<Option<String>> = interfaces.iter().map(mouse).collect();
-    if mice.iter().all(Option::is_none) {
+    let (mice, others): (Vec<&HidInterface>, Vec<&HidInterface>) = interfaces.iter().partition(|&i| mouse(i));
+    if mice.is_empty() {
         return Cow::Borrowed(interfaces);
     }
-    mice.iter().flatten().for_each(|name| tell_once(name));
-    interfaces.iter().zip(&mice).filter(|(_, mouse)| mouse.is_none()).map(|(i, _)| i.clone()).collect()
+    mice.iter().for_each(|i| tell_once(i.vid, i.pid));
+    others.into_iter().cloned().collect()
 }
 
-/// Say in the log that `name` is left out: once, every look finds it again.
-fn tell_once(name: &str) {
-    static TOLD: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
-    if TOLD.lock().is_ok_and(|mut told| told.insert(name.to_owned())) {
-        tracing::info!(%name, "a mouse on Bluetooth, left out of the keyboards");
+/// Say in the log that a mouse is left out: once, every look finds it again.
+/// By its ids: its name is its owner's.
+fn tell_once(vid: u16, pid: u16) {
+    static TOLD: Mutex<BTreeSet<(u16, u16)>> = Mutex::new(BTreeSet::new());
+    if TOLD.lock().is_ok_and(|mut told| told.insert((vid, pid))) {
+        let ids = format!("{vid:04X}:{pid:04X}");
+        tracing::info!(%ids, "a mouse on Bluetooth, left out of the keyboards");
     }
 }
 

@@ -704,7 +704,8 @@ impl PomodoroHandle {
                 }
             }
         };
-        tracing::info!(?action, "pomodoro");
+        // A quick action key comes here too.
+        tracing::debug!(target: crate::logging::PRESSES, ?action, "pomodoro");
         if let Some(step) = step {
             self.stepped(step, now);
         }
