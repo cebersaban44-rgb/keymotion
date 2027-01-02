@@ -1959,6 +1959,7 @@ pub fn spawn(
         clock,
         keymaps: keymaps.clone(),
         macros: macros.clone(),
+        cut_saves: 0,
         keyboard_settings: keyboard_settings.clone(),
         clock_waits_for: None,
         quiet: Quiet::Off,
