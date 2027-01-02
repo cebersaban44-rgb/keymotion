@@ -27,6 +27,9 @@ use tauri::{AppHandle, Emitter, Listener};
 pub const EVENT_LIVE: &str = "live-screen";
 /// Retry a waiting card this often while the keyboard is not reachable.
 const RETRY_EVERY: Duration = Duration::from_secs(10);
+/// Going back to the user's own picture is tried so often when it fails after
+/// it reached the flash: then it waits for the keyboard to be plugged in anew.
+const BACK_TRIES: u8 = 3;
 /// Longest idle wait of the worker.
 const IDLE: Duration = Duration::from_secs(60);
 const HOUR_MS: f64 = 3_600_000.0;
@@ -250,6 +253,9 @@ struct Runtime {
     /// The put-back above is the live mode going back by itself, for this
     /// source's card; `None`: the user asked for it.
     restore_auto: Option<String>,
+    /// How often in a row a put-back failed that had reached the flash
+    /// ([`BACK_TRIES`]).
+    back_failed: u8,
     /// The user asked to send the waiting card now, without waiting for
     /// the budget (it is still counted).
     send_now: bool,
@@ -312,6 +318,33 @@ fn back_inputs(back_source: &str, pending_source: Option<&str>, card_ready: bool
     (uploading || (card_ready && mine), card_ready && !mine)
 }
 
+/// How long (ms) a scheduled return still waits: for its time, and after one
+/// that failed on the flash for the budget too. `None`: for the keyboard to
+/// be plugged in anew.
+fn back_wait(lib: &mut ScreenLibrary, rt: &Runtime, back: &LiveBack, now: f64) -> Option<f64> {
+    let budget = match rt.back_failed {
+        0 => None,
+        n if n >= BACK_TRIES => return None,
+        _ => lib.live_mut().budget.ms_until_token(now),
+    };
+    Some((back.at_ms - now).max(budget.map_or(0.0, |ms| ms + 50.0)))
+}
+
+/// Putting picture `id` back failed, on the `flash` or before it. `auto`: it
+/// was the live mode going back by itself, for this source.
+fn put_back_failed(rt: &mut Runtime, id: String, auto: Option<String>, flash: bool, now: f64) {
+    let at_ms = now + RETRY_EVERY.as_millis() as f64;
+    rt.retry_at = Some(at_ms);
+    rt.back_failed = rt.back_failed.saturating_add(flash.into());
+    match auto {
+        // Try again if still wanted then, and then through the budget.
+        Some(source) => rt.back = Some(LiveBack { source, at_ms }),
+        None if rt.back_failed < BACK_TRIES => rt.restore = Some(id),
+        // The user can ask for it again.
+        None => tracing::warn!("the previous picture is not put back by itself any more"),
+    }
+}
+
 enum Msg {
     Wake,
 }
@@ -349,7 +382,8 @@ fn next_wait(lib: &mut ScreenLibrary, rt: &Runtime, record: Option<&str>, takes_
     }
     if rt.pending.is_none() && lib.live().enabled {
         if let Some(b) = &rt.back {
-            return Duration::from_millis((b.at_ms - now).clamp(0.0, IDLE.as_millis() as f64) as u64);
+            let wait = back_wait(lib, rt, b, now).unwrap_or(f64::INFINITY);
+            return Duration::from_millis(wait.min(IDLE.as_millis() as f64) as u64);
         }
     }
     if rt.pending.is_none() || !lib.live().enabled {
@@ -359,8 +393,8 @@ fn next_wait(lib: &mut ScreenLibrary, rt: &Runtime, record: Option<&str>, takes_
     if let Some(t) = rt.retry_at {
         wait = wait.min((t - now).max(0.0));
     }
-    if let Some(b) = &rt.back {
-        wait = wait.min((b.at_ms - now).max(0.0));
+    if let Some(ms) = rt.back.as_ref().and_then(|b| back_wait(lib, rt, b, now)) {
+        wait = wait.min(ms);
     }
     if let Some(ms) = rt.pending.as_ref().and_then(|p| pending_wait(lib, p, now)) {
         wait = wait.min(ms + 50.0);
@@ -469,6 +503,7 @@ impl LiveHandle {
                 rt.restore = put_back;
                 rt.restore_auto = None;
                 rt.back = None;
+                rt.back_failed = 0;
                 rt.retry_at = None;
             }
         }
@@ -838,6 +873,7 @@ impl LiveHandle {
                     lib.live_mut().before = None;
                     let _ = lib.save();
                     rt.last_error = None;
+                    rt.back_failed = 0;
                     tracing::info!(%id, auto = auto.is_some(), "previous picture put back");
                 }
                 Some(e) => {
@@ -848,14 +884,7 @@ impl LiveHandle {
                         let _ = lib.save();
                     }
                     rt.last_error = Some(e.clone());
-                    rt.retry_at = Some(now + RETRY_EVERY.as_millis() as f64);
-                    match auto {
-                        // Try again through the budget, if still wanted then.
-                        Some(source) => {
-                            rt.back = Some(LiveBack { source, at_ms: now + RETRY_EVERY.as_millis() as f64 });
-                        }
-                        None => rt.restore = Some(id),
-                    }
+                    put_back_failed(&mut rt, id, auto, result.flash_written, now);
                 }
             }
         }
@@ -864,6 +893,11 @@ impl LiveHandle {
     }
 
     fn try_upload(&self, device: &DeviceHandle) {
+        if device.usb_record().is_none() {
+            if let Ok(mut rt) = self.rt.lock() {
+                rt.back_failed = 0;
+            }
+        }
         if self.rt.lock().is_ok_and(|rt| quieted(&rt)) {
             return;
         }
@@ -931,6 +965,7 @@ impl LiveHandle {
                         tracing::warn!("live upload not recorded: {e}");
                     }
                     rt.last_error = None;
+                    rt.back_failed = 0;
                     tracing::info!(source = %job.item.source, "live upload done");
                 }
                 Some(e) => {
@@ -981,14 +1016,15 @@ fn go_back(lib: &mut ScreenLibrary, rt: &mut Runtime, now: f64) -> bool {
                 rt.back = None;
                 return true;
             };
-            if rt.retry_at.is_some_and(|t| now < t) {
+            if rt.retry_at.is_some_and(|t| now < t) || back_wait(lib, rt, &back, now).is_none_or(|ms| ms > 0.0) {
                 return false;
             }
             // It does not wait for the budget: a card left on the screen
             // after its source ended is untrue ("Mola" after a stop), and
             // there is at most one return per series or music stop. It is
             // counted like a manual upload (owner's test, 2026-11-10: with
-            // the budget empty the break card stayed for an hour).
+            // the budget empty the break card stayed for an hour). One that
+            // failed on the flash does ([`back_wait`]).
             tracing::info!(source = %back.source, id = %target.id, "going back to the own picture");
             rt.back = None;
             rt.restore = Some(target.id);
@@ -1318,6 +1354,64 @@ mod tests {
         rt.pending = Some(waiting());
         assert!(go_back(&mut lib, &mut rt, now));
         assert!(rt.restore.is_none() && rt.back.is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A keyboard whose uploads fail halfway gets its picture sent three times,
+    /// the later ones on the budget, and then not before it was plugged in
+    /// anew. One that can't be reached is tried as before.
+    #[test]
+    fn going_back_is_not_sent_for_ever() {
+        use crate::dto::ScreenItemKind;
+        use kb_protocol::sonix::screen::Frame;
+        let dir = std::env::temp_dir().join(format!("klavye-live-back-fails-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut lib = ScreenLibrary::open(Some(&dir));
+        let mine = lib.add("cat", ScreenItemKind::Image, &ScreenAnimation::still(Frame::filled(0))).unwrap();
+        lib.uploaded("m", &mine.id).unwrap();
+        lib.live_mut().enabled = true;
+        let item = LiveItem { source: "pomodoro".into(), name: "Kısa mola".into() };
+        lib.live_uploaded("m", &ScreenAnimation::still(Frame::filled(7)), "c1", &item).unwrap();
+        let start = now_ms();
+        while lib.live_mut().budget.try_take(start) {}
+
+        // A day of the worker's turns: when something went out (ms).
+        let day = |lib: &mut ScreenLibrary, rt: &mut Runtime, from: f64, flash: bool| {
+            let (mut now, mut went) = (from, Vec::new());
+            while now < from + 24.0 * HOUR_MS {
+                if go_back(lib, rt, now) {
+                    let (id, auto) = (rt.restore.take().unwrap(), rt.restore_auto.take());
+                    went.push(now - from);
+                    if flash {
+                        lib.live_mut().budget.charge(now);
+                    }
+                    put_back_failed(rt, id, auto, flash, now);
+                }
+                let wait = next_wait(lib, rt, Some("m"), true, now);
+                assert!(!wait.is_zero(), "no busy loop");
+                now += wait.as_millis() as f64;
+            }
+            went
+        };
+        let back = || Some(LiveBack { source: "pomodoro".into(), at_ms: start });
+        let mut rt = Runtime { back: back(), ..Runtime::default() };
+        let went = day(&mut lib, &mut rt, start, true);
+        assert_eq!(went.len(), usize::from(BACK_TRIES), "{went:?}");
+        assert!(went[0] == 0.0 && went[1] > HOUR_MS / 4.0, "the first at once, the others on the budget: {went:?}");
+        assert!(rt.back.is_some(), "it still waits");
+        // The keyboard was out.
+        rt.back_failed = 0;
+        let went = day(&mut lib, &mut rt, start + 24.0 * HOUR_MS, true);
+        assert_eq!(went.len(), usize::from(BACK_TRIES), "{went:?}");
+        // Nothing reached the flash: every ten seconds.
+        let mut rt = Runtime { back: back(), ..Runtime::default() };
+        assert!(day(&mut lib, &mut rt, start + 48.0 * HOUR_MS, false).len() > 8_000);
+        // What the user asked for is offered again after three.
+        let mut rt = Runtime::default();
+        for left in [true, true, false] {
+            put_back_failed(&mut rt, mine.id.clone(), None, true, start);
+            assert_eq!(rt.restore.take().is_some(), left);
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 

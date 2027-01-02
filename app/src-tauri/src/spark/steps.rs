@@ -261,6 +261,27 @@ impl SparkDriver {
             .collect()
     }
 
+    /// The guide's notes from before the keyboard's firmware was updated: what
+    /// they hold is no longer this keyboard's to get back
+    /// (`kb_core::spark::Spark::belongs`), and while they are there the guide
+    /// takes no new backup.
+    pub(super) fn drop_notes_of_other_firmware(&mut self) {
+        let Some(now) = self.snapshot().map(|s| s.device.clone()) else { return };
+        let other = |s: &SparkSnapshot| s.device != now;
+        let undo = self.notes.undo.as_ref().is_some_and(|u| other(&u.before));
+        if !undo && !self.notes.backup.as_ref().is_some_and(other) {
+            return;
+        }
+        tracing::warn!(undo, "the keyboard's firmware is another one now; the guide's notes from before are dropped");
+        if undo {
+            self.note_error("the firmware was updated; what the guide had changed before is not put back");
+        }
+        self.notes = Notes::default();
+        if let Err(e) = self.store_notes() {
+            tracing::warn!("the guide's notes are not dropped on disk: {e}");
+        }
+    }
+
     /// After a save that broke off: what the first read after it finds is taken
     /// for what that save left. It goes back, and if that has to wait, a light
     /// or a job for the key chosen meanwhile still stays.

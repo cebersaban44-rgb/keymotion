@@ -167,9 +167,9 @@ impl<P: FeaturePort> SonixFf13<P> {
         Self { port, pages: 0 }
     }
 
-    /// Data packets of saves that have gone to the keyboard so far. A save
-    /// that failed without one left the keyboard as it was: only its headers
-    /// went out.
+    /// Data packets of saves that have gone to the keyboard so far, and the
+    /// header that clears its macros. A save that failed without one left the
+    /// keyboard as it was: only other headers went out.
     pub fn pages_sent(&self) -> u64 {
         self.pages
     }
@@ -435,7 +435,10 @@ impl<P: FeaturePort> SonixFf13<P> {
     /// clears the stored ones first, and an empty list leaves none.
     pub fn write_macros(&mut self, slots: &[Vec<MacroStep>]) -> Result<()> {
         let image = macro_image(slots)?;
-        self.acked(Op::MacroBegin, 0, 0)?;
+        let begun = self.acked(Op::MacroBegin, 0, 0);
+        // The stored macros are gone with it, also when it isn't said.
+        self.pages += u64::from(matches!(begun, Ok(_) | Err(DriverError::NoEcho(_))));
+        begun?;
         self.acked(Op::MacroData, 0, (image.len() / PAYLOAD) as u16)?;
         sleep(MACRO_GAP);
         for chunk in image.chunks_exact(PAYLOAD) {

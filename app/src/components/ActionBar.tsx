@@ -40,6 +40,7 @@ export function ActionBar({
   left,
   changes,
   offer,
+  unsure = false,
   blocked,
   canSave,
   onSave,
@@ -56,6 +57,9 @@ export function ActionBar({
   changes: string | null;
   /** Nothing is pending, but saving the same again is worth it, and why. */
   offer?: string | null;
+  /** The last save was cut off: what the keyboard has is not sure, and it
+   *  can be saved again with nothing pending. Said also while `blocked`. */
+  unsure?: boolean;
   /** Why saving is not possible right now (shown instead of `changes`). */
   blocked?: string | null;
   /** The keyboard can be written (connected over USB, records loaded). */
@@ -86,7 +90,8 @@ export function ActionBar({
   // It doesn't answer a save: the bar can say only that it was sent.
   const { confirmsSaves } = useFacts();
   const pending = changes !== null;
-  const again = !pending && !!offer && !blocked;
+  const cut = !pending && unsure;
+  const again = !pending && (!!offer || unsure) && !blocked;
   const notSaved = t(local ? "act.bar.local" : "bar.notSaved");
   // What the last save was: afterwards nothing is pending any more.
   const [savedLocal, setSavedLocal] = useState(false);
@@ -177,6 +182,10 @@ export function ActionBar({
   } else if (pending) {
     title = toSee ? t("bar.saveToSee") : notSaved;
     line = detail && <span className="num">{detail}</span>;
+  } else if (cut) {
+    tone = "warn";
+    title = t("err.spark.partly");
+    line = blocked;
   } else if (status.kind === "ok") {
     tone = "ok";
     title = t(savedLocal ? "bar.savedLocal" : confirmsSaves ? "bar.saved" : "bar.sent");
@@ -188,7 +197,7 @@ export function ActionBar({
     icon = <Info size={20} strokeWidth={1.6} className="text-ink-3" />;
   }
 
-  if (quiet && !pending && status.kind === "idle") return null;
+  if (quiet && !pending && !cut && status.kind === "idle") return null;
   return (
     <InfoBar
       floating

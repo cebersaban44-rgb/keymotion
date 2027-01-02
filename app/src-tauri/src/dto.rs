@@ -1403,6 +1403,11 @@ pub struct KeyboardInfo {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub put_back_profile: Option<u8>,
+    /// It was sent often enough and did not read back: it goes again once the
+    /// cable was out.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub put_back_replug: Option<bool>,
     /// The last key code (HID usage, as in `KeyActionInfo.key.code`) the
     /// keyboard's own report carries in this connection: 0x65 or 0xFF on the
     /// keyboards seen so far. Windows drops a code past it, so F13–F24
@@ -1543,6 +1548,7 @@ impl KeyboardInfo {
             put_back_waits: None,
             macro_unseen: None,
             put_back_profile: None,
+            put_back_replug: None,
             // Read by the device actor, from the report descriptors.
             top_key: None,
             top_media: None,
@@ -2763,6 +2769,9 @@ pub struct KeymapLayerState {
     /// LEDs of keys in `assignments` whose default never comes back (their
     /// factory function is one of the keyboard's own): no reset offered.
     pub pinned: Vec<u8>,
+    /// A save of this layer was cut off: the keyboard may hold something else
+    /// than this, until the layer is saved again.
+    pub unsure: bool,
 }
 
 impl From<&StoredLayer> for KeymapLayerState {
@@ -2773,6 +2782,7 @@ impl From<&StoredLayer> for KeymapLayerState {
             fixed: l.fixed.clone(),
             builtin: l.builtin.clone(),
             pinned: l.pinned.clone(),
+            unsure: l.unsure,
         }
     }
 }
@@ -3146,6 +3156,8 @@ pub struct MacrosState {
     /// The keyboard's macro memory they were read from: sent back with a
     /// save (`apply_macros`' `base`; see `KeymapState::source`).
     pub source: Option<String>,
+    /// A save of them was cut off (see `KeymapLayerState::unsure`).
+    pub unsure: bool,
 }
 
 /// A macro slot kept as the keyboard has it.
@@ -3165,6 +3177,7 @@ impl From<&StoredMacros> for MacrosState {
             fixed: m.fixed.iter().map(|f| MacroFixed { slot: f.slot, steps: f.entries }).collect(),
             read_ms: m.read_ms.map(|ms| ms as f64),
             source: m.source.clone(),
+            unsure: m.unsure,
             slots: m.slots.iter().map(|s| s.as_ref().map(MacroInfo::from)).collect(),
             written_ms: m.written_ms.map(|ms| ms as f64),
             budget: BUDGET as u32,

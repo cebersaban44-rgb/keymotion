@@ -26,7 +26,7 @@
 //!   `BACK_AFTER`, or a summary card stays, as the user chose
 //!   (`PomodoroEndScreen`; owner's request, 2026-11-10).
 
-use crate::device::{Beat, DeviceHandle, LightLayer, LiveFrame, Request};
+use crate::device::{Beat, ByHand, DeviceHandle, LightLayer, LiveFrame, Request};
 use crate::dto::{
     PomodoroBlock, PomodoroCard, PomodoroCardKind, PomodoroEndScreen, PomodoroMotion, PomodoroPhase, PomodoroSettings,
     PomodoroState, PomodoroStatus, PomodoroSummary, PomodoroTransition,
@@ -548,6 +548,9 @@ struct Inner {
     try_sounded: bool,
     /// Last frame (and brightness) handed to the device, to send only changes.
     sent: Option<(Vec<(u8, Rgb)>, u8)>,
+    by_hand: ByHand,
+    /// The timer was stopped, and not started since.
+    stopped: bool,
     model: Option<(String, KeyMap)>,
     /// The series running is one focus block of this many minutes an agent
     /// started (`focus start --for`), the user's settings unchanged.
@@ -613,6 +616,8 @@ impl PomodoroHandle {
             trying: None,
             try_sounded: false,
             sent: None,
+            by_hand: ByHand::default(),
+            stopped: false,
             model: None,
             once: None,
         }));
@@ -686,6 +691,7 @@ impl PomodoroHandle {
                 PomodoroAction::Start => {
                     // Started again soon after a stop: the screen stays ours.
                     self.live.cancel_return(SOURCE);
+                    inner.stopped = false;
                     inner.timer.start(&s, now)
                 }
                 PomodoroAction::Pause => {
@@ -693,7 +699,10 @@ impl PomodoroHandle {
                     None
                 }
                 PomodoroAction::Skip => inner.timer.advance(&s, now),
-                PomodoroAction::Stop => inner.timer.stop(now),
+                PomodoroAction::Stop => {
+                    inner.stopped = true;
+                    inner.timer.stop(now)
+                }
                 PomodoroAction::Try => {
                     if inner.timer.status == PomodoroStatus::Idle {
                         inner.trying = Some(now);
@@ -888,6 +897,10 @@ impl PomodoroHandle {
                 frame.clone().map(|(colors, b)| LiveFrame { colors, level: level_factor(b) }),
             ));
             inner.sent = frame;
+        }
+        let (on, tried, shows) = (s.lights && !inner.stopped, inner.trying.is_some(), inner.sent.is_some());
+        if inner.by_hand.ended(on, tried, shows) {
+            let _ = device.send(Request::TurnedOff(LightLayer::Timer.feature()));
         }
         if try_ended {
             drop(inner);

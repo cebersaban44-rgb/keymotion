@@ -608,7 +608,7 @@ impl SparkDriver {
     pub(super) fn note_slots(&mut self, slots: Vec<Halfway>) -> Result<(), Error> {
         let Some(profile) = self.snapshot().map(|s| s.profile).filter(|_| !slots.is_empty()) else { return Ok(()) };
         self.halfway.retain(|h| h.profile != profile);
-        self.halfway.push(HalfwaySave { profile, slots });
+        self.halfway.push(HalfwaySave { record_id: self.target.record_id.clone(), profile, slots });
         self.store_halfway()
     }
 

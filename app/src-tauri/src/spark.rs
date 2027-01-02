@@ -76,6 +76,8 @@ pub struct SparkDriver {
     wishes: Wishes,
     /// When putting that right was tried last without success.
     settle_at: Option<Instant>,
+    /// Neither goes any more: see [`Self::give_up`].
+    gave_up: bool,
 }
 
 /// Ways to play by macro slot, and the profile they are of.
@@ -93,6 +95,8 @@ type PaintedCell = (u8, Option<Rgb>);
 /// are of.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct HalfwaySave {
+    #[serde(default)]
+    record_id: String,
     profile: u8,
     slots: Vec<Halfway>,
 }
@@ -141,6 +145,7 @@ impl SparkDriver {
             paint_read: None,
             wishes: Wishes::default(),
             settle_at: None,
+            gave_up: false,
         }
     }
 
@@ -172,6 +177,7 @@ impl SparkDriver {
                 let (profile, keys) = (snapshot.profile, snapshot.keys_there().len());
                 tracing::info!(record = %self.target.record_id, profile, keys, "SparkLink keyboard read");
                 self.read = LastRead::Done(Box::new(snapshot), why);
+                self.drop_notes_of_other_firmware();
                 self.note_what_is_there();
                 self.prove();
             }
@@ -459,6 +465,33 @@ impl SparkDriver {
         self.check(shown)
     }
 
+    /// The firmware version it tells. An update by the maker's tool need not
+    /// change the one its USB descriptor gives.
+    pub fn firmware(&self) -> String {
+        self.kb.info().firmware.to_string()
+    }
+
+    /// What is to be put right was sent often enough on this cable, and never
+    /// read back: nothing more of it goes by itself.
+    pub fn give_up(&mut self) {
+        self.gave_up = true;
+    }
+
+    /// What was tried without success is due again at once.
+    #[cfg(test)]
+    pub fn rested(&mut self) {
+        (self.put_back_at, self.settle_at) = (None, None);
+    }
+
+    /// What the guide left changed. A save that broke off was said when it
+    /// did.
+    pub fn changed(&self) -> Vec<UnlockStep> {
+        if self.locked.is_some() {
+            return Vec::new();
+        }
+        self.parts_left()
+    }
+
     /// What the guide left changed and what a save left half done:
     /// [`Self::run_due`] writes to put it right. Nothing on a keyboard that is
     /// locked: no write goes there any more.
@@ -495,6 +528,9 @@ impl SparkDriver {
         let open = matches!(self.read, LastRead::NotYet | LastRead::Failed(_)) || self.kb.owes().is_some();
         if open {
             return Some(self.read_at.map_or_else(Instant::now, |t| t + REREAD_EVERY));
+        }
+        if self.gave_up {
+            return None;
         }
         let at = |tried: Option<Instant>| tried.map_or_else(Instant::now, |t| t + REREAD_EVERY);
         let guide = self.left_changed().then(|| at(self.put_back_at));
@@ -643,7 +679,7 @@ use steps::Notes;
 pub const NO_LIVE: &str = "this keyboard shows no live lights";
 
 /// Whether the test guide left something changed on a keyboard with this
-/// record id.
+/// record id, or a save a macro half written.
 pub fn left_behind(dir: &std::path::Path, record_id: &str) -> bool {
     kept::left_behind(dir, record_id)
 }
@@ -778,7 +814,9 @@ mod kept {
 
     pub fn left_behind(dir: &Path, record_id: &str) -> bool {
         let all: Guides = crate::settings::load(dir, GUIDE, VERSION).unwrap_or_default();
+        let saves: Saves = crate::settings::load(dir, HALFWAY, VERSION).unwrap_or_default();
         all.keyboards.values().any(|n| n.record_id == record_id && n.undo.is_some())
+            || saves.keyboards.values().flatten().any(|s| s.record_id == record_id)
     }
 
     /// What is in one of these files, nothing where there is none. One that is

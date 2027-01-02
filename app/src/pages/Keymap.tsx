@@ -239,7 +239,8 @@ export function Keymap({ kb }: { kb: KeyboardInfo }) {
       : null;
   // Only on this computer: the keyboard needs no write, nor the cable.
   const edits = changedActions({ chosen });
-  const local = changed === 0 && edits > 0;
+  const unsure = useKeymap((s) => s.unsure.base || s.unsure.fn);
+  const local = changed === 0 && edits > 0 && !unsure;
   const changes = changed + edits;
   const pendingRows = rows.filter((r) => r.unsaved || (r.view?.slot != null && r.view.slot in chosen));
   const only = changes === 1 && pendingRows.length === 1 ? pendingRows[0]! : null;
@@ -446,6 +447,7 @@ export function Keymap({ kb }: { kb: KeyboardInfo }) {
       {!stage && (
         <ActionBar
           changes={changes > 0 ? change : null}
+          unsure={unsure}
           local={local}
           blocked={local ? null : blocked}
           canSave={(usb || local) && loaded}

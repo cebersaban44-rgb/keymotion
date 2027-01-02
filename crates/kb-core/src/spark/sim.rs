@@ -381,6 +381,8 @@ pub struct SimState {
     pub serial: [u8; 12],
     /// `01 03`: switches, links, basics, extras.
     pub features: [u8; 4],
+    /// The version it tells (`01 02`).
+    pub firmware: [u8; 4],
     pub system: u8,
     pub active: u8,
     pub profiles: Vec<Profile>,
@@ -462,6 +464,7 @@ impl SimState {
             bootloader: false,
             serial: *b"SERIALNUMBER",
             features: [2, 1, 3, 0],
+            firmware: [1, 2, 0, 1],
             system: 0,
             active: 0,
             profiles: (0..4).map(profile).collect(),
@@ -749,7 +752,7 @@ impl SimState {
         match [req[0], req[1], req[2], req[3]] {
             [1, 1, ..] => report(&[&[1, 1], &self.protocol]),
             [1, 2, ..] => {
-                let mut r = report(&[&[1, 2, self.kind, 0, 0, 0x30, 0, 9, 1, 2, 0, 1, 1, 0, 0, 0]]);
+                let mut r = report(&[&[1, 2, self.kind, 0, 0, 0x30, 0, 9], &self.firmware, &[1, 0, 0, 0]]);
                 r[16] = if self.bootloader { 0xFF } else { 0 };
                 r[frame::SERIAL].copy_from_slice(&self.serial);
                 r[29..41].copy_from_slice(b"202612011200");

@@ -287,6 +287,117 @@ fn what_is_put_back_waits_for_what_a_save_waits_for() {
     }
 }
 
+/// The next tries of the driver's are due at once, and the run loop goes on.
+fn soon(a: &mut Actor) {
+    if let Some(Driver::Spark(d)) = a.command.as_mut().map(|c| &mut c.driver) {
+        d.rested();
+    }
+    (a.channel_failed, a.driver_rest_until) = (None, None);
+    look(a);
+}
+
+/// What is put back and never reads back, or breaks the channel each time, is
+/// sent three times on one connection. A try that sends nothing is none.
+#[test]
+fn what_never_comes_back_is_sent_three_times() {
+    for breaks in [false, true] {
+        let dir = TempDir::new("guided-spark-never");
+        let (mut a, sim) = backed_up(&dir);
+        let before = held(&sim);
+        step(&mut a, GuideAction::LightOther);
+        show_step(&mut a, None);
+        // Another profile is on for a while: nothing is sent.
+        sim.state().switch_profile(1);
+        let sent = writes(&sim);
+        for _ in 0..5 {
+            soon(&mut a);
+        }
+        assert_eq!(writes(&sim), sent);
+        assert_eq!(info(&a).put_back_replug, None);
+        sim.state().switch_profile(0);
+
+        let tries = |a: &mut Actor| {
+            let mut tries = 0;
+            for _ in 0..8 {
+                sim.state().faults = Default::default();
+                sim.state().faults.ignore_writes = true;
+                sim.state().faults.gone_after_write = breaks;
+                let sent = writes(&sim);
+                // Opened again in one look, sent in the other.
+                soon(a);
+                tries += usize::from(writes(&sim) > sent);
+            }
+            sim.state().faults = Default::default();
+            soon(a);
+            tries
+        };
+        assert_eq!(tries(&mut a), 3, "breaks {breaks}");
+        let k = info(&a);
+        assert_eq!((k.put_back_waits, k.put_back_replug), (Some(vec![UnlockStep::Effect]), Some(true)), "{breaks}");
+        plug(&mut a, false);
+        sim.state().faults.ignore_writes = true;
+        plug(&mut a, true);
+        assert_eq!(1 + tries(&mut a), 3, "breaks {breaks}: three more after the cable was out");
+        plug(&mut a, false);
+        plug(&mut a, true);
+        soon(&mut a);
+        assert_eq!(held(&sim), before, "breaks {breaks}");
+        let k = info(&a);
+        assert_eq!((k.put_back_waits, k.put_back_replug), (None, None), "{breaks}");
+    }
+}
+
+/// Its USB descriptor says the same version after an update of its firmware:
+/// what worked before is asked about again, and no save goes.
+#[test]
+fn another_firmware_asks_again() {
+    let dir = TempDir::new("guided-spark-firmware");
+    let (mut a, sim) = backed_up(&dir);
+    worked(&mut a, &[UnlockStep::Effect]);
+    save(&mut a, 65).unwrap();
+    plug(&mut a, false);
+    plug(&mut a, true);
+    save(&mut a, 66).unwrap();
+    let open = |a: &mut Actor| {
+        look(a);
+        info(a).trial.unwrap().open
+    };
+    assert!(open(&mut a).contains(&UnlockStep::Effect), "the same one");
+
+    sim.state().firmware = [1, 3, 0, 0];
+    let sent = writes(&sim);
+    let mut a = started_again(a, &dir);
+    assert_eq!(save(&mut a, 65).unwrap_err(), WriteBlock::Untested(UnlockStep::Effect).to_string());
+    assert_eq!(save(&mut a, 65).unwrap_err(), WriteBlock::Untested(UnlockStep::Effect).to_string());
+    assert_eq!(writes(&sim), sent);
+    assert!(open(&mut a).is_empty());
+    // Its owner goes through the guide once more, and that counts.
+    for action in [GuideAction::Ask, GuideAction::Backup] {
+        assert_eq!(step(&mut a, action).state, GuideState::Done);
+    }
+    worked(&mut a, &[UnlockStep::Effect]);
+    let mut a = started_again(a, &dir);
+    save(&mut a, 65).unwrap();
+}
+
+/// What the guide had changed before such an update can't go back: the note is
+/// dropped, and the guide can take a backup again.
+#[test]
+fn another_firmware_ends_what_the_guide_had_open() {
+    let dir = TempDir::new("guided-spark-firmware-note");
+    let (mut a, sim) = backed_up(&dir);
+    step(&mut a, GuideAction::LightOther);
+    sim.state().firmware = [1, 3, 0, 0];
+    let sent = writes(&sim);
+    let mut a = started_again(a, &dir);
+    soon(&mut a);
+    assert_eq!(writes(&sim), sent);
+    assert!(a.driver_due().is_none() && info(&a).put_back_waits.is_none());
+    for action in [GuideAction::Ask, GuideAction::Backup, GuideAction::LightSame] {
+        assert_eq!(step(&mut a, action).state, GuideState::Done);
+    }
+}
+
 /// A pause holds back what it is about, and nothing else.
 #[test]
 fn a_pause_of_macros_holds_back_the_macro_alone() {

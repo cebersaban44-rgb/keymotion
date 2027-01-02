@@ -273,7 +273,10 @@ pub fn feature_states(info: &KeyboardInfo, paused: impl Fn(FeatureId) -> bool) -
         if silent {
             return Some(Reason::NoResponse);
         }
-        if paused(id) {
+        // A restore writes what the others write.
+        let part = |s: &kb_features::FeatureSpec| s.guide_step.is_some_and(|g| crate::device::RESTORES.contains(&g));
+        let parts = spec.guide_step == Some(kb_features::UnlockStep::Restore);
+        if paused(id) || (parts && REGISTRY.iter().any(|s| part(s) && paused(s.id))) {
             return Some(Reason::Paused);
         }
         if read_only.is_some() {

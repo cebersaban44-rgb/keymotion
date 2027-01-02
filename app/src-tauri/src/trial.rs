@@ -305,6 +305,9 @@ pub struct KeyboardTrial {
     /// as it was and read it back: a restore is the way back from whatever a
     /// step did, and doesn't wait for the other steps.
     pub backed_up: bool,
+    /// The firmware version the keyboard itself told when these answers were
+    /// given, where it does ([`Trials::told`]).
+    pub told: Option<String>,
 }
 
 /// What the guide puts back after trying the keyboard's own settings.
@@ -364,6 +367,8 @@ struct KeptTrial {
     more_effects: Option<KeptStep>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     backed_up: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    told: Option<String>,
 }
 
 /// The answer to a step of [`OWN`].
@@ -404,6 +409,7 @@ impl From<KeptTrial> for KeyboardTrial {
             screen: k.screen,
             settings_before: None,
             backed_up: k.backed_up,
+            told: k.told,
         };
         if let Some(s) = k.settings {
             t.settings_before = s.before;
@@ -431,6 +437,7 @@ impl From<KeyboardTrial> for KeptTrial {
             settings,
             more_effects,
             backed_up: t.backed_up,
+            told: t.told,
         }
     }
 }
@@ -618,6 +625,21 @@ impl Trials {
         if let Some(t) = self.keyboards.get_mut(key) {
             t.screen = (!PictureFormat::seen(screen)).then_some(screen);
         }
+    }
+
+    /// The keyboard `key` tells this firmware version itself. Its USB
+    /// descriptor, and with it the key, may say the same after an update: then
+    /// every answer given on another version is gone, as with a new key.
+    /// Whether that was so.
+    pub fn told(&mut self, key: &str, told: &str) -> bool {
+        let Some(t) = self.keyboards.get_mut(key) else { return false };
+        let was = t.told.replace(told.into());
+        let other = was.is_some_and(|was| was != told);
+        if other {
+            let (told, settings_before, followed) = (t.told.take(), t.settings_before, t.followed);
+            *t = KeyboardTrial { told, settings_before, followed, ..KeyboardTrial::default() };
+        }
+        other
     }
 
     /// The guide took a backup of the keyboard `key` and saved something on it

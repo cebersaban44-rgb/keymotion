@@ -262,7 +262,7 @@ export function KindEntry({ kb }: { kb: KeyboardInfo }) {
         <span className="text-[13px] text-ink-2" data-guide-open-steps={open.length}>
           {open.length ? t("trial.entry.open", { list: open.map((s) => t(`guide.u.${s}` as MessageKey)).join(", ") }) : t("trial.entry.none")}
         </span>
-        {waitingText(p, kb.putBackWaits, kb.putBackProfile).map((k) => (
+        {waitingText(p, kb.putBackWaits, kb.putBackProfile, kb.putBackReplug).map((k) => (
           <span key={k} className="max-w-[70ch] text-[13px] text-ink" data-guide-waits={k}>
             {t(k, { n: (kb.putBackProfile ?? 0) + 1 })}
           </span>

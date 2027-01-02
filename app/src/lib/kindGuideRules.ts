@@ -254,6 +254,11 @@ export function followKind(p: KindProgress, kb: KindBoard): KindProgress {
   return { ...p, steps, manner, model: kb.modelName, at, accepted: p.accepted && !more, risks: KIND_RISKS };
 }
 
+/** What worked is not open any more, none of it: the keyboard's firmware was
+ *  updated, or this computer's answers were cleared. Then the guide asks
+ *  again, from the beginning. */
+export const answersGone = (p: KindProgress, open: readonly string[]) => open.length === 0 && Object.values(p.results).includes("worked");
+
 const record = (v: unknown): Record<string, unknown> => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
 const oneOf = <T extends string>(list: readonly T[], v: unknown): T | undefined => list.find((x) => x === v);
 const STEPS: readonly KindStep[] = ["ask", "light", "backup", "cable", ...KIND_WAYS];
@@ -465,17 +470,19 @@ export const keysInManual = (key: string | null) => key?.split("@")[0] === "ajaz
 /** What of its owner's is still to go back on the keyboard
  *  (`KeyboardInfo.putBackWaits`): said where the guide is, as it can take
  *  days. A keyboard that tells its light keeps one chosen meanwhile. */
-export function waitingText(p: KindProgress, steps: readonly string[] | undefined, profile?: number) {
+export function waitingText(p: KindProgress, steps: readonly string[] | undefined, profile?: number, replug?: boolean) {
   const light = steps?.some((s) => s === "effect" || s === "live" || s === "perKey");
-  const out: ("kg.waits.light" | "kg.waits.light.tells" | "kg.waits.key" | "kg.waits.macro" | "kg.waits.profile" | "kg.waits.switch")[] = [];
+  const out: ("kg.waits.light" | "kg.waits.light.tells" | "kg.waits.key" | "kg.waits.macro" | "kg.waits.profile" | "kg.waits.switch" | "kg.cable.body")[] = [];
   if (light) out.push(unreadOf(p, "light") ? "kg.waits.light" : "kg.waits.light.tells");
   // The guide's own macro is on Page Down, or another key's code is. A
   // keyboard that reads back says itself when its macro is gone.
   if (steps?.includes("macros") && p.manner !== "reads") out.push("kg.waits.macro");
   else if (steps?.includes("keymap") || steps?.includes("macros")) out.push("kg.waits.key");
+  // It was tried often enough with the cable in.
+  if (out.length && replug) out.push("kg.cable.body");
   // What was read before goes back only where it was: its profile, and the
   // side its Windows/Mac switch was on.
-  if (out.length && p.manner === "reads") out.push(profile === undefined ? "kg.waits.switch" : "kg.waits.profile");
+  else if (out.length && p.manner === "reads") out.push(profile === undefined ? "kg.waits.switch" : "kg.waits.profile");
   return out;
 }
 

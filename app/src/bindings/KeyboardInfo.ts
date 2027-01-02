@@ -153,6 +153,11 @@ macroUnseen?: boolean,
  */
 putBackProfile?: number, 
 /**
+ * It was sent often enough and did not read back: it goes again once the
+ * cable was out.
+ */
+putBackReplug?: boolean, 
+/**
  * The last key code (HID usage, as in `KeyActionInfo.key.code`) the
  * keyboard's own report carries in this connection: 0x65 or 0xFF on the
  * keyboards seen so far. Windows drops a code past it, so F13–F24

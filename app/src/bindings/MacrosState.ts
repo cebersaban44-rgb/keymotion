@@ -35,4 +35,8 @@ readMs: number | null,
  * The keyboard's macro memory they were read from: sent back with a
  * save (`apply_macros`' `base`; see `KeymapState::source`).
  */
-source: string | null, };
+source: string | null, 
+/**
+ * A save of them was cut off (see `KeymapLayerState::unsure`).
+ */
+unsure: boolean, };

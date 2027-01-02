@@ -742,8 +742,8 @@ export async function choosePath(folder: boolean): Promise<ChosenPath | null> {
 
 // Browser-only stand-in for the app's keymap record.
 let mockKeymap: KeymapState = {
-  base: { assignments: [], writtenMs: null, fixed: [], builtin: [], pinned: [] },
-  fn: { assignments: [], writtenMs: null, fixed: [], builtin: [], pinned: [] },
+  base: { assignments: [], writtenMs: null, fixed: [], builtin: [], pinned: [], unsure: false },
+  fn: { assignments: [], writtenMs: null, fixed: [], builtin: [], pinned: [], unsure: false },
   readMs: null,
   source: null,
 };
@@ -806,7 +806,7 @@ export function applyKeymap(
       if (base !== null && base !== mockSource) {
         throw new Error("the keyboard's keys changed in another program since Keymotion read them; nothing was written");
       }
-      mockKeymap = { ...mockKeymap, [layer]: { assignments, writtenMs: Date.now(), fixed: [], builtin: [], pinned: [] } };
+      mockKeymap = { ...mockKeymap, [layer]: { assignments, writtenMs: Date.now(), fixed: [], builtin: [], pinned: [], unsure: false } };
       mockGiveKeys(layer, assignments);
       mockSaved("keymap");
       return getKeymapState("");
@@ -941,6 +941,7 @@ let mockMacros: MacrosState = {
   fixed: [],
   readMs: null,
   source: null,
+  unsure: false,
 };
 
 /** The macros of the keyboards with this record id
@@ -2161,8 +2162,8 @@ async function mockLoadProfilePart(modelId: string, id: string, part: ProfilePar
   }
   if (part === "keymap" && p.keymap) {
     mockKeymap = {
-      base: { assignments: p.keymap.base, writtenMs: Date.now(), fixed: [], builtin: [], pinned: [] },
-      fn: { assignments: p.keymap.fn, writtenMs: Date.now(), fixed: [], builtin: [], pinned: [] },
+      base: { assignments: p.keymap.base, writtenMs: Date.now(), fixed: [], builtin: [], pinned: [], unsure: false },
+      fn: { assignments: p.keymap.fn, writtenMs: Date.now(), fixed: [], builtin: [], pinned: [], unsure: false },
       readMs: null,
       source: null,
     };
@@ -2292,13 +2293,19 @@ function mockReceiverWrite(): Promise<void> {
  *  model nobody tried: locked until its guide steps open; `?mock=aa769` and
  *  a 1.06 board on another firmware: a firmware nobody tried, no lock). */
 const mockTrial = {
-  open: new Set<UnlockStep>(),
+  open: new Set<UnlockStep>(mockWorked()),
   failed: new Set<UnlockStep>(),
   trying: null as UnlockStep | null,
   settings: null as TrialInfo["settings"],
   /** The step shown, once something was saved on it. */
   done: null as UnlockStep | null,
 };
+/** What worked in the guide before is open, as after a restart of the app. */
+function mockWorked(): UnlockStep[] {
+  if (!import.meta.env.DEV || inTauri || new URLSearchParams(location.search).get("mock") !== "kind") return [];
+  const book = JSON.parse(localStorage.getItem("ks.kindGuide.v1") ?? "{}") as Record<string, { results?: Record<string, string> }>;
+  return Object.values(book).flatMap((p) => Object.entries(p.results ?? {}).flatMap(([s, r]) => (r === "worked" ? [s as UnlockStep] : [])));
+}
 const ALL_STEPS: UnlockStep[] = ["effect", "live", "perKey", "keymap", "macros", "screen", "clock", "restore", "settings", "moreEffects"];
 
 /** The settings the guide put aside are back on the keyboard. */

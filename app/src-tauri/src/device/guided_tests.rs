@@ -1246,6 +1246,255 @@ fn alert_lights_come_by_themselves_so_many_times_a_day() {
     }
 }
 
+/// A turn of the run loop at `now`, as far as the lights go.
+fn turn(a: &mut Actor, now: Instant) {
+    a.follow_alerts(now);
+    a.follow_lights(now);
+    if a.streaming() {
+        a.send_live();
+    } else {
+        a.end_live();
+    }
+}
+
+/// `layer` lights up at `now` and goes again.
+fn lights_up(a: &mut Actor, layer: LightLayer, now: Instant) {
+    a.handle(lit(layer));
+    turn(a, now);
+    // The stream is open now.
+    turn(a, now);
+    a.handle(Request::SetLayer(layer, None));
+    turn(a, now);
+}
+
+/// Each opening and each end of a live stream costs light packets: music that
+/// pauses, and everything else that comes and goes by itself, shares one. It
+/// ends after ten minutes, after one where the keyboard doesn't say when its
+/// owner chooses another light, or at once when its owner turns it off.
+#[test]
+fn music_with_pauses_opens_one_stream() {
+    for (name, each, stays) in [("shinetek-ak820max", 1, 600), ("shinetek-ak108v2", 2, 60)] {
+        let dir = TempDir::new("guided-pauses");
+        let (mut a, sim) = guided(name, &dir);
+        worked(&mut a, &[UnlockStep::Effect, UnlockStep::Live]);
+        save(&mut a, 203).unwrap();
+        let old = sim.state().light;
+        let before = sim.state().sent(cmd::EFFECT);
+        let sent = || sim.state().sent(cmd::EFFECT) - before;
+        // Twenty pauses of five seconds in ten minutes.
+        let start = Instant::now();
+        let at = |secs: u64| start + Duration::from_secs(secs);
+        for i in 0..20 {
+            lights_up(&mut a, LightLayer::Music, at(30 * i));
+            turn(&mut a, at(30 * i + 5));
+            assert!(sim.state().live, "{name}: pause {i}");
+        }
+        assert_eq!(sent(), each, "{name}: opened once");
+        // Its own light shows meanwhile, and short lights over it.
+        let frames = sim.state().frames;
+        turn(&mut a, at(580));
+        assert!(sim.state().frames > frames && alerts(&mut a).shows);
+        lights_up(&mut a, LightLayer::Alerts, at(590));
+        turn(&mut a, at(570 + stays - 1));
+        assert!(sim.state().live, "{name}");
+        turn(&mut a, at(570 + stays + 1));
+        assert!(has_back(&sim, old), "{name}: so long after the last one");
+        assert_eq!(sent(), 2 * each, "{name}");
+
+        // Its owner turns it off: at once, and nothing else does that.
+        lights_up(&mut a, LightLayer::Music, at(2000));
+        a.handle(Request::TurnedOff(FeatureId::Gauges));
+        turn(&mut a, at(2001));
+        assert!(sim.state().live, "{name}");
+        a.handle(Request::TurnedOff(FeatureId::Music));
+        turn(&mut a, at(2002));
+        assert!(has_back(&sim, old), "{name}");
+
+        // So does everything that needs the keyboard, and it stays so.
+        type Ends = (&'static str, fn(&mut Actor));
+        let ends: [Ends; 4] = [
+            ("a save", |a| save(a, 203).unwrap()),
+            ("the guide", |a| show_step(a, Some(UnlockStep::Keymap))),
+            ("a pause", |_| crate::remote::PAUSED.set(Some(FeatureId::Music))),
+            ("the app closes", |a| call(a, Request::PutBack).unwrap()),
+        ];
+        for (what, end) in ends {
+            lights_up(&mut a, LightLayer::Music, at(3000));
+            assert!(sim.state().live, "{name}: {what}");
+            end(&mut a);
+            turn(&mut a, at(3001));
+            let packets = sim.state().sent(cmd::EFFECT);
+            crate::remote::PAUSED.set(None);
+            show_step(&mut a, None);
+            turn(&mut a, at(3002));
+            turn(&mut a, at(3003));
+            assert!(has_back(&sim, old), "{name}: {what}");
+            assert_eq!(sim.state().sent(cmd::EFFECT), packets, "{name}: {what}");
+        }
+        // A game and the focus timer are such lights too, and share it.
+        let opened = sim.state().sent(cmd::EFFECT);
+        for i in 0..5 {
+            lights_up(&mut a, LightLayer::Game, at(4000 + 20 * i));
+            lights_up(&mut a, LightLayer::Timer, at(4010 + 20 * i));
+        }
+        assert_eq!(sim.state().sent(cmd::EFFECT) - opened, each, "{name}");
+        // The timer was stopped.
+        a.handle(Request::TurnedOff(LightLayer::Timer.feature()));
+        turn(&mut a, at(4091));
+        assert!(has_back(&sim, old), "{name}");
+    }
+}
+
+/// A game that wants the keyboard left alone is no time for a picture that
+/// only bridges a pause. A light that shows all the same still has the stream.
+#[test]
+fn a_quiet_game_ends_what_stays_open() {
+    let dir = TempDir::new("guided-pauses-quiet");
+    let (mut a, sim) = guided("shinetek-ak820max", &dir);
+    worked(&mut a, &[UnlockStep::Effect, UnlockStep::Live]);
+    save(&mut a, 203).unwrap();
+    let old = sim.state().light;
+    for plays_on in [false, true] {
+        let now = Instant::now();
+        lights_up(&mut a, LightLayer::Music, now);
+        if plays_on {
+            a.handle(lit(LightLayer::Music));
+            turn(&mut a, now);
+        }
+        assert!(sim.state().live);
+        a.handle(Request::SetQuiet(Quiet::All));
+        turn(&mut a, now);
+        assert!(has_back(&sim, old), "plays on {plays_on}");
+        let frames = sim.state().frames;
+        turn(&mut a, now);
+        assert_eq!(sim.state().frames, frames);
+        a.handle(Request::SetLayer(LightLayer::Music, None));
+        a.handle(Request::SetQuiet(Quiet::Off));
+        turn(&mut a, now);
+        assert!(has_back(&sim, old), "and it doesn't come back with the end of the game");
+    }
+    let now = Instant::now();
+    lights_up(&mut a, LightLayer::Music, now);
+    a.handle(lit(LightLayer::Reminders));
+    a.handle(Request::SetQuiet(Quiet::ButReminders));
+    turn(&mut a, now);
+    assert!(sim.state().live, "a reminder shows");
+    a.handle(Request::SetLayer(LightLayer::Reminders, None));
+    turn(&mut a, now);
+    assert!(has_back(&sim, old));
+}
+
+/// The still picture goes once a second and not twenty times: enough to hear a
+/// light chosen on the keyboard, and the music doesn't wait for it.
+#[test]
+fn the_still_picture_goes_once_a_second() {
+    let dir = TempDir::new("guided-still");
+    let (mut a, sim) = guided("shinetek-ak820max", &dir);
+    worked(&mut a, &[UnlockStep::Effect, UnlockStep::Live]);
+    save(&mut a, 203).unwrap();
+    let wait = |a: &Actor| a.next_live.saturating_duration_since(Instant::now());
+    a.handle(lit(LightLayer::Music));
+    a.live_pass();
+    a.follow_lights(Instant::now());
+    assert!(sim.state().live && wait(&a) <= LIVE_EVERY);
+    a.handle(Request::SetLayer(LightLayer::Music, None));
+    a.follow_lights(Instant::now());
+    assert!(wait(&a) <= LIVE_EVERY, "the first one at once");
+    a.live_pass();
+    assert!(wait(&a) > STILL_EVERY / 2);
+    a.handle(lit(LightLayer::Music));
+    assert!(wait(&a) <= LIVE_EVERY, "nor does the music wait");
+    a.handle(Request::SetLayer(LightLayer::Music, None));
+    let theirs = Light { effect: 8, brightness: 2, speed: 3, reversed: false, color: 1 };
+    sim.state().press_light_keys(theirs);
+    for _ in 0..2 {
+        if a.streaming() {
+            a.live_pass();
+        }
+        a.follow_lights(Instant::now());
+    }
+    assert!(!a.streaming() && has_back(&sim, theirs));
+}
+
+/// What a page shows its owner ends with their own hand: the light is back at
+/// once, and the page doesn't make the stream of a pause last longer.
+#[test]
+fn a_pages_live_picture_ends_with_the_page() {
+    let dir = TempDir::new("guided-page-ends");
+    let (mut a, sim) = guided("shinetek-ak820max", &dir);
+    worked(&mut a, &[UnlockStep::Effect, UnlockStep::Live]);
+    save(&mut a, 203).unwrap();
+    let old = sim.state().light;
+    let start = Instant::now();
+    let at = |secs: u64| start + Duration::from_secs(secs);
+    let page = |a: &mut Actor, shows: bool, now: Instant| {
+        let color = LiveFrame { colors: vec![(15, [9, 9, 9])], level: 1.0 };
+        a.handle(Request::SetLive(shows.then_some(color), FeatureId::LightingPreview));
+        for _ in 0..2 {
+            turn(a, now);
+        }
+    };
+    page(&mut a, true, at(0));
+    assert!(sim.state().live);
+    page(&mut a, false, at(5));
+    assert!(has_back(&sim, old));
+    // In a pause of the music.
+    lights_up(&mut a, LightLayer::Music, at(10));
+    page(&mut a, true, at(20));
+    page(&mut a, false, at(500));
+    assert!(sim.state().live, "the pause goes on");
+    page(&mut a, true, at(600));
+    turn(&mut a, at(620));
+    assert!(sim.state().live);
+    page(&mut a, false, at(621));
+    assert!(has_back(&sim, old));
+}
+
+/// Painted keys would be saved anew after each stream: they show as they are
+/// while it stays open.
+#[test]
+fn painted_keys_show_while_the_stream_stays_open() {
+    let dir = TempDir::new("guided-pauses-painted");
+    let (mut a, sim) = guided("shinetek-ak820max", &dir);
+    worked(&mut a, &[UnlockStep::Effect, UnlockStep::Live, UnlockStep::PerKey]);
+    save(&mut a, 203).unwrap();
+    let (colors, by) = (vec![(15, [255, 0, 0])], FeatureId::LightingPerKey);
+    call(&mut a, |reply| Request::ApplyPerKey { colors, brightness: 5, by, reply }).unwrap();
+    let saves = sim.state().sent(cmd::SAVE_PAINT);
+    for i in 0..5 {
+        lights_up(&mut a, LightLayer::Music, Instant::now() + Duration::from_secs(20 * i));
+        assert!(sim.state().live);
+        let shown = a.open_driver().unwrap().own_light_frame();
+        assert!(matches!(shown[..], [(15, [red, 0, 0])] if red > 0), "{shown:?}");
+    }
+    assert_eq!(sim.state().sent(cmd::SAVE_PAINT), saves);
+}
+
+/// A pause of a light that runs takes it off the keys: the last frame would
+/// stay there until the feature is turned off.
+#[test]
+fn a_pause_ends_a_stream_that_runs() {
+    let dir = TempDir::new("guided-paused");
+    let (mut a, sim) = guided("shinetek-ak820max", &dir);
+    worked(&mut a, &[UnlockStep::Effect, UnlockStep::Live]);
+    save(&mut a, 203).unwrap();
+    let old = sim.state().light;
+    a.handle(lit(LightLayer::Music));
+    a.send_live();
+    assert!(sim.state().live);
+    crate::remote::PAUSED.set(Some(FeatureId::Music));
+    for _ in 0..3 {
+        turn(&mut a, Instant::now());
+    }
+    assert!(has_back(&sim, old));
+    let sent = sim.state().packets.len();
+    turn(&mut a, Instant::now());
+    assert_eq!(sim.state().packets.len(), sent, "once");
+    crate::remote::PAUSED.set(None);
+    turn(&mut a, Instant::now());
+    assert!(sim.state().live, "the music plays on");
+}
+
 /// Alerts within ten seconds are one: the stream stays for the next, with the
 /// keyboard's own light as well as it can be drawn.
 #[test]

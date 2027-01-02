@@ -15,7 +15,7 @@
 //! * The page in the UI asks for readings (`watch`) even while the gauges
 //!   are off, so it can show what they would look like.
 
-use crate::device::{DeviceHandle, LightLayer, LiveFrame, Request};
+use crate::device::{ByHand, DeviceHandle, LightLayer, LiveFrame, Request};
 use crate::dto::{GaugeBase, GaugeReadings, GaugeStyle, GaugesSettings, GaugesState, KeyboardInfo, LedColor};
 use crate::live::now_ms;
 use crate::{rows, settings};
@@ -330,6 +330,7 @@ struct Inner {
     watched: bool,
     /// Last frames handed to the device (gauges, alerts), to send only changes.
     sent: (Frame, Frame),
+    by_hand: ByHand,
     /// Merged frame for the page.
     shown: Vec<LedColor>,
     next_emit: f64,
@@ -364,6 +365,7 @@ impl GaugesHandle {
             volume_until: 0.0,
             watched: false,
             sent: (None, None),
+            by_hand: ByHand::default(),
             shown: Vec::new(),
             next_emit: 0.0,
             model: None,
@@ -477,6 +479,9 @@ impl GaugesHandle {
                 ));
                 *sent = frame;
             }
+        }
+        if inner.by_hand.ended(s.enabled, false, inner.sent.0.is_some()) {
+            let _ = device.send(Request::TurnedOff(LightLayer::Gauges.feature()));
         }
 
         if inner.watched && now >= inner.next_emit {

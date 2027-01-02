@@ -894,7 +894,8 @@ impl Core {
                 }
                 let agent = agent_of(call.source.as_str()).to_string();
                 // The slot is taken before the write, under the lock, and
-                // given back when nothing was written.
+                // given back when nothing was written. One that failed may
+                // have gone out all the same.
                 let slot = format!("w{}", self.write_seq.fetch_add(1, AtomicOrdering::SeqCst));
                 let wall = self.wall();
                 {
@@ -914,7 +915,7 @@ impl Core {
                 let result = self.host.write_lighting(profile);
                 let l = {
                     let mut l = lock(&self.limits);
-                    if !matches!(result, Ok(true)) {
+                    if !matches!(result, Ok(true) | Err(WriteError::Failed(_))) {
                         l.profile_writes.give_back(&slot);
                         self.store_limits(&l);
                     }
@@ -2008,7 +2009,9 @@ impl Host for AppHost {
         let current = crate::profile_current(&self.app, &model).map_err(WriteError::Failed)?;
         // The write guard's answer as it is (the write would say it again,
         // in words).
-        if let Some(block) = self.device.call(Request::WriteBlocked).map_err(WriteError::Failed)? {
+        let effect = profile.lighting.as_ref().and_then(|l| l.settings()).map(|s| s.mode);
+        let block = self.device.call(|reply| Request::WriteBlocked(effect, reply)).map_err(WriteError::Failed)?;
+        if let Some(block) = block {
             return Err(WriteError::Blocked(block.to_string()));
         }
         let mut writer = crate::DeviceWriter {
@@ -2415,6 +2418,7 @@ mod tests {
             screen: None,
             kept: Default::default(),
             lacks: Default::default(),
+            unsure: Default::default(),
         }
     }
 
@@ -2947,6 +2951,15 @@ mod tests {
         *lock(&fake.write_fails) = None;
         let second = call(&core, "claude-code:1", profile("apply", Some("default"), true)).unwrap();
         assert_eq!((second["writes_in_24h"].clone(), second["agent_writes_in_24h"].clone()), (json!(2), json!(1)));
+        // One that went out and read back otherwise counts like any other.
+        let writes = || lock(&core.limits).profile_writes.count(core.wall(), DAY_MS);
+        let odd = "the effect read back differs from what was written";
+        *lock(&fake.write_fails) = Some(WriteError::Failed(odd.into()));
+        assert_eq!(call(&core, "odd", profile("apply", Some("p1"), true)).unwrap_err().code, ErrorCode::Internal);
+        *lock(&fake.write_fails) = None;
+        assert_eq!(writes(), 3);
+        lock(&core.limits).profile_writes.give_back("w5");
+        assert_eq!(writes(), 2);
         // Ten in any 24 hours for all agents together: a new name each time
         // gets no count of its own.
         for i in 2..PROFILE_WRITES_PER_DAY - 1 {
