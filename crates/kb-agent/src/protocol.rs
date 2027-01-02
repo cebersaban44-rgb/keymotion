@@ -1616,6 +1616,177 @@ fn clock_time(input: &str) -> Result<RemindWhen, AgentError> {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CalendarArgs {}
 
+// ----------------------------------------------- keys and macros
+
+/// Changes in one proposal: the user sees every one of them before they
+/// open it.
+pub const MAX_KEY_CHANGES: usize = 24;
+/// Presses in one macro of a proposal.
+pub const MAX_MACRO_PRESSES: usize = 20;
+/// The longest name of a macro in a proposal: the only words of the agent's
+/// that the user is shown.
+pub const MAX_MACRO_NAME_CHARS: usize = 24;
+/// The longest `does` and `macro`, as typed.
+const MAX_DOES_CHARS: usize = 64;
+const MAX_MACRO_CHARS: usize = 400;
+
+/// One key of a proposal. What `does` and `macro` can say is the app's to
+/// know: it has the list of keys.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct KeyChangeArgs {
+    /// The key's id, from `keys`.
+    pub key: String,
+    /// `fn` for what it does together with Fn.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub layer: Option<String>,
+    /// `ctrl+shift+m`, `mute`, `mouse-left`, `nothing`, `default`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub does: Option<String>,
+    /// Or what it presses one after another: `ctrl+k, ctrl+c`.
+    #[serde(rename = "macro", skip_serializing_if = "Option::is_none")]
+    pub macro_: Option<String>,
+    /// What the macro is called.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+}
+
+/// `keymap <action>`: what the keys do, and changes the user may save. As
+/// typed; [`KeymapArgs::validate`] checks it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct KeymapArgs {
+    /// `list`, `propose`, `request` or `withdraw`.
+    pub action: String,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub changes: Vec<KeyChangeArgs>,
+    /// `request` and `withdraw`: which proposal.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+}
+
+/// What a key should do, as typed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum KeyDoes {
+    One(String),
+    Macro { name: String, presses: String },
+}
+
+/// A checked change of one key.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KeyChange {
+    pub key: String,
+    /// What it does together with Fn.
+    pub fn_layer: bool,
+    pub does: KeyDoes,
+}
+
+/// A checked `keymap`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum KeymapAsk {
+    List,
+    Propose(Vec<KeyChange>),
+    Request { id: String },
+    Withdraw { id: String },
+}
+
+impl KeyChangeArgs {
+    fn validate(&self) -> Result<KeyChange, AgentError> {
+        let bad = |why: String| AgentError::new(ErrorCode::BadValue, why);
+        let key = self.key.trim().to_ascii_lowercase();
+        let plain = |b: u8| b.is_ascii_alphanumeric() || b == b'-';
+        if key.is_empty() || key.len() > crate::keys::MAX_KEY_ID_LEN || !key.bytes().all(plain) {
+            return Err(AgentError::new(
+                ErrorCode::BadKeys,
+                format!("'{}' is not a key's id.", crate::values::shown(&self.key)),
+            )
+            .with_hint("keymotion-cli keys lists them: f9, kp-plus, caps."));
+        }
+        let fn_layer = match self.layer.as_deref().map(str::trim) {
+            None | Some("") => false,
+            Some(l) if l.eq_ignore_ascii_case("main") => false,
+            Some(l) if l.eq_ignore_ascii_case("fn") => true,
+            Some(_) => return Err(bad(format!("{key}: the layer is main or fn."))),
+        };
+        let text = |what: &str, text: &str, most: usize| {
+            let text = text.trim().to_ascii_lowercase();
+            match text.chars().count() {
+                0 => Err(bad(format!("{key}: {what} is empty."))),
+                n if n > most => Err(AgentError::new(
+                    ErrorCode::TextTooLong,
+                    format!("{key}: {what} has more than {most} characters."),
+                )),
+                _ => Ok(text),
+            }
+        };
+        let does = match (&self.does, &self.macro_) {
+            (Some(does), None) if self.name.is_none() => KeyDoes::One(text("does", does, MAX_DOES_CHARS)?),
+            (Some(_), None) => return Err(bad(format!("{key}: only a macro has a name."))),
+            (None, Some(presses)) => {
+                let name = self.name.as_deref().map(str::trim).unwrap_or_default();
+                if name.is_empty() {
+                    return Err(bad(format!("{key}: give the macro a name, in the user's language.")));
+                }
+                check_text(name, MAX_MACRO_NAME_CHARS, 1)?;
+                KeyDoes::Macro { name: name.to_string(), presses: text("macro", presses, MAX_MACRO_CHARS)? }
+            }
+            _ => return Err(bad(format!("{key}: say what it does, with \"does\" or with \"macro\" and \"name\"."))),
+        };
+        Ok(KeyChange { key, fn_layer, does })
+    }
+}
+
+impl KeymapArgs {
+    pub fn validate(&self) -> Result<KeymapAsk, AgentError> {
+        let wrong = |message: &str| AgentError::new(ErrorCode::BadArgument, message);
+        let id = || {
+            let id = self.id.as_deref().map(str::trim).unwrap_or_default();
+            let plain = !id.is_empty() && id.len() <= 32 && id.bytes().all(|b| b.is_ascii_alphanumeric());
+            plain.then(|| id.to_string()).ok_or_else(|| {
+                AgentError::new(ErrorCode::BadId, "That is not a proposal's id.")
+                    .with_hint("keymap propose gives it: \"request\" in its answer.")
+            })
+        };
+        let action = self.action.trim().to_ascii_lowercase();
+        let extra = match action.as_str() {
+            "propose" => self.id.is_some(),
+            "request" | "withdraw" => !self.changes.is_empty(),
+            _ => self.id.is_some() || !self.changes.is_empty(),
+        };
+        if extra {
+            return Err(wrong("That is not for this keymap command."));
+        }
+        match action.as_str() {
+            "list" => Ok(KeymapAsk::List),
+            "request" => Ok(KeymapAsk::Request { id: id()? }),
+            "withdraw" => Ok(KeymapAsk::Withdraw { id: id()? }),
+            "propose" => {
+                if self.changes.is_empty() {
+                    return Err(wrong("There is no change in the proposal."));
+                }
+                if self.changes.len() > MAX_KEY_CHANGES {
+                    return Err(AgentError::new(
+                        ErrorCode::TooLarge,
+                        format!("A proposal has at most {MAX_KEY_CHANGES} keys, so that the user can look at each."),
+                    ));
+                }
+                let changes = self.changes.iter().map(KeyChangeArgs::validate).collect::<Result<Vec<_>, _>>()?;
+                for (i, c) in changes.iter().enumerate() {
+                    if changes[..i].iter().any(|b| b.key == c.key && b.fn_layer == c.fn_layer) {
+                        return Err(AgentError::new(ErrorCode::BadValue, format!("{} is there twice.", c.key)));
+                    }
+                }
+                Ok(KeymapAsk::Propose(changes))
+            }
+            _ => Err(AgentError::new(
+                ErrorCode::BadValue,
+                format!("'{}' is not something keymap does.", crate::values::shown(&self.action)),
+            )
+            .with_hint("Use list, propose, request or withdraw.")),
+        }
+    }
+}
+
 /// Every command of protocol v1, with its arguments as typed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Command {
@@ -1638,11 +1809,12 @@ pub enum Command {
     Spell(SpellArgs),
     Remind(RemindArgs),
     Calendar(CalendarArgs),
+    Keymap(KeymapArgs),
 }
 
 impl Command {
     /// Every command name of this build.
-    pub const NAMES: [&'static str; 19] = [
+    pub const NAMES: [&'static str; 20] = [
         "hello",
         "status",
         "keys",
@@ -1662,6 +1834,7 @@ impl Command {
         "spell",
         "remind",
         "calendar",
+        "keymap",
     ];
 
     /// The `cmd` string.
@@ -1686,6 +1859,7 @@ impl Command {
             Self::Spell(_) => "spell",
             Self::Remind(_) => "remind",
             Self::Calendar(_) => "calendar",
+            Self::Keymap(_) => "keymap",
         }
     }
 
@@ -1711,6 +1885,7 @@ impl Command {
             Self::Spell(a) => serde_json::to_value(a),
             Self::Remind(a) => serde_json::to_value(a),
             Self::Calendar(a) => serde_json::to_value(a),
+            Self::Keymap(a) => serde_json::to_value(a),
         };
         // Plain structs of strings and numbers always serialize to objects.
         match value {
@@ -1746,6 +1921,7 @@ impl Command {
             "spell" => Self::Spell(typed(cmd, args)?),
             "remind" => Self::Remind(typed(cmd, args)?),
             "calendar" => Self::Calendar(typed(cmd, args)?),
+            "keymap" => Self::Keymap(typed(cmd, args)?),
             _ => {
                 return Err(AgentError::new(
                     ErrorCode::UnknownCommand,
@@ -1992,6 +2168,22 @@ mod tests {
             }),
             Command::Remind(RemindArgs { action: "cancel".into(), id: Some("a19f0c".into()), ..Default::default() }),
             Command::Calendar(CalendarArgs {}),
+            Command::Keymap(KeymapArgs { action: "list".into(), ..Default::default() }),
+            Command::Keymap(KeymapArgs { action: "request".into(), id: Some("k1".into()), ..Default::default() }),
+            Command::Keymap(KeymapArgs {
+                action: "propose".into(),
+                changes: vec![
+                    KeyChangeArgs { key: "kp-plus".into(), does: Some("mute".into()), ..Default::default() },
+                    KeyChangeArgs {
+                        key: "f9".into(),
+                        layer: Some("fn".into()),
+                        macro_: Some("ctrl+k, ctrl+c".into()),
+                        name: Some("Yorum satırı".into()),
+                        ..Default::default()
+                    },
+                ],
+                id: None,
+            }),
         ];
         for (i, command) in commands.iter().enumerate() {
             let request = Request::new(1, i.to_string(), &source(), command);
@@ -2002,6 +2194,79 @@ mod tests {
             assert_eq!(&back.command().unwrap(), command);
             assert!(Command::NAMES.contains(&command.name()));
         }
+    }
+
+    #[test]
+    fn a_proposal_is_short_enough_to_look_at() {
+        let one =
+            |key: &str, does: &str| KeyChangeArgs { key: key.into(), does: Some(does.into()), ..Default::default() };
+        let ask = |changes: Vec<KeyChangeArgs>| KeymapArgs { action: "propose".into(), changes, id: None }.validate();
+        let code = |change: KeyChangeArgs| ask(vec![change]).unwrap_err().code;
+        assert_eq!(
+            ask(vec![one(" F9 ", " Ctrl+M ")]),
+            Ok(KeymapAsk::Propose(vec![KeyChange {
+                key: "f9".into(),
+                fn_layer: false,
+                does: KeyDoes::One("ctrl+m".into())
+            }]))
+        );
+        let played = KeyChangeArgs {
+            key: "kp1".into(),
+            layer: Some("FN".into()),
+            macro_: Some("Ctrl+K, Ctrl+C".into()),
+            name: Some(" Yorum satırı ".into()),
+            does: None,
+        };
+        assert_eq!(
+            ask(vec![played.clone()]),
+            Ok(KeymapAsk::Propose(vec![KeyChange {
+                key: "kp1".into(),
+                fn_layer: true,
+                does: KeyDoes::Macro { name: "Yorum satırı".into(), presses: "ctrl+k, ctrl+c".into() }
+            }]))
+        );
+        let long = "x".repeat(40);
+        for bad in ["", "a b", "f9;", "ş", long.as_str()] {
+            assert_eq!(code(one(bad, "mute")), ErrorCode::BadKeys, "{bad:?}");
+        }
+        assert_eq!(code(KeyChangeArgs { layer: Some("2".into()), ..one("f9", "mute") }), ErrorCode::BadValue);
+        assert_eq!(code(one("f9", " ")), ErrorCode::BadValue);
+        assert_eq!(code(one("f9", &"a".repeat(65))), ErrorCode::TextTooLong);
+        assert_eq!(code(KeyChangeArgs { does: None, ..one("f9", "") }), ErrorCode::BadValue);
+        assert_eq!(code(KeyChangeArgs { name: Some("x".into()), ..one("f9", "mute") }), ErrorCode::BadValue);
+        assert_eq!(code(KeyChangeArgs { does: Some("mute".into()), ..played.clone() }), ErrorCode::BadValue);
+        // Its name is the one text of the agent's that the user reads there.
+        assert_eq!(code(KeyChangeArgs { name: None, ..played.clone() }), ErrorCode::BadValue);
+        assert_eq!(code(KeyChangeArgs { name: Some("x".repeat(25)), ..played.clone() }), ErrorCode::TextTooLong);
+        for hidden in ["a\u{202e}b", "a\u{200b}b", "a\u{e0041}"] {
+            let change = KeyChangeArgs { name: Some(hidden.into()), ..played.clone() };
+            assert_eq!(code(change), ErrorCode::BadText, "{hidden:?}");
+        }
+        let many: Vec<_> = (1..=MAX_KEY_CHANGES).map(|n| one(&format!("k{n}"), "mute")).collect();
+        assert!(ask(many.clone()).is_ok());
+        assert_eq!(ask([many, vec![one("x", "mute")]].concat()).unwrap_err().code, ErrorCode::TooLarge);
+        assert_eq!(ask(vec![]).unwrap_err().code, ErrorCode::BadArgument);
+        assert_eq!(ask(vec![one("f9", "mute"), one("F9", "stop")]).unwrap_err().code, ErrorCode::BadValue, "twice");
+        let on_fn = KeyChangeArgs { layer: Some("fn".into()), ..one("f9", "stop") };
+        assert!(ask(vec![one("f9", "mute"), on_fn]).is_ok(), "the same key with Fn is another");
+        // A mistyped field is said, not left out.
+        let typo = json!({"action": "propose", "changes": [{"key": "f9", "do": "mute"}]});
+        let request = Request {
+            cmd: "keymap".into(),
+            args: typo.as_object().unwrap().clone(),
+            ..Request::new(1, "1", &source(), &Command::Calendar(CalendarArgs {}))
+        };
+        assert_eq!(request.command().unwrap_err().code, ErrorCode::BadRequest);
+
+        let other = |action: &str, id: Option<&str>| {
+            KeymapArgs { action: action.into(), id: id.map(str::to_string), ..Default::default() }.validate()
+        };
+        assert_eq!(other("list", None), Ok(KeymapAsk::List));
+        assert_eq!(other("request", Some("k1")), Ok(KeymapAsk::Request { id: "k1".into() }));
+        assert_eq!(other("withdraw", Some("k1")), Ok(KeymapAsk::Withdraw { id: "k1".into() }));
+        assert_eq!(other("request", None).unwrap_err().code, ErrorCode::BadId);
+        assert_eq!(other("list", Some("k1")).unwrap_err().code, ErrorCode::BadArgument);
+        assert_eq!(other("save", None).unwrap_err().code, ErrorCode::BadValue);
     }
 
     #[test]

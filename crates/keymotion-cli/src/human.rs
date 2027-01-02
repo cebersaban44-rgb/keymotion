@@ -407,6 +407,48 @@ pub fn calendar_warnings(data: &Value) -> Vec<String> {
     }
 }
 
+/// `keymap list`, `propose`, `request` and `withdraw`.
+pub fn keymap(data: &Value) -> String {
+    if let Some(keys) = data["keys"].as_array() {
+        if keys.is_empty() {
+            return "Every key does what is printed on it.".to_string();
+        }
+        let line = |k: &Value| {
+            let with_fn = if k["layer"] == "fn" { " (with Fn)" } else { "" };
+            let mut line = format!("{}{with_fn}  {}", text(k, "key"), text(k, "does"));
+            if k.get("name").is_some() {
+                line.push_str(&format!("  \"{}\"", text(k, "name")));
+            }
+            if let Some(n) = k["presses"].as_u64() {
+                line.push_str(&format!("  ({})", plural(n, "press", "presses")));
+            }
+            line
+        };
+        return keys.iter().map(line).collect::<Vec<_>>().join("\n");
+    }
+    let id = text(data, "request");
+    match (data["state"].as_str(), data["changes"].as_u64()) {
+        (Some("nothing_to_change"), _) => "Nothing to propose: the keys do that already.".to_string(),
+        (Some("waiting_for_user"), Some(n)) => format!(
+            "Proposal {id}: {} for the user to look at and save, in Keymotion on Key mapping. Nothing has changed yet.",
+            plural(n, "key", "keys")
+        ),
+        _ => format!("Proposal {id}: {}.", text(data, "state")),
+    }
+}
+
+pub fn keymap_warnings(data: &Value) -> Vec<String> {
+    let mut out = Vec::new();
+    let same = texts(data, "unchanged");
+    if !same.is_empty() && data["changes"].as_u64().is_some() {
+        out.push(format!("Left out, as they do that already: {}.", same.join(", ")));
+    }
+    if flag(data, "needs_cable") {
+        out.push("The user can only save it with the keyboard on its USB cable: tell them.".to_string());
+    }
+    out
+}
+
 /// The focus timer, after `focus …`.
 pub fn focus(data: &Value) -> String {
     let f = &data["focus"];
@@ -731,6 +773,26 @@ mod tests {
         assert!(!status(&s).contains("a day"));
         s["lights_today"] = json!({"left": 3, "of": 10});
         assert!(status(&s).contains("This keyboard takes 10 agent lights a day: 3 left today."));
+    }
+
+    #[test]
+    fn a_proposal_never_reads_as_done() {
+        let waits = json!({"request": "k1", "state": "waiting_for_user", "changes": 2, "unchanged": ["f9"], "needs_cable": true});
+        assert_eq!(
+            keymap(&waits),
+            "Proposal k1: 2 keys for the user to look at and save, in Keymotion on Key mapping. Nothing has changed yet."
+        );
+        let warned = keymap_warnings(&waits);
+        assert!(warned[0].contains("f9") && warned[1].contains("USB cable"), "{warned:?}");
+        assert_eq!(keymap(&json!({"request": "k1", "state": "declined"})), "Proposal k1: declined.");
+        let none = json!({"state": "nothing_to_change", "unchanged": ["f9"]});
+        assert!(keymap(&none).contains("already") && keymap_warnings(&none).is_empty());
+        let keys = json!({"model": "m", "keys": [
+            {"key": "f9", "layer": "main", "does": "ctrl+c"},
+            {"key": "f10", "layer": "fn", "does": "macro", "name": "Giriş", "presses": 12},
+        ]});
+        assert_eq!(keymap(&keys), "f9  ctrl+c\nf10 (with Fn)  macro  \"Giriş\"  (12 presses)");
+        assert_eq!(keymap(&json!({"keys": []})), "Every key does what is printed on it.");
     }
 
     #[test]

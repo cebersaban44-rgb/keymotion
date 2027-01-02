@@ -97,6 +97,8 @@ pub struct Limits {
     pub profile_writes: Window,
     pub cards: Window,
     pub reminders: Window,
+    /// When the user last did not want a proposal for the keys (Unix ms).
+    pub keys_declined_at: Option<u64>,
 }
 
 #[cfg(test)]

@@ -1,0 +1,210 @@
+//! The changes an agent proposes for the keys, until the user saved them or
+//! didn't want them (`keymap propose`).
+//!
+//! This module writes nothing and knows nothing of the keyboard: the page
+//! checks a proposal by its own rules, shows it, opens it among the user's
+//! unsaved changes when they say so, and tells what became of it. One at a
+//! time, for all agents together: an agent's name is its own word, and a
+//! second one would only press the user to answer.
+
+use crate::dto::{AgentProposal, AgentProposalOutcome};
+use kb_agent::SourceName;
+use std::collections::VecDeque;
+
+/// One waits this long to be opened.
+pub const LIFE_MS: u64 = 60 * 60_000;
+/// So long there is no other one after the user did not want the last.
+pub const REST_MS: u64 = 60 * 60_000;
+/// What became of so many is kept, for the agent that asks.
+const KEPT: usize = 16;
+
+/// How it stands with a proposal.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Standing {
+    Waiting,
+    /// Among the user's unsaved changes: theirs to save or not.
+    Opened,
+    Saved,
+    PartlySaved,
+    Declined,
+    Expired,
+    Withdrawn,
+}
+
+impl Standing {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Waiting => "waiting_for_user",
+            Self::Opened => "opened",
+            Self::Saved => "saved",
+            Self::PartlySaved => "partly_saved",
+            Self::Declined => "declined",
+            Self::Expired => "expired",
+            Self::Withdrawn => "withdrawn",
+        }
+    }
+}
+
+struct Now {
+    proposal: AgentProposal,
+    source: SourceName,
+    at: u64,
+    opened: bool,
+}
+
+/// The one that waits or is open, and what became of the last ones. Only
+/// while the app runs.
+#[derive(Default)]
+pub struct Book {
+    now: Option<Now>,
+    past: VecDeque<(String, Standing)>,
+    count: u32,
+}
+
+impl Book {
+    /// The next one's id.
+    pub fn next_id(&mut self) -> String {
+        self.count += 1;
+        format!("k{}", self.count)
+    }
+
+    /// The one that waits to be opened, for the page.
+    pub fn waiting(&self) -> Option<&AgentProposal> {
+        self.now.as_ref().filter(|n| !n.opened).map(|n| &n.proposal)
+    }
+
+    /// One waits, or is open and not saved yet: its id.
+    pub fn busy(&self) -> Option<&str> {
+        self.now.as_ref().map(|n| n.proposal.id.as_str())
+    }
+
+    pub fn put(&mut self, proposal: AgentProposal, source: SourceName, at: u64) {
+        self.now = Some(Now { proposal, source, at, opened: false });
+    }
+
+    /// One nobody opened in time goes: whether one did. An opened one is the
+    /// user's, for as long as they leave it there. A clock that was put back
+    /// makes none live longer.
+    pub fn expire(&mut self, wall: u64) -> bool {
+        let over = |n: &Now| !n.opened && (wall < n.at || wall - n.at >= LIFE_MS);
+        let gone = self.now.as_ref().is_some_and(over);
+        if gone {
+            self.end(Standing::Expired);
+        }
+        gone
+    }
+
+    /// The agent takes `id` back: only while the user has not opened it.
+    pub fn withdraw(&mut self, id: &str) -> bool {
+        let there = self.waiting().is_some_and(|p| p.id == id);
+        if there {
+            self.end(Standing::Withdrawn);
+        }
+        there
+    }
+
+    /// The user turned the permission off: nothing waits any more. An opened
+    /// one is among their own changes by now.
+    pub fn drop_waiting(&mut self) -> bool {
+        let there = self.waiting().is_some();
+        if there {
+            self.end(Standing::Withdrawn);
+        }
+        there
+    }
+
+    /// What the page says of proposal `id`. Who made it, and how it stands
+    /// now; `None` for one that isn't there any more.
+    pub fn told(&mut self, id: &str, outcome: AgentProposalOutcome) -> Option<(SourceName, Standing)> {
+        let now = self.now.as_mut().filter(|n| n.proposal.id == id)?;
+        let source = now.source.clone();
+        let standing = match outcome {
+            AgentProposalOutcome::Opened => {
+                now.opened = true;
+                return Some((source, Standing::Opened));
+            }
+            AgentProposalOutcome::Saved => Standing::Saved,
+            AgentProposalOutcome::PartlySaved => Standing::PartlySaved,
+            AgentProposalOutcome::Declined => Standing::Declined,
+        };
+        self.end(standing);
+        Some((source, standing))
+    }
+
+    fn end(&mut self, standing: Standing) {
+        let Some(now) = self.now.take() else { return };
+        self.past.push_back((now.proposal.id, standing));
+        while self.past.len() > KEPT {
+            self.past.pop_front();
+        }
+    }
+
+    /// How it stands with `id`; `None`: from before the app's last start, or
+    /// there never was one.
+    pub fn standing(&self, id: &str) -> Option<Standing> {
+        match &self.now {
+            Some(n) if n.proposal.id == id => Some(if n.opened { Standing::Opened } else { Standing::Waiting }),
+            _ => self.past.iter().rev().find(|(p, _)| p == id).map(|(_, s)| *s),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const T: u64 = 1_800_000_000_000;
+
+    fn put(b: &mut Book, at: u64) -> String {
+        let id = b.next_id();
+        let source = SourceName::parse("codex").unwrap();
+        let proposal = AgentProposal {
+            id: id.clone(),
+            agent: "codex".into(),
+            at_ms: at as f64,
+            record_id: "r".into(),
+            model: "m".into(),
+            changes: Vec::new(),
+        };
+        b.put(proposal, source, at);
+        id
+    }
+
+    #[test]
+    fn one_waits_an_hour_to_be_opened() {
+        let mut b = Book::default();
+        let id = put(&mut b, T);
+        assert_eq!((b.busy(), b.standing(&id)), (Some(id.as_str()), Some(Standing::Waiting)));
+        assert!(!b.expire(T + LIFE_MS - 1));
+        assert!(b.expire(T + LIFE_MS) && !b.expire(T + LIFE_MS));
+        assert_eq!((b.busy(), b.standing(&id)), (None, Some(Standing::Expired)));
+        // A clock put back a year keeps none for a year.
+        put(&mut b, T);
+        assert!(b.expire(T - 1));
+        // An opened one stays as long as the user leaves it.
+        let id = put(&mut b, T);
+        assert!(b.told(&id, AgentProposalOutcome::Opened).is_some());
+        assert!(!b.expire(T + 10 * LIFE_MS) && b.waiting().is_none() && b.busy().is_some());
+        assert!(!b.withdraw(&id) && !b.drop_waiting(), "it is the user's now");
+        assert_eq!(b.told(&id, AgentProposalOutcome::Saved).unwrap().1, Standing::Saved);
+        assert_eq!(b.standing(&id), Some(Standing::Saved));
+        assert!(b.told(&id, AgentProposalOutcome::Saved).is_none(), "told once");
+        assert_eq!(b.standing("k99"), None);
+    }
+
+    #[test]
+    fn what_became_of_the_last_ones_is_kept() {
+        let mut b = Book::default();
+        let first = put(&mut b, T);
+        assert!(!b.withdraw("k99") && b.withdraw(&first));
+        for _ in 0..KEPT {
+            let id = put(&mut b, T);
+            b.told(&id, AgentProposalOutcome::Declined).unwrap();
+        }
+        assert_eq!(b.standing(&first), None);
+        assert_eq!(b.past.len(), KEPT);
+        let last = put(&mut b, T);
+        assert!(b.drop_waiting());
+        assert_eq!(b.standing(&last), Some(Standing::Withdrawn));
+    }
+}
