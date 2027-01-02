@@ -132,15 +132,12 @@ function helpers(page) {
   return { invoke, until, text, click, sleep };
 }
 
-/** `keymotion-cli` as an agent runs it, on the simulated app: its exit code
- *  and its JSON. The pipe is one for the whole computer. Only while this app
- *  serves it: with the installed one open, that would be asked instead. */
-function cliOf(invoke) {
+/** `keymotion-cli` as an agent runs it, on the simulated app and no other
+ *  (`env` names its pipe): its exit code and its JSON. */
+function cliOf(env) {
   const cli = join(dirname(exe), "keymotion-cli.exe");
-  return async (...args) => {
-    const { server } = await invoke("agents_state");
-    if (!server.running) throw new Error(`another Keymotion has the agents' pipe: ${server.error}`);
-    const r = spawnSync(cli, [...args, "--json", "--no-start"], { encoding: "utf8", timeout: 30000, windowsHide: true });
+  return (...args) => {
+    const r = spawnSync(cli, [...args, "--json", "--no-start"], { env, encoding: "utf8", timeout: 30000, windowsHide: true });
     if (r.error) throw new Error(`${cli}: ${r.error.message}`);
     return { code: r.status, ...JSON.parse(r.stdout) };
   };
@@ -230,6 +227,7 @@ for (const [index, s] of chosen.entries()) {
     ...process.env,
     KEYMOTION_SIM: s.sim,
     KEYMOTION_CLI_TEST_HOME: home,
+    KEYMOTION_CLI_TEST_PIPE: `\\\\.\\pipe\\keymotion-cli-test-e2e-${process.pid}-${s.name}`,
     // The simulator passes it to WebView2 itself (sim.rs): WebView2 ignored
     // WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS on the CI runner.
     KEYMOTION_SIM_CDP_PORT: String(PORT),
@@ -260,7 +258,7 @@ for (const [index, s] of chosen.entries()) {
       steps.push(`${ok ? "ok  " : "FAIL"} ${what}`);
       if (!ok) throw new Error(what);
     };
-    await s.run({ ...h, page: cdp.page, check, cli: cliOf(h.invoke), log: () => Buffer.concat(out).toString("utf8") });
+    await s.run({ ...h, page: cdp.page, check, cli: cliOf(env), log: () => Buffer.concat(out).toString("utf8") });
   } catch (e) {
     failed = String(e.message ?? e);
     if (!cdp) writeFileSync(join(logs, `${s.name}.diag.txt`), diagnose());
