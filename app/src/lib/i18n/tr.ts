@@ -1718,7 +1718,7 @@ export const tr: Messages = {
   // diagnostics and data
   "data.backup": "Yedekleme",
   "data.export": "Ayarları dışa aktar",
-  "data.export.hint": "Ayarlar, tuş atamaları, makrolar ve kütüphane tek bir dosyaya kaydedilir.",
+  "data.export.hint": "Ayarlar, tuş atamaları, makrolar ve kütüphane tek bir dosyaya kaydedilir. Hızlı işlem tuşlarınızın ne açtığı (dosya yolları, web adresleri) dosyada açık yazılır.",
   "data.export.button": "Dışa aktar",
   "data.export.busy": "Kaydediliyor…",
   "data.export.addresses": "Takvim adreslerini ekle",

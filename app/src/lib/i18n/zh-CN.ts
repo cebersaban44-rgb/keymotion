@@ -1697,7 +1697,7 @@ export const zhCN: Partial<Messages> = {
   "err.factoryAck": "开启实时屏幕前，请先回答关于出厂动画的问题。",
   "data.backup": "备份",
   "data.export": "导出设置",
-  "data.export.hint": "将设置、自定义按键、宏和素材库保存到一个文件中。",
+  "data.export.hint": "将设置、自定义按键、宏和素材库保存到一个文件中。快速操作按键会打开什么（文件路径、网址）会以明文保存在文件中。",
   "data.export.button": "导出",
   "data.export.busy": "正在保存…",
   "data.export.addresses": "包含日历地址",

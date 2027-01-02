@@ -3082,6 +3082,7 @@ impl Actor {
             l.fixed = c.fixed.clone();
             l.builtin = c.builtin.clone();
             l.pinned = c.pinned.clone();
+            l.factory = StoredLayer::new(&c.factory, 0).entries;
             l
         };
         let keymap = StoredKeymap {
@@ -4920,7 +4921,10 @@ impl Actor {
             }
         }
         if changed {
-            tracing::info!(count = infos.len(), "keyboards changed");
+            // By model, never by name: a name over Bluetooth is its owner's.
+            let shown: Vec<_> =
+                infos.iter().map(|k| (k.key.as_str(), if k.present() { "here" } else { "away" })).collect();
+            tracing::info!(count = infos.len(), keyboards = ?shown, "keyboards changed");
             if let Err(e) = self.app.emit(EVENT_KEYBOARDS_CHANGED, &infos) {
                 tracing::warn!("emit failed: {e}");
             }
@@ -4931,15 +4935,14 @@ impl Actor {
 impl Actor {
     /// The paired Bluetooth devices changed (Windows' events, or the
     /// simulator). A keyboard that just connected gets its battery read at
-    /// once; the keyboards are listed again now, not at the next turn.
+    /// once; the keyboards are listed again now, not at the next turn. The
+    /// log hears of it there ("keyboards changed"): these are all of the
+    /// user's devices, a phone or a hearing aid too.
     fn set_peers(&mut self, peers: Vec<BlePeer>) {
         for p in &peers {
             let was = self.peers.iter().find(|o| o.address == p.address).is_some_and(|o| o.connected);
             if p.connected && !was {
-                tracing::info!(name = %p.name, "Bluetooth device connected");
                 self.batteries.remove(&p.address);
-            } else if !p.connected && was {
-                tracing::info!(name = %p.name, "Bluetooth device not connected any more");
             }
         }
         self.peers = peers;
@@ -8854,6 +8857,33 @@ mod tests {
             a.enumerate();
             assert_eq!(shown(&a).unwrap().connection, crate::dto::Connection::Usb);
             assert!(a.ble_watch.is_none(), "the simulator never starts Windows' watch");
+        }
+
+        /// The log has the keyboards by model, and nothing of the user's
+        /// other Bluetooth devices.
+        #[test]
+        fn the_log_names_no_bluetooth_device() {
+            let dir = TempDir::new("actor-bluetooth-log");
+            let (mut a, _sim) = actor(&dir.0, "unplugged");
+            let peer = |name: &str, address, connected| BlePeer {
+                name: name.into(),
+                address,
+                address_text: String::new(),
+                connected,
+            };
+            let lines = crate::logging::file_lines(|| {
+                for on in [true, false] {
+                    a.handle(Request::BlePeers(vec![
+                        peer("Ayşe's phone", 1, on),
+                        peer("Hearing aid L", 2, on),
+                        peer("AK980 PRO-1", 3, on),
+                    ]));
+                    a.enumerate();
+                }
+            });
+            assert!(!lines.contains("Ayşe") && !lines.contains("Hearing aid"), "{lines}");
+            let told = |what: &str| lines.contains(&format!(":Bluetooth\", \"{what}\")]"));
+            assert!(told("here") && told("away"), "{lines}");
         }
 
         /// The settings page is the "04 xx" family's: an "AA" keyboard on

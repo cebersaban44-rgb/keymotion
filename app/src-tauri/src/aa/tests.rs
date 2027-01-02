@@ -579,6 +579,7 @@ fn the_keyboards_own_fn_functions_are_kept() {
     assert_eq!(c.fn_layer.actions.get(&moved_led), Some(&KeyAction::key(0x05)));
     assert_eq!(c.fn_layer.pinned, [moved_led], "its default never comes back");
     assert!(c.fn_layer.fixed.is_empty());
+    assert!(c.fn_layer.factory.is_empty() && c.base.factory.is_empty(), "the keyboard says it itself");
     // A map that names the factory reset, and one that names nothing (the
     // Default profile): neither writes over a firmware function, neither
     // fails on the key whose factory function can't come back.
@@ -636,8 +637,13 @@ fn a_factory_fn_layer_that_says_nothing_is_not_the_users_doing() {
     let keys: Vec<u8> = layout.keys().iter().map(|k| k.led).filter(|&l| Some(l) != Some(led("fn"))).collect();
     let (shown, func) =
         (*keys.iter().find(|&&l| is(l, &plain)).unwrap(), *keys.iter().find(|&&l| is(l, &aa_keymap::is_func)).unwrap());
+    // What 1.4.2 had taken for set by the user, and has in its profiles.
+    let mut had: Vec<u8> = keys.iter().copied().filter(|&l| is(l, &plain)).collect();
+    had.sort_unstable();
+    assert_eq!(c.factory.keys().copied().collect::<Vec<_>>(), had);
     let mine = LayerMap::from([(shown, KeyAction::key(0x05)), (func, KeyAction::key(0x06))]);
     assert_eq!(d.apply_keymap_from(Layer::Fn, &mine, None).unwrap(), 1, "the firmware function is kept");
+    assert_eq!(fn_keys(&d).factory, c.factory, "whatever the keys do now");
     assert_eq!(fn_keys(&d).actions, LayerMap::from([(shown, KeyAction::key(0x05))]));
     drop(d);
     let mut d = v2_pro_133(&sim, &dir);

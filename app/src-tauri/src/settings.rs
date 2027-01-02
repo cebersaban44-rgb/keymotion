@@ -315,6 +315,11 @@ pub struct StoredLayer {
     /// a save goes well.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub unsure: bool,
+    /// What the keys do from the factory, written as in `entries`, where an
+    /// old backup tells it and not the keyboard: 1.4.2 had them among the
+    /// `entries` ("AA" family).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub factory: BTreeMap<String, String>,
 }
 
 impl StoredLayer {
@@ -636,10 +641,7 @@ mod tests {
                 ("x".into(), "02000400".into()),
             ]),
             written_ms: Some(1),
-            fixed: Vec::new(),
-            builtin: Vec::new(),
-            pinned: Vec::new(),
-            unsure: false,
+            ..StoredLayer::default()
         };
         assert_eq!(layer.actions(), LayerMap::from([(33, KeyAction::key(0x04))]));
     }

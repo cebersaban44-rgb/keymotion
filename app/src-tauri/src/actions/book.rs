@@ -589,8 +589,8 @@ impl Book {
         all.first().and_then(|own| own.slot())
     }
 
-    /// For a backup file. With no action in it too: it says that a code in
-    /// the file's keymaps means nothing, while a file of 1.4.2 can't tell.
+    /// For a backup file, with no action in it too. A code in the file's
+    /// keymaps means nothing then, as in a file without this part.
     pub fn backup(&self) -> ActionsBackup {
         ActionsBackup { actions: self.values() }
     }

@@ -31,7 +31,7 @@ use crate::dto::{AutoBack, AutoProfileSettings, AutoProfileState, AutoProgram, A
 use crate::front::FrontHub;
 use crate::games::covered;
 use crate::live::now_ms;
-use crate::profiles::{LitKey, Profile, ProfileLighting};
+use crate::profiles::{KeptOnKeyboard, LitKey, Profile, ProfileLighting};
 use crate::settings;
 use kb_protocol::sonix::level_factor;
 use kb_winsys::foreground::Front;
@@ -82,6 +82,11 @@ pub trait Host: Send + Sync {
     /// by default.
     fn unsure(&self) -> bool {
         false
+    }
+    /// What of its keys and macros no write changes, and what its keys do
+    /// from the factory.
+    fn kept(&self) -> KeptOnKeyboard {
+        KeptOnKeyboard::default()
     }
     /// Bring that record up to the keyboard first: an "AA" keyboard is read
     /// again, so a change made in another program since the last read is
@@ -187,14 +192,18 @@ enum Kept {
     OtherKeyboard,
 }
 
-fn check_copy(stored: Option<Back>, keyboard: &Profile) -> Kept {
+/// `kept`: as the keyboard has it. A copy 1.4.2 made holds keys as set by the
+/// user that do what they do from the factory: no change by hand.
+fn check_copy(stored: Option<Back>, keyboard: &Profile, kept: &KeptOnKeyboard) -> Kept {
     match stored {
         None => Kept::Nothing,
         Some(b) if !crate::profiles::same_model(&b.before.model_id, &keyboard.model_id) => Kept::OtherKeyboard,
         // From before the list described this keyboard, its light unknown
         // then: there is nothing in it to go back to.
         Some(b) if !b.before.clone().without_unknown_parts().fits(&keyboard.model_id) => Kept::Nothing,
-        Some(b) if b.after.as_ref().is_none_or(|a| same_keyboard(keyboard, a)) => Kept::Valid(Box::new(b)),
+        Some(b) if b.after.clone().is_none_or(|a| same_keyboard(keyboard, &kept.without_factory(a))) => {
+            Kept::Valid(Box::new(b))
+        }
         Some(_) => Kept::ChangedByHand,
     }
 }
@@ -703,7 +712,7 @@ impl AutoProfiles {
         // Unknown: there is nothing to compare with or go back to.
         host.reread();
         let Some(keyboard) = host.keyboard() else { return };
-        let copy = match check_copy(stored_back, &keyboard) {
+        let copy = match check_copy(stored_back, &keyboard, &host.kept()) {
             Kept::OtherKeyboard => {
                 tracing::info!("per-app profiles: another keyboard on the cable; nothing written");
                 return;
@@ -993,8 +1002,32 @@ mod tests {
         assert!(!same_keyboard(&kb(0), &Profile { model_id: "other".into(), ..kb(0) }));
     }
 
+    /// A switch of 1.4.2 is on an AK980 V2 PRO that says nothing of its Fn
+    /// layer's factory functions, and Keymotion was updated meanwhile.
+    #[test]
+    fn a_copy_of_142_with_the_keyboards_own_fn_keys_stays_valid() {
+        let keys = |fn_layer: &[(&str, &str)]| Profile {
+            keymap: Some(crate::profiles::ProfileKeymap {
+                fn_layer: fn_layer.iter().map(|(led, a)| (led.to_string(), a.to_string())).collect(),
+                ..Default::default()
+            }),
+            ..kb(0)
+        };
+        let (own, mine) = (("40", "0300e900"), ("41", "02000400"));
+        let kept = KeptOnKeyboard { fn_factory: [(own.0.into(), own.1.into())].into(), ..Default::default() };
+        let copy = Back { before: keys(&[own]), after: Some(keys(&[own, mine])) };
+        // The copy itself stays as it was made.
+        let valid = Kept::Valid(Box::new(copy.clone()));
+        assert_eq!(check_copy(Some(copy.clone()), &keys(&[mine]), &kept), valid);
+        let changed = Kept::ChangedByHand;
+        assert_eq!(check_copy(Some(copy.clone()), &keys(&[mine]), &KeptOnKeyboard::default()), changed);
+        assert_eq!(check_copy(Some(copy.clone()), &keys(&[]), &kept), changed, "the user's own key is gone");
+        assert_eq!(check_copy(Some(copy), &keys(&[("40", "02000500"), mine]), &kept), changed, "or one more is set");
+    }
+
     #[test]
     fn the_copy_is_checked_against_the_keyboard_on_the_cable() {
+        let check_copy = |stored, keyboard: &Profile| check_copy(stored, keyboard, &KeptOnKeyboard::default());
         assert_eq!(check_copy(None, &kb(1)), Kept::Nothing);
         assert_eq!(check_copy(Some(back(0, Some(1))), &kb(1)), Kept::Valid(Box::new(back(0, Some(1)))));
         assert_eq!(check_copy(Some(back(0, Some(1))), &kb(2)), Kept::ChangedByHand);
