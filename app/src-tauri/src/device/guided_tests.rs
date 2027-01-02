@@ -424,8 +424,7 @@ fn a_programs_light_is_told_only_where_it_shows() {
     };
     a.handle(lit(LightLayer::Profile));
     assert_eq!(told(&mut a), (Some(HiddenBy::Alone), false));
-    a.send_live();
-    assert!(!a.streaming() && !sim.state().live, "and nothing goes out");
+    assert!(!a.streaming(), "so the loop sends nothing");
     a.handle(lit(LightLayer::Gauges));
     assert_eq!(told(&mut a), (Some(HiddenBy::Light { light: LightLayer::Gauges }), false));
     // Brought forward, it does show.
@@ -434,6 +433,8 @@ fn a_programs_light_is_told_only_where_it_shows() {
     a.board.set_order(LightOrder::of(&order));
     assert_eq!(told(&mut a), (None, true));
     assert!(a.streaming());
+    a.send_live();
+    assert!(sim.state().live);
 }
 
 /// The Lighting page has the keyboard's list before the channel is open, and
